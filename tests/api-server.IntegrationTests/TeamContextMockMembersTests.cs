@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using api_server.Controllers.Teams.Services;
+using api_server.Missions;
 using db_model.Gps;
 using db_model.Map;
 using db_model.Team;
@@ -22,11 +23,11 @@ namespace api_server.IntegrationTests;
 ///
 /// Every iteration is one full client session against a freshly reset database:
 ///   1. the creator (ApiFixture.TestUserId, "user 5" in the dev database) has a phone that already
-///      reported a location (MockTeamMemberMove waits for it before it starts);
+///      reported a location (MockMissionMemberMove waits for it before it starts);
 ///   2. POST /api/team with notes "Mock members", POST /api/team/{id}/start;
 ///   3. GET /context, then GET /context/delta in a tight loop, keeping the cursor exactly like the
 ///      client does (only a 200 moves it, 204 leaves it);
-///   4. MockTeamMemberMove switches the 4 mock users (UserSourceId 13, "users 7..10" in the dev
+///   4. MockMissionMemberMove switches the 4 mock users (UserSourceId 13, "users 7..10" in the dev
 ///      database) into the team one by one and keeps moving their map states;
 ///   5. the client state is applied delta by delta and checked after each one: every map state it
 ///      holds must have a matching User and Member. The iteration ends when all 4 mock users have
@@ -65,7 +66,7 @@ public sealed class TeamContextMockMembersTests
 
         // Same host as every other test, but the mock-member job runs on a 1 second beat instead of 10/30/5.
         await using var factory = _fixture.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-            services.PostConfigure<MockTeamMemberMoveOptions>(o =>
+            services.PostConfigure<MockMissionMemberMoveOptions>(o =>
             {
                 o.Enabled = true;
                 o.CreatorPollSeconds = 1;

@@ -17,6 +17,9 @@ namespace db_model.Missions
         public string JoinKey { get; set; }
         public string? JoinQrCode { get; set; }
 
+        public short? ExpirationPeriodHours { get; set; }
+        public DateTime? ExpirationDate { get; set; }
+
         public DateTime LatestUpdate { get; set; }
         public Company Company { get; set; }
 

@@ -1903,6 +1903,12 @@ namespace main_database.Migrations
                     b.Property<int>("CreatorUserId")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("ExpirationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("ExpirationPeriodHours")
+                        .HasColumnType("smallint");
+
                     b.Property<string>("JoinKey")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1937,8 +1943,20 @@ namespace main_database.Migrations
                     b.Property<int>("MissionId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Age")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
                     b.Property<string>("IncidentName")
                         .HasColumnType("text");
+
+                    b.Property<string>("LastLocation")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("LastSeenDate")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("LatestUpdate")
                         .IsConcurrencyToken()
@@ -1946,7 +1964,52 @@ namespace main_database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("LicensePlate")
+                        .HasColumnType("text");
+
                     b.Property<string>("Notes")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Race")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RaidAddress")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RallyPoint")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("RequirePhotoId")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Sex")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SpecialInstructions")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SubjectName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TeamLeadEmail")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TeamLeadName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TeamLeadNotes")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TeamLeadPhone")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UniqueFeatures")
+                        .HasColumnType("text");
+
+                    b.Property<string>("VehicleDescription")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Weapons")
                         .HasColumnType("text");
 
                     b.HasKey("MissionId");

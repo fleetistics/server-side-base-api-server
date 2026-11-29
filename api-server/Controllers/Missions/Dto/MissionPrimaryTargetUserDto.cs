@@ -19,10 +19,4 @@ namespace api_server.Missions
         public short StatusId { get; set; }
         public DateTime LatestUpdate { get; set; }
     }
-
-    /// <summary>Body of PUT /api/mission/{missionId}/primary-target-user.</summary>
-    public class MissionPrimaryTargetUserAssignDto
-    {
-        public int? TargetUserId { get; set; }
-    }
 }

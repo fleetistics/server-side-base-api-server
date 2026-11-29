@@ -2,16 +2,16 @@
 
 using db_model.Messages;
 
-namespace api_server.Controllers.Messages
+namespace api_server.Messages
 {
-    public class UserMessageDto
+    public class UserMessageWithReadStatusDto
     {
-        public UserMessageDto() { }
+        public UserMessageWithReadStatusDto() { }
 
-        public UserMessageDto(UserMessage userMessage)
+        public UserMessageWithReadStatusDto(UserMessage userMessage)
         {
             Id = userMessage.Id;
-            //TeamId = model.TeamId;
+            CompanyId = userMessage.CompanyId;
             UserId = userMessage.UserId;
             Date = userMessage.Date;
             ToUserId = userMessage.ToUserId;
@@ -19,7 +19,7 @@ namespace api_server.Controllers.Messages
         }
 
         public int Id { get; set; }
-        //public int TeamId { get; set; }
+        public int? CompanyId { get; set; }
         public int UserId { get; set; }
         public DateTime Date { get; set; }
         public int? ToUserId { get; set; }

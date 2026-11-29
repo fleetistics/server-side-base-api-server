@@ -1,7 +1,7 @@
 using api_server.Controllers.Fleet.Services;
 using db_model.Gps;
 using db_model.Map;
-using db_model.Team;
+using db_model.Missions;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -10,24 +10,21 @@ using NetTopologySuite;
 using NetTopologySuite.Geometries;
 using System.Threading.Channels;
 
-namespace api_server.Controllers.Teams.Services
+namespace api_server.Missions
 {
-	/// <summary>Config section: MockTeamMembers.</summary>
-	public sealed class MockTeamMemberMoveOptions
+	/// <summary>Config section: MockMissionMembers.</summary>
+	public sealed class MockMissionMemberMoveOptions
 	{
-		/// <summary>Master switch; when false teams are never treated as mock teams.</summary>
+		/// <summary>Master switch; when false missions are never treated as mock missions.</summary>
 		public bool Enabled { get; set; } = true;
 
-		/// <summary>A team whose notes start with this text (case-insensitive) gets mock members.</summary>
+		/// <summary>A mission whose details notes start with this text (case-insensitive) gets mock members.</summary>
 		public string NotesPrefix { get; set; } = "mock members";
-
-		/// <summary>User.UserSourceId of the users that are moved into the team.</summary>
-		public short MockUserSourceId { get; set; } = 13;
 
 		/// <summary>How often to look for the creator's map state until it exists.</summary>
 		public int CreatorPollSeconds { get; set; } = 10;
 
-		/// <summary>Pause between switching one mock user to the team and the next.</summary>
+		/// <summary>Pause between switching one mock user to the mission and the next.</summary>
 		public int SwitchDelaySeconds { get; set; } = 30;
 
 		/// <summary>How often the positions of the switched users are advanced and saved.</summary>
@@ -45,28 +42,28 @@ namespace api_server.Controllers.Teams.Services
 		public double MaxSpeedKmh { get; set; } = 20;
 	}
 
-	public interface IMockTeamMemberMove
+	public interface IMockMissionMemberMove
 	{
 		/// <summary>True when mock members are enabled and <paramref name="notes"/> starts with the configured prefix.</summary>
-		bool IsMockTeamNotes(string? notes);
+		bool IsMockMissionNotes(string? notes);
 
-		/// <summary>Queues the background job for an already started team; returns immediately.</summary>
-		void Start(int teamId, int creatorUserId);
+		/// <summary>Queues the background job for an already started mission; returns immediately.</summary>
+		void Start(int missionId, int creatorUserId);
 	}
 
 	/// <summary>
-	/// Demo/test helper: once the creator of a "mock members" team reports a location, moves the
-	/// mock users (UserSource = MockUserSourceId) into the team one by one and keeps their
+	/// Demo/test helper: once the creator of a "mock members" mission reports a location, moves the
+	/// mock users (User.KindId = UserKind.GPS_Test_User) into the mission one by one and keeps their
 	/// gps_device_map_state rows moving on circles around the creator. Singleton background worker
 	/// (work queue = channel, scope per DB access), same shape as MobileGpsDeviceMapTrackService.
 	/// Jobs live in memory only: they do not survive an app restart, and each one ends when its
-	/// team is no longer Active.
+	/// mission is no longer Active.
 	/// </summary>
-	public sealed class MockTeamMemberMove : BackgroundService, IMockTeamMemberMove
+	public sealed class MockMissionMemberMove : BackgroundService, IMockMissionMemberMove
 	{
 		private const double KmPerDegreeLat = 111.32;
 
-		private sealed record Job(int TeamId, int CreatorUserId);
+		private sealed record Job(int MissionId, int CreatorUserId);
 
 		/// <summary>One fake position report: speed in km/h (as the map state keeps it), heading in degrees, UTC device time.</summary>
 		private sealed record Fix(Point Location, float SpeedKmh, short? Dir, short Activity, byte ActivityStatusId, DateTime At);
@@ -87,20 +84,20 @@ namespace api_server.Controllers.Teams.Services
 			public short? Heading { get; set; }
 		}
 
-		public MockTeamMemberMove(IServiceScopeFactory scopeFactory, IOptions<MockTeamMemberMoveOptions> options, ILogger<MockTeamMemberMove> logger)
+		public MockMissionMemberMove(IServiceScopeFactory scopeFactory, IOptions<MockMissionMemberMoveOptions> options, ILogger<MockMissionMemberMove> logger)
 		{
 			mScopeFactory = scopeFactory;
 			mOptions = options.Value;
 			mLogger = logger;
 		}
 
-		public bool IsMockTeamNotes(string? notes) =>
+		public bool IsMockMissionNotes(string? notes) =>
 			mOptions.Enabled && notes != null && notes.StartsWith(mOptions.NotesPrefix, StringComparison.OrdinalIgnoreCase);
 
-		public void Start(int teamId, int creatorUserId)
+		public void Start(int missionId, int creatorUserId)
 		{
 			if (!mOptions.Enabled) return;
-			mChannel.Writer.TryWrite(new Job(teamId, creatorUserId));
+			mChannel.Writer.TryWrite(new Job(missionId, creatorUserId));
 		}
 
 		public override async Task StopAsync(CancellationToken cancellationToken)
@@ -115,7 +112,7 @@ namespace api_server.Controllers.Teams.Services
 			{
 				await foreach (var job in mChannel.Reader.ReadAllAsync(stoppingToken))
 				{
-					// One long-running task per team so jobs never block each other.
+					// One long-running task per mission so jobs never block each other.
 					_ = Task.Run(() => runJobAsync(job, stoppingToken), stoppingToken);
 				}
 			}
@@ -130,13 +127,13 @@ namespace api_server.Controllers.Teams.Services
 			{
 				var creatorLocation = await waitForCreatorLocationAsync(job, cancellationToken);
 				if (creatorLocation == null) return;
-				mLogger.LogInformation("Mock members for team {TeamId}: creator location found, starting", job.TeamId);
+				mLogger.LogInformation("Mock members for mission {MissionId}: creator location found, starting", job.MissionId);
 
 				List<int> userIds;
 				using (var scope = mScopeFactory.CreateScope())
 				{
 					var repository = scope.ServiceProvider.GetRequiredService<IRepository>();
-					userIds = await repository.GetQueryable<User>(u => u.UserSourceId == mOptions.MockUserSourceId)
+					userIds = await repository.GetQueryable<User>(u => u.KindId == UserKind.GPS_Test_User)
 						.OrderBy(u => u.Id).Select(u => u.Id).ToListAsync(cancellationToken);
 				}
 				var pending = new Queue<int>(userIds);
@@ -158,7 +155,7 @@ namespace api_server.Controllers.Teams.Services
 					lastMove = now;
 					if (!await moveMembersAsync(job, members, creatorLocation, elapsed, cancellationToken))
 					{
-						mLogger.LogInformation("Mock members for team {TeamId}: team is no longer active, stopping", job.TeamId);
+						mLogger.LogInformation("Mock members for mission {MissionId}: mission is no longer active, stopping", job.MissionId);
 						return;
 					}
 
@@ -170,11 +167,11 @@ namespace api_server.Controllers.Teams.Services
 			}
 			catch (Exception ex)
 			{
-				mLogger.LogError(ex, "Mock members job for team {TeamId} failed", job.TeamId);
+				mLogger.LogError(ex, "Mock members job for mission {MissionId} failed", job.MissionId);
 			}
 		}
 
-		/// <summary>Polls until the creator has a map state; null when the team stops being Active meanwhile.</summary>
+		/// <summary>Polls until the creator has a map state; null when the mission stops being Active meanwhile.</summary>
 		private async Task<Point?> waitForCreatorLocationAsync(Job job, CancellationToken cancellationToken)
 		{
 			while (true)
@@ -182,7 +179,7 @@ namespace api_server.Controllers.Teams.Services
 				using (var scope = mScopeFactory.CreateScope())
 				{
 					var repository = scope.ServiceProvider.GetRequiredService<IRepository>();
-					if (!await isTeamActiveAsync(repository, job.TeamId, cancellationToken)) return null;
+					if (!await isMissionActiveAsync(repository, job.MissionId, cancellationToken)) return null;
 
 					var location = await (
 							from s in repository.GetQueryable<GpsDeviceMapState>()
@@ -197,11 +194,11 @@ namespace api_server.Controllers.Teams.Services
 			}
 		}
 
-		private static Task<bool> isTeamActiveAsync(IRepository repository, int teamId, CancellationToken cancellationToken) =>
-			repository.GetQueryable<db_model.Team.Team>(t => t.Id == teamId && t.StatusId == TeamStatus.Active).AnyAsync(cancellationToken);
+		private static Task<bool> isMissionActiveAsync(IRepository repository, int missionId, CancellationToken cancellationToken) =>
+			repository.GetQueryable<Mission>(m => m.Id == missionId && m.StatusId == MissionStatus.Active).AnyAsync(cancellationToken);
 
 		/// <summary>
-		/// Makes the team the user's only one (other memberships are deleted) and creates the user's
+		/// Moves the user into the mission's company (how a user belongs to a started mission) and creates the user's
 		/// first fake map state at a random spot near the creator.
 		/// </summary>
 		private async Task<Member?> switchUserAsync(Job job, int userId, Point creatorLocation, CancellationToken cancellationToken)
@@ -226,17 +223,11 @@ namespace api_server.Controllers.Teams.Services
 					await repository.SaveAsync(cancellationToken);
 				}
 
-				var otherMemberships = await repository.GetQueryable<TeamMemberUser>(e => e.UserId == userId && e.TeamId != job.TeamId).ToListAsync(cancellationToken);
-				foreach (var other in otherMemberships) repository.Delete(other);
-				var membership = await repository.GetQueryable<TeamMemberUser>(e => e.UserId == userId && e.TeamId == job.TeamId).FirstOrDefaultAsync(cancellationToken);
-				if (membership == null)
-				{
-					repository.Create(new TeamMemberUser { TeamId = job.TeamId, UserId = userId, StatusId = TeamMemberUserStatus.Active, RoleId = TeamUserRole.Member });
-				}
-				else
-				{
-					membership.StatusId = TeamMemberUserStatus.Active;
-				}
+				var companyId = await repository.GetQueryable<Mission>(m => m.Id == job.MissionId).Select(m => m.CompanyId).FirstOrDefaultAsync(cancellationToken);
+				if (companyId == null) throw new InvalidOperationException("Mission has no company");
+				var user = await repository.GetQueryable<User>(u => u.Id == userId).SingleAsync(cancellationToken);
+				user.CompanyId = companyId;
+				device.CompanyId = companyId;
 
 				var (startEastKm, startNorthKm) = randomPointInCircle(mOptions.StartRadiusKm);
 				var (centerEastKm, centerNorthKm) = randomPointInCircle(mOptions.CircleCenterRadiusKm);
@@ -255,10 +246,10 @@ namespace api_server.Controllers.Teams.Services
 					Angle = Random.Shared.NextDouble() * 2 * Math.PI
 				};
 
-				await applyFixAsync(repository, device.Id, device.CompanyId, buildFix(member, creatorLocation), cancellationToken);
+				await applyFixAsync(repository, device.Id, companyId, buildFix(member, creatorLocation), cancellationToken);
 
 				await repository.SaveAsync(cancellationToken);
-				mLogger.LogInformation("Mock members for team {TeamId}: user {UserId} switched to the team", job.TeamId, userId);
+				mLogger.LogInformation("Mock members for mission {MissionId}: user {UserId} switched to the mission", job.MissionId, userId);
 				return member;
 			}
 			catch (OperationCanceledException)
@@ -267,17 +258,17 @@ namespace api_server.Controllers.Teams.Services
 			}
 			catch (Exception ex)
 			{
-				mLogger.LogError(ex, "Mock members for team {TeamId}: failed to switch user {UserId}", job.TeamId, userId);
+				mLogger.LogError(ex, "Mock members for mission {MissionId}: failed to switch user {UserId}", job.MissionId, userId);
 				return null;
 			}
 		}
 
-		/// <summary>Advances every switched member and saves their map states; false when the team is no longer Active.</summary>
+		/// <summary>Advances every switched member and saves their map states; false when the mission is no longer Active.</summary>
 		private async Task<bool> moveMembersAsync(Job job, List<Member> members, Point creatorLocation, double elapsedSeconds, CancellationToken cancellationToken)
 		{
 			using var scope = mScopeFactory.CreateScope();
 			var repository = scope.ServiceProvider.GetRequiredService<IRepository>();
-			if (!await isTeamActiveAsync(repository, job.TeamId, cancellationToken)) return false;
+			if (!await isMissionActiveAsync(repository, job.MissionId, cancellationToken)) return false;
 			if (members.Count == 0) return true;
 
 			foreach (var member in members)
@@ -414,7 +405,7 @@ namespace api_server.Controllers.Teams.Services
 		private readonly Channel<Job> mChannel = Channel.CreateUnbounded<Job>();
 		private readonly GeometryFactory mGeometryFactory = NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
 		private readonly IServiceScopeFactory mScopeFactory;
-		private readonly MockTeamMemberMoveOptions mOptions;
+		private readonly MockMissionMemberMoveOptions mOptions;
 		private readonly ILogger mLogger;
 	}
 }

@@ -103,8 +103,23 @@ namespace api_server.Missions
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		public async Task<IActionResult> StartMission(int missionId, CancellationToken cancellationToken)
 		{
-			await mMissionService.StartMissionAsync(UserId, missionId, cancellationToken);
+			await mMissionService.StartMissionAsync(UserId, SessionId, missionId, cancellationToken);
 			return NoContent();
+		}
+
+		[HttpPost("/api/mission/join")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> JoinMission([FromBody] JoinMissionRequestData body, CancellationToken cancellationToken)
+		{
+			var result = await mMissionService.JoinMissionAsync(UserId, SessionId, body.JoinKey, cancellationToken);
+			return result.Outcome switch
+			{
+				JoinMissionOutcome.Joined => NoContent(),
+				JoinMissionOutcome.NotFound => Problem(title: "Not Found", detail: result.Message, statusCode: StatusCodes.Status404NotFound),
+				_ => Problem(title: "Cannot join mission", detail: result.Message, statusCode: StatusCodes.Status409Conflict),
+			};
 		}
 
 		private readonly IMissionService mMissionService;

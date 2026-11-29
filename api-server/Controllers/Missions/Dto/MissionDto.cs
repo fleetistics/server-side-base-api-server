@@ -17,6 +17,8 @@ namespace api_server.Missions
             ClosedDate = model.ClosedDate;
             JoinKey = model.JoinKey;
             JoinQrCode = model.JoinQrCode;
+            ExpirationDate = model.ExpirationDate;
+            ExpirationPeriodHours = model.ExpirationPeriodHours;
         }
 
         public int? Id { get; set; }
@@ -26,6 +28,8 @@ namespace api_server.Missions
         public short? StatusId { get; set; }
         public DateTime CreatedDate { get; set; }
         public DateTime? ClosedDate { get; set; }
+        public short? ExpirationPeriodHours { get; set; }
+        public DateTime? ExpirationDate { get; set; }
         public string? JoinKey { get; set; }
         public string? JoinQrCode { get; set; }
     }

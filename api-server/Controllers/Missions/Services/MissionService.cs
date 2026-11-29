@@ -4,8 +4,10 @@ using api_server.Service;
 using api_server.Users;
 using db_model.Companies;
 using db_model.Missions;
+using db_model.UserManagement;
 using exs.commons.Utils;
 using exs.Database.Commons.Interfaces;
+using exs.modelCommons.UserManagement;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -41,18 +43,27 @@ namespace api_server.Missions
 		Task<MissionPrimaryTargetUserDto> AssignPrimaryTargetUserAsync(int userId, int missionId, int targetUserId, CancellationToken cancellationToken);
 
 		/// <summary>Activates a Creating mission; only its creator can start it.</summary>
-		Task StartMissionAsync(int userId, int missionId, CancellationToken cancellationToken);
+		Task StartMissionAsync(int userId, int sessionId, int missionId, CancellationToken cancellationToken);
+
+		/// <summary>Moves the user and their session into the company of the Active mission with the given join key.</summary>
+		Task<JoinMissionResult> JoinMissionAsync(int userId, int sessionId, string joinKey, CancellationToken cancellationToken);
 	}
+
+	public enum JoinMissionOutcome { Joined, NotFound, NotAllowed }
+
+	/// <summary>Outcome of a join attempt; <see cref="Message"/> is the user-readable reason when it did not succeed.</summary>
+	public sealed record JoinMissionResult(JoinMissionOutcome Outcome, string? Message);
 
 	public sealed class MissionService : IMissionService
 	{
-		public MissionService(QrCodeBuilder qrCodeBuilder, MediaUrlResolver mediaUrls, IMediaInboundProcessor mediaInboundProcessor, IRepository repository, IUserService users, ILogger<MissionService> logger)
+		public MissionService(QrCodeBuilder qrCodeBuilder, MediaUrlResolver mediaUrls, IMediaInboundProcessor mediaInboundProcessor, IRepository repository, IUserService users, IMockMissionMemberMove mockMembers, ILogger<MissionService> logger)
 		{
 			mQrCodeBuilder = qrCodeBuilder;
 			mMediaUrls = mediaUrls;
 			mMediaInboundProcessor = mediaInboundProcessor;
 			mRepository = repository;
 			mUsers = users;
+			mMockMembers = mockMembers;
 			mLogger = logger;
 		}
 
@@ -69,29 +80,45 @@ namespace api_server.Missions
 
 		public async Task<CreatingMissionDto?> GetCreatingMissionByUserAsync(int userId, CancellationToken cancellationToken)
 		{
+			var total = System.Diagnostics.Stopwatch.StartNew();
+			var step = System.Diagnostics.Stopwatch.StartNew();
 			var mission = await mRepository.GetQueryable<Mission>(e => e.CreatorUserId == userId && (e.StatusId == MissionStatus.Creating || e.StatusId == MissionStatus.GenerateKey)).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			mLogger.LogInformation("GetCreatingMissionByUser user {UserId}: mission query took {Ms} ms (found: {Found})", userId, step.ElapsedMilliseconds, mission != null);
 			if (mission == null) return null;
 			if (mission.StatusId == MissionStatus.GenerateKey)
 			{
 				// Half-created mission (no join key yet): discard it, as for teams.
+				step.Restart();
 				mRepository.Delete(mission);
 				await mRepository.SaveAsync(cancellationToken);
+				mLogger.LogInformation("GetCreatingMissionByUser user {UserId}: deleting half-created mission {MissionId} took {Ms} ms, total {Total} ms", userId, mission.Id, step.ElapsedMilliseconds, total.ElapsedMilliseconds);
 				return null;
 			}
+			step.Restart();
+			var dto = ToDto(mission)!;
+			mLogger.LogInformation("GetCreatingMissionByUser user {UserId}: ToDto took {Ms} ms", userId, step.ElapsedMilliseconds);
+			step.Restart();
+			var details = await GetMissionDetailsAsync(mission.Id, cancellationToken);
+			mLogger.LogInformation("GetCreatingMissionByUser user {UserId}: GetMissionDetailsAsync took {Ms} ms", userId, step.ElapsedMilliseconds);
+			mLogger.LogInformation("GetCreatingMissionByUser user {UserId}: total {Total} ms", userId, total.ElapsedMilliseconds);
 			return new CreatingMissionDto
 			{
-				Mission = ToDto(mission)!,
-				MissionDetails = await GetMissionDetailsAsync(mission.Id, cancellationToken)//,
+				Mission = dto,
+				MissionDetails = details//,
 				//PrimaryTargetUser = await GetPrimaryTargetUserAsync(mission.Id, cancellationToken)
 			};
 		}
 
 		public async Task<MissionDetailsDto?> GetMissionDetailsAsync(int missionId, CancellationToken cancellationToken)
 		{
+			var sw = System.Diagnostics.Stopwatch.StartNew();
 			var details = await mRepository.GetQueryable<MissionDetails>(e => e.MissionId == missionId).Include(e => e.Medias).ThenInclude(e => e.Media).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			mLogger.LogInformation("GetMissionDetails mission {MissionId}: query took {Ms} ms (found: {Found}, medias: {Medias})", missionId, sw.ElapsedMilliseconds, details != null, details?.Medias?.Count);
 			if (details == null) return null;
+			sw.Restart();
 			var dto = new MissionDetailsDto(details);
 			foreach (var media in dto.Medias ?? Enumerable.Empty<MissionMediaDto>()) mMediaUrls.ApplyAbsoluteUrl(media.Media);
+			mLogger.LogInformation("GetMissionDetails mission {MissionId}: dto + media urls took {Ms} ms", missionId, sw.ElapsedMilliseconds);
 			return dto;
 		}
 
@@ -209,12 +236,34 @@ namespace api_server.Missions
 			return new MissionPrimaryTargetUserDto(target);
 		}
 
-		public async Task StartMissionAsync(int userId, int missionId, CancellationToken cancellationToken)
+		public async Task<JoinMissionResult> JoinMissionAsync(int userId, int sessionId, string joinKey, CancellationToken cancellationToken)
+		{
+			var mission = await mRepository.GetQueryable<Mission>(e => e.JoinKey == joinKey && e.StatusId == MissionStatus.Active).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			if (mission == null) return new(JoinMissionOutcome.NotFound, "No active team was found for this join code.");
+			if (mission.CompanyId == null) return new(JoinMissionOutcome.NotAllowed, "This team cannot be joined right now.");
+			var user = await mRepository.GetQueryable<User>(e => e.Id == userId).FirstOrDefaultAsync(cancellationToken);
+			if (user == null) return new(JoinMissionOutcome.NotAllowed, "User was not found.");
+			if (user.CompanyId == mission.CompanyId) return new(JoinMissionOutcome.NotAllowed, "You have already joined this team.");
+			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
+			if (session == null) return new(JoinMissionOutcome.NotAllowed, "Your session is no longer active. Please sign in again.");
+
+			user.CompanyId = mission.CompanyId;
+			session.CompanyId = mission.CompanyId;
+			await mRepository.SaveAsync(cancellationToken);
+			return new(JoinMissionOutcome.Joined, null);
+		}
+
+		public async Task StartMissionAsync(int userId, int sessionId, int missionId, CancellationToken cancellationToken)
 		{
 			var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).SingleAsync(cancellationToken);
 			if (mission.StatusId != MissionStatus.Creating) throw new InvalidOperationException("Mission is not in creating status");
 			if (mission.CreatorUserId != userId) throw new InvalidOperationException("Only the creator can start the mission");
-			mission.StatusId = MissionStatus.Active;
+            var user = await mRepository.GetQueryable<User>(e => e.Id == userId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
+            if (user == null) throw new InvalidOperationException("User is not active");
+            var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
+            if (session == null) throw new InvalidOperationException("Session is not active");
+
+            mission.StatusId = MissionStatus.Active;
 			mission.Company = new Company()
 			{
 				Name = mission.Name,
@@ -222,7 +271,14 @@ namespace api_server.Missions
 				KindId = CompanyKind.SingleMissionHolder
 			};
             await mRepository.SaveAsync(cancellationToken);
-		}
+            user.CompanyId = mission.Company.Id;
+            session.CompanyId = mission.Company.Id;
+            await mRepository.SaveAsync(cancellationToken);
+
+			// Demo helper: a "mock members" mission gets GPS test users moving around its creator.
+			var notes = await mRepository.GetQueryable<MissionDetails>(e => e.MissionId == missionId).Select(e => e.Notes).FirstOrDefaultAsync(cancellationToken);
+			if (mMockMembers.IsMockMissionNotes(notes)) mMockMembers.Start(missionId, userId);
+        }
 
 		private MissionDto? ToDto(Mission? mission)
 		{
@@ -235,6 +291,7 @@ namespace api_server.Missions
 		private readonly QrCodeBuilder mQrCodeBuilder;
 		private readonly IRepository mRepository;
 		private readonly IUserService mUsers;
+		private readonly IMockMissionMemberMove mMockMembers;
 		private readonly ILogger mLogger;
 		private readonly MediaUrlResolver mMediaUrls;
 		private readonly IMediaInboundProcessor mMediaInboundProcessor;

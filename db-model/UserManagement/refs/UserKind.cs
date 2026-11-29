@@ -9,5 +9,6 @@ namespace db_model.UserManagement
         public const short Contact = 2;
         /// <summary>A user made for tests or simulation (device test users, fake users, mock team members).</summary>
         public const short Test = 3;
+        public const short GPS_Test_User = 13;
     }
 }
