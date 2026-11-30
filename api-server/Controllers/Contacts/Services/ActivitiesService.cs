@@ -45,7 +45,7 @@ namespace api_server.Controllers.Contacts.Services
 		Task<ActivityLookupsDto> GetLookupsAsync(int ownerCompanyId, CancellationToken cancellationToken);
 		Task<IReadOnlyList<ActivityRowDto>> ListAsync(int ownerCompanyId, int userId, ActivityListQuery query, CancellationToken cancellationToken);
 		Task<ContactResult<ActivityDto>> GetAsync(int ownerCompanyId, int userId, int activityId, CancellationToken cancellationToken);
-		Task<ContactResult<ActivityDto>> CreateAsync(int ownerCompanyId, int userId, SaveActivityDto request, CancellationToken cancellationToken);
+		Task<ContactResult<ActivityDto>> CreateAsync(int ownerCompanyId, int userId, SaveActivityDto request, CancellationToken cancellationToken, bool allowMessage = false);
 		Task<ContactResult<ActivityDto>> UpdateAsync(int ownerCompanyId, int userId, int activityId, SaveActivityDto request, ActivityScope scope, CancellationToken cancellationToken);
 		Task<ContactResult<ActivityDto>> CompleteAsync(int ownerCompanyId, int userId, int activityId, CancellationToken cancellationToken);
 		Task<ContactResult<ActivityDto>> CancelAsync(int ownerCompanyId, int userId, int activityId, ActivityScope scope, CancellationToken cancellationToken);
@@ -110,11 +110,13 @@ namespace api_server.Controllers.Contacts.Services
 
 		// ---- write ----
 
-		public async Task<ContactResult<ActivityDto>> CreateAsync(int ownerCompanyId, int userId, SaveActivityDto request, CancellationToken cancellationToken)
+		public async Task<ContactResult<ActivityDto>> CreateAsync(int ownerCompanyId, int userId, SaveActivityDto request, CancellationToken cancellationToken, bool allowMessage = false)
 		{
 			var now = Now();
 			var start = AsUtc(request.StartAt);
 			var error = await ValidateAsync(ownerCompanyId, request, cancellationToken);
+			// A Message activity is made only by sending a message.
+			if (error == null && request.TypeId == ActivityType.Message && !allowMessage) error = "A message activity is made by sending a message.";
 			if (error != null) return ContactResult<ActivityDto>.Invalid(error);
 			if (request.Log && request.Recurrence != null) return ContactResult<ActivityDto>.Invalid("A logged activity cannot repeat.");
 			if (request.Log && start > now.AddMinutes(5)) return ContactResult<ActivityDto>.Invalid("A logged activity has already happened: pick a time that is not in the future.");
@@ -190,6 +192,8 @@ namespace api_server.Controllers.Contacts.Services
 			if (activity.StatusId == ActivityStatus.Cancelled) return ContactResult<ActivityDto>.Invalid("A cancelled activity cannot be edited.");
 
 			var error = await ValidateAsync(ownerCompanyId, request, cancellationToken);
+			// The type of a sent message is fixed, and no other activity becomes one.
+			if (error == null && (request.TypeId == ActivityType.Message) != (activity.TypeId == ActivityType.Message)) error = "The type of a message activity cannot be changed.";
 			if (error != null) return ContactResult<ActivityDto>.Invalid(error);
 			var target = await ResolveTargetAsync(ownerCompanyId, userId, request, cancellationToken);
 			if (target.Error != null) return ContactResult<ActivityDto>.Invalid(target.Error);

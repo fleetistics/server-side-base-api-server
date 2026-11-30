@@ -25,7 +25,7 @@ namespace api_server.Controllers.Contacts.Dto
 		/// <summary>Office, Manager, Driver, Warehouse: for a contact whose type is Employee.</summary>
 		public List<LookupItemDto> EmployeeStatuses { get; set; } = new();
 		public List<LookupItemDto> PaymentTerms { get; set; } = new();
-		/// <summary>The statuses a contact company can have: 1 Active, 13 Inactive.</summary>
+		/// <summary>The statuses a contact company can have: 1 Active, 13 Suspended, 14 Archived (final: an archived company cannot be changed).</summary>
 		public List<LookupItemDto> CompanyStatuses { get; set; } = new();
 		/// <summary>The people who can be a company's account manager: the members of the caller's company.</summary>
 		public List<UserLookupDto> AccountManagers { get; set; } = new();
@@ -54,7 +54,7 @@ namespace api_server.Controllers.Contacts.Dto
 		public short TypeId { get; set; }
 		public string? Industry { get; set; }
 		public string? AccountNumber { get; set; }
-		/// <summary>A CompanyStatus id: 1 Active, 13 Inactive.</summary>
+		/// <summary>A CompanyStatus id: 1 Active, 13 Suspended, 14 Archived (final: an archived company cannot be changed).</summary>
 		public short StatusId { get; set; }
 		/// <summary>City and state of the first job site.</summary>
 		public string? City { get; set; }
@@ -108,7 +108,7 @@ namespace api_server.Controllers.Contacts.Dto
 		[Required, MaxLength(200)] public string Name { get; set; } = default!;
 		/// <summary>1 Customer, 2 Vendor, 3 Partner, 4 Affiliate. Ignored for the caller's own company.</summary>
 		public short? TypeId { get; set; }
-		/// <summary>1 Active, 13 Inactive. Ignored for the caller's own company and left as it is when not sent.</summary>
+		/// <summary>1 Active, 13 Suspended, 14 Archived (final: an archived company cannot be changed). Ignored for the caller's own company and left as it is when not sent.</summary>
 		public short? StatusId { get; set; }
 
 		[MaxLength(200)] public string? LegalName { get; set; }

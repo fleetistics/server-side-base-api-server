@@ -135,7 +135,7 @@ namespace api_server.Controllers.Contacts
 			return Answer(await mContacts.PatchPersonAsync(companyId, UserId, personId, request, cancellationToken));
 		}
 
-		/// <summary>Sends the person an email (through the notification system; replies go to the caller) and logs an Email activity for it. Colleagues can be messaged too.</summary>
+		/// <summary>Sends the person an email (through the notification system; replies go to the caller) and logs a Message activity for it. Colleagues can be messaged too.</summary>
 		[HttpPost("/api/contacts/people/{personId:int}/message")]
 		[ProducesResponseType(typeof(ContactMessageResultDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

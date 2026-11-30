@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace api_server.Controllers.Contacts.Services
 {
 	/// <summary>
-	/// Sends a message to a contact (or colleague) by email through the notification system, and logs an Email activity for it.
+	/// Sends a message to a contact (or colleague) by email through the notification system, and logs a Message activity for it.
 	/// The caller must be able to see the person. Replies go to the caller's own address.
 	/// </summary>
 	public interface IContactMessagesService
@@ -90,10 +90,10 @@ namespace api_server.Controllers.Contacts.Services
 				return ContactResult<ContactMessageResultDto>.Invalid("The message could not be turned into an email. Check the address and the text.");
 			}
 
-			// The Email activity is made by the activity service (its rules for privacy and colleagues). Saving it also saves the queued email.
+			// The Message activity is made by the activity service (its rules for privacy and colleagues). Saving it also saves the queued email.
 			var activity = await mActivities.CreateAsync(ownerCompanyId, userId, new SaveActivityDto
 			{
-				TypeId = ActivityType.Email,
+				TypeId = ActivityType.Message,
 				Subject = subject,
 				Notes = body,
 				CompanyId = contact.CompanyId,
@@ -101,7 +101,7 @@ namespace api_server.Controllers.Contacts.Services
 				StartAt = mTime.GetUtcNow().UtcDateTime,
 				DurationMinutes = 5,
 				Log = true,
-			}, cancellationToken);
+			}, cancellationToken, allowMessage: true);
 			if (activity.Outcome != ContactOutcome.Done)
 			{
 				// Nothing was saved: the request's scope ends without the queued email.

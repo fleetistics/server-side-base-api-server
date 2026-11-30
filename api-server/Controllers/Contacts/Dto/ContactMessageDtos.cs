@@ -12,10 +12,10 @@ namespace api_server.Controllers.Contacts.Dto
 		[Required, MaxLength(5000)] public string Body { get; set; } = default!;
 	}
 
-	/// <summary>What came of sending a message: the email is queued and an Email activity is logged.</summary>
+	/// <summary>What came of sending a message: the email is queued and a Message activity is logged.</summary>
 	public class ContactMessageResultDto
 	{
-		/// <summary>The Email activity made for the message.</summary>
+		/// <summary>The Message activity made for the message.</summary>
 		public int ActivityId { get; set; }
 	}
 }

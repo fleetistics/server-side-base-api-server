@@ -124,7 +124,8 @@ INSERT INTO crm_activity_type ("Id", "Name") VALUES
     (5, 'Email'),
     (6, 'Site Visit'),
     (7, 'Webinar'),
-    (8, 'Other')
+    (8, 'Other'),
+    (9, 'Message')
 ON CONFLICT ("Id") DO NOTHING;
 
 INSERT INTO crm_activity_priority ("Id", "Name") VALUES

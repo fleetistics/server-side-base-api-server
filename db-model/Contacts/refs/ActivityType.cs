@@ -10,6 +10,8 @@ namespace db_model.Contacts
         public const short SiteVisit = 6;
         public const short Webinar = 7;
         public const short Other = 8;
+        /// <summary>A message the system sent (by email) from the contact panel. Made only by sending one; it cannot be logged or chosen by hand.</summary>
+        public const short Message = 9;
 
         public short Id { get; set; }
         public string Name { get; set; } = default!;

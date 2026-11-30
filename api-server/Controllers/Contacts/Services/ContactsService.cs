@@ -76,7 +76,7 @@ namespace api_server.Controllers.Contacts.Services
 				LeadSources = SortedByName((await mRepository.GetQueryable<LeadSource>().AsNoTracking().ToListAsync(cancellationToken)).Select(t => new LookupItemDto { Id = t.Id, Name = t.Name })),
 				EmployeeStatuses = SortedByName((await mRepository.GetQueryable<EmployeeStatus>().AsNoTracking().ToListAsync(cancellationToken)).Select(t => new LookupItemDto { Id = t.Id, Name = t.Name })),
 				PaymentTerms = SortedByName((await mRepository.GetQueryable<PaymentTerm>().AsNoTracking().ToListAsync(cancellationToken)).Select(t => new LookupItemDto { Id = t.Id, Name = t.Name })),
-				CompanyStatuses = SortedByName((await mRepository.GetQueryable<CompanyStatus>(s => s.Id == CompanyStatus.Active || s.Id == CompanyStatus.Inactive).AsNoTracking().ToListAsync(cancellationToken)).Select(s => new LookupItemDto { Id = s.Id, Name = s.Name })),
+				CompanyStatuses = SortedByName((await mRepository.GetQueryable<CompanyStatus>(s => s.Id == CompanyStatus.Active || s.Id == CompanyStatus.Suspended || s.Id == CompanyStatus.Archived).AsNoTracking().ToListAsync(cancellationToken)).Select(s => new LookupItemDto { Id = s.Id, Name = s.Name })),
 			};
 			var memberIds = await MemberIdsAsync(ownerCompanyId, cancellationToken);
 			result.AccountManagers = (await mRepository.GetQueryable<User>(u => memberIds.Contains(u.Id)).AsNoTracking().Select(u => new { u.Id, u.DisplayName, u.FirstName, u.LastName, u.UserName }).ToListAsync(cancellationToken))
@@ -150,6 +150,7 @@ namespace api_server.Controllers.Contacts.Services
 		{
 			var error = await ValidateCompanyAsync(ownerCompanyId, request, isOwn: false, cancellationToken);
 			if (error != null) return ContactResult<ContactCompanyDto>.Invalid(error);
+			if (request.StatusId == CompanyStatus.Archived) return ContactResult<ContactCompanyDto>.Invalid("A new company cannot be archived.");
 			if (request.PrimaryContact != null)
 			{
 				var personError = await ValidatePersonAsync(request.PrimaryContact, cancellationToken);
@@ -199,6 +200,9 @@ namespace api_server.Controllers.Contacts.Services
 
 			var error = await ValidateCompanyAsync(ownerCompanyId, request, isOwn, cancellationToken);
 			if (error != null) return ContactResult<ContactCompanyDto>.Invalid(error);
+			// Archived is final.
+			if (!isOwn && await mRepository.GetQueryable<Company>(c => c.Id == companyId && c.StatusId == CompanyStatus.Archived).AnyAsync(cancellationToken))
+				return ContactResult<ContactCompanyDto>.Invalid("An archived company cannot be changed.");
 
 			if (link != null && request.IsPrivate == false && link.OwnerUserId != null)
 			{
@@ -717,7 +721,7 @@ namespace api_server.Controllers.Contacts.Services
 		{
 			if (!isOwn && string.IsNullOrWhiteSpace(request.Name)) return "Enter the company name.";
 			if (!isOwn && request.TypeId is short t && (t == CompanyType.Internal || !await mRepository.GetQueryable<CompanyType>(x => x.Id == t).AnyAsync(cancellationToken))) return "Unknown company type.";
-			if (!isOwn && request.StatusId is short s && s != CompanyStatus.Active && s != CompanyStatus.Inactive) return "Unknown company status.";
+			if (!isOwn && request.StatusId is short s && s != CompanyStatus.Active && s != CompanyStatus.Suspended && s != CompanyStatus.Archived) return "Unknown company status.";
 			if (request.PaymentTermId is short p && !await mRepository.GetQueryable<PaymentTerm>(x => x.Id == p).AnyAsync(cancellationToken)) return "Unknown payment terms.";
 			if (request.LeadSourceId is short l && !await mRepository.GetQueryable<LeadSource>(x => x.Id == l).AnyAsync(cancellationToken)) return "Unknown lead source.";
 			if (request.AccountManagerUserId is int m && !(await MemberIdsAsync(ownerCompanyId, cancellationToken)).Contains(m)) return "The account manager must be a member of your company.";
