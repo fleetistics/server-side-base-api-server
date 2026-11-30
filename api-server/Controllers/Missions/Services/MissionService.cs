@@ -22,7 +22,16 @@ namespace api_server.Missions
 		//Task<int?> GetUserActiveMissionIdAsync(int userId, CancellationToken cancellationToken);
 
 		/// <summary>The mission the user is still setting up (Creating status) with its details, or null when there is none.</summary>
-		Task<CreatingMissionDto?> GetCreatingMissionByUserAsync(int userId, CancellationToken cancellationToken);
+		Task<FullMissionDto?> GetCreatingMissionByUserAsync(int userId, CancellationToken cancellationToken);
+
+		/// <summary>The Active mission of the given company with its details, or null when the company is not active or has no active mission.</summary>
+		Task<FullMissionDto?> GetActiveMissionByCompanyAsync(int companyId, CancellationToken cancellationToken);
+
+		/// <summary>Sets the company's Active mission to Completed. Returns false when the company has no active mission.</summary>
+		Task<bool> CompleteMissionAsync(int companyId, CancellationToken cancellationToken);
+
+		/// <summary>Clears the CompanyId of the user and their session. Returns false when the user or active session was not found.</summary>
+		Task<bool> LeaveMissionAsync(int userId, int sessionId, CancellationToken cancellationToken);
 
 		/// <summary>Details of the mission, or null when there are none.</summary>
 		Task<MissionDetailsDto?> GetMissionDetailsAsync(int missionId, CancellationToken cancellationToken);
@@ -78,7 +87,7 @@ namespace api_server.Missions
 		//	return await mRepository.GetQueryable<Mission>(e => e.CreatorUserId == userId && e.StatusId == MissionStatus.Active).Select(e => (int?)e.Id).FirstOrDefaultAsync(cancellationToken);
 		//}
 
-		public async Task<CreatingMissionDto?> GetCreatingMissionByUserAsync(int userId, CancellationToken cancellationToken)
+		public async Task<FullMissionDto?> GetCreatingMissionByUserAsync(int userId, CancellationToken cancellationToken)
 		{
 			var total = System.Diagnostics.Stopwatch.StartNew();
 			var step = System.Diagnostics.Stopwatch.StartNew();
@@ -101,12 +110,46 @@ namespace api_server.Missions
 			var details = await GetMissionDetailsAsync(mission.Id, cancellationToken);
 			mLogger.LogInformation("GetCreatingMissionByUser user {UserId}: GetMissionDetailsAsync took {Ms} ms", userId, step.ElapsedMilliseconds);
 			mLogger.LogInformation("GetCreatingMissionByUser user {UserId}: total {Total} ms", userId, total.ElapsedMilliseconds);
-			return new CreatingMissionDto
+			return new FullMissionDto
 			{
 				Mission = dto,
 				MissionDetails = details//,
 				//PrimaryTargetUser = await GetPrimaryTargetUserAsync(mission.Id, cancellationToken)
 			};
+		}
+
+		public async Task<FullMissionDto?> GetActiveMissionByCompanyAsync(int companyId, CancellationToken cancellationToken)
+		{
+			var companyActive = await mRepository.GetQueryable<Company>(e => e.Id == companyId && e.StatusId == CompanyStatus.Active).AnyAsync(cancellationToken);
+			if (!companyActive) return null;
+			var mission = await mRepository.GetQueryable<Mission>(e => e.CompanyId == companyId && e.StatusId == MissionStatus.Active).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			if (mission == null) return null;
+			return new FullMissionDto
+			{
+				Mission = ToDto(mission)!,
+				MissionDetails = await GetMissionDetailsAsync(mission.Id, cancellationToken)
+			};
+		}
+
+		public async Task<bool> CompleteMissionAsync(int companyId, CancellationToken cancellationToken)
+		{
+			var mission = await mRepository.GetQueryable<Mission>(e => e.CompanyId == companyId && e.StatusId == MissionStatus.Active).FirstOrDefaultAsync(cancellationToken);
+			if (mission == null) return false;
+			mission.StatusId = MissionStatus.Completed;
+			await mRepository.SaveAsync(cancellationToken);
+			return true;
+		}
+
+		public async Task<bool> LeaveMissionAsync(int userId, int sessionId, CancellationToken cancellationToken)
+		{
+			var user = await mRepository.GetQueryable<User>(e => e.Id == userId).FirstOrDefaultAsync(cancellationToken);
+			if (user == null) return false;
+			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
+			if (session == null) return false;
+			user.CompanyId = null;
+			session.CompanyId = null;
+			await mRepository.SaveAsync(cancellationToken);
+			return true;
 		}
 
 		public async Task<MissionDetailsDto?> GetMissionDetailsAsync(int missionId, CancellationToken cancellationToken)

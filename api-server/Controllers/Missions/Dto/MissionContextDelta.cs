@@ -13,8 +13,9 @@ namespace api_server.Missions
 {
     public class MissionContextDelta
     {
-        public long LastUpdate { get; set; }
- 
+        public long DbLastUpdate { get; set; }
+        public long ServerLastUpdate { get; set; }
+
         public bool? DoReloadAll { get; set; }
         public MissionDto? Mission { get; set; }
         public MissionDetailsDto? MissionDetails { get; set; }
@@ -25,27 +26,27 @@ namespace api_server.Missions
         public List<int>? RemoveMemberUserIds { get; set; }
 
         public MissionPrimaryTargetUserDto? MissionPrimaryTargetUser { get; set; }
-        public bool? DoRemoveMissionPrimaryTargetUser { get; set; }
+        //public bool? DoRemoveMissionPrimaryTargetUser { get; set; }
 
 
         public List<UserDto>? Users { get; set; }
         public List<int>? RemoveUserIds { get; set; }
 
         public List<UserLocationPrivacyDto>? UserLocationPrivacies { get; set; }
-        public List<int>? RemoveUserLocationPrivacyIds { get; set; }
+        //public List<int>? RemoveUserLocationPrivacyIds { get; set; }
 
         public List<GpsDeviceDto>? GpsDevices { get; set; }
         public List<int>? RemoveGpsDeviceIds { get; set; }
 
         public List<ActiveUserEmergencyAlertDto>? UserEmergencyAlerts { get; set; }
-        public List<int>? RemoveUserEmergencyAlertIds { get; set; }
+        //public List<int>? RemoveUserEmergencyAlertIds { get; set; }
 
         public List<UserMessageWithReadStatusDto>? UserMessages { get; set; }
         public List<int>? RemoveUserMessageIds { get; set; }
 
 
         public List<GpsDeviceMapStateDto>? GpsDeviceMapStates { get; set; }
-        public List<int>? RemoveGpsDeviceMapStateIds { get; set; }
+
 
     }
 }
