@@ -184,7 +184,24 @@ INSERT INTO user_message_status ("Id", "Name") VALUES
 ON CONFLICT ("Id") DO NOTHING;
 
 INSERT INTO user_message2user_status ("Id", "Name") VALUES
-    (1, 'Read')
+    (1, 'Read'),
+    (2, 'Unread'),
+    (3, 'Archived')
+ON CONFLICT ("Id") DO NOTHING;
+
+INSERT INTO user_message_category ("Id", "Name") VALUES
+    (1, 'work order'),
+    (2, 'alert'),
+    (3, 'general'),
+    (4, 'maintenance'),
+    (5, 'dispatch'),
+    (6, 'safety')
+ON CONFLICT ("Id") DO NOTHING;
+
+INSERT INTO user_message_priority ("Id", "Name") VALUES
+    (1, 'Low'),
+    (2, 'Normal'),
+    (3, 'High Priority')
 ON CONFLICT ("Id") DO NOTHING;
 
 -- ===== GPS devices and map =====

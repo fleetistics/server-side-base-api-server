@@ -10,9 +10,15 @@ namespace api_server.Controllers.Contacts.Dto
 
 		/// <summary>Plain text, required.</summary>
 		[Required, MaxLength(5000)] public string Body { get; set; } = default!;
+
+		/// <summary>A UserMessageCategory id (work order, alert, general, maintenance, dispatch, safety). Optional.</summary>
+		public short? CategoryId { get; set; }
+
+		/// <summary>A UserMessagePriority id (1 Low, 2 Normal, 3 High); High is sent marked urgent. Optional.</summary>
+		public short? PriorityId { get; set; }
 	}
 
-	/// <summary>What came of sending a message: the email is queued and a Message activity is logged.</summary>
+	/// <summary>What came of sending a message: the email is queued, the message is kept for Messaging and a Message activity is logged.</summary>
 	public class ContactMessageResultDto
 	{
 		/// <summary>The Message activity made for the message.</summary>

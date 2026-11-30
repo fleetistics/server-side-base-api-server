@@ -1785,6 +1785,9 @@ namespace main_database.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<short?>("CategoryId")
+                        .HasColumnType("smallint");
+
                     b.Property<int?>("CompanyId")
                         .HasColumnType("integer");
 
@@ -1801,8 +1804,18 @@ namespace main_database.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<short?>("PriorityId")
+                        .HasColumnType("smallint");
+
                     b.Property<short>("StatusId")
                         .HasColumnType("smallint");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("ToUserGroupId")
+                        .HasColumnType("integer");
 
                     b.Property<int?>("ToUserId")
                         .HasColumnType("integer");
@@ -1811,6 +1824,10 @@ namespace main_database.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("PriorityId");
 
                     b.ToTable("user_message", (string)null);
                 });
@@ -1822,6 +1839,9 @@ namespace main_database.Migrations
 
                     b.Property<int>("UserId")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("IsStarred")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("LatestUpdate")
                         .IsConcurrencyToken()
@@ -1858,6 +1878,46 @@ namespace main_database.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("user_message2user_status", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Messages.UserMessageCategory", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("user_message_category", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Messages.UserMessagePriority", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("user_message_priority", (string)null);
                 });
 
             modelBuilder.Entity("db_model.Messages.UserMessageStatus", b =>
@@ -3536,6 +3596,19 @@ namespace main_database.Migrations
                         .HasForeignKey("TeamActivityId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Messages.UserMessage", b =>
+                {
+                    b.HasOne("db_model.Messages.UserMessageCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.Messages.UserMessagePriority", null)
+                        .WithMany()
+                        .HasForeignKey("PriorityId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("db_model.Messages.UserMessage2User", b =>
