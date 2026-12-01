@@ -2,12 +2,14 @@ using db_model.UserManagement;
 using exs.Commons;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using NetTopologySuite;
+using NetTopologySuite.Geometries;
 
 namespace api_server.Users
 {
 	public interface IUserEmergencyAlertService
 	{
-		Task<UserEmergencyAlertDto> CreateMyEmergencyAlertAsync(int userId, int? mobileGpsDeviceId, CreateUserEmergencyAlertDto body, CancellationToken cancellationToken);
+		Task<UserEmergencyAlertDto> CreateMyEmergencyAlertAsync(int userId, int? companyId, int? mobileGpsDeviceId, CreateUserEmergencyAlertDto body, CancellationToken cancellationToken);
 
 		/// <summary>Null when the user has no active (uncompleted) emergency alert.</summary>
 		Task<MyUserEmergencyAlertDto?> GetMyActiveEmergencyAlertAsync(int userId, CancellationToken cancellationToken);
@@ -23,7 +25,7 @@ namespace api_server.Users
 			mRepository = repository;
 		}
 
-		public async Task<UserEmergencyAlertDto> CreateMyEmergencyAlertAsync(int userId, int? mobileGpsDeviceId, CreateUserEmergencyAlertDto body, CancellationToken cancellationToken)
+		public async Task<UserEmergencyAlertDto> CreateMyEmergencyAlertAsync(int userId, int? companyId, int? mobileGpsDeviceId, CreateUserEmergencyAlertDto body, CancellationToken cancellationToken)
 		{
             var entity = await activeAlertQuery(userId).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			if (entity != null) throw new TUserMessageException("An active alert already exists.");
@@ -31,10 +33,13 @@ namespace api_server.Users
 			{
 				UserId = userId,
 				GpsDeviceId = mobileGpsDeviceId,
+				CompanyId = companyId,
 				CreatedDate = DateTime.UtcNow,
-				//Latitude = (float?)body.Latitude,
-				//Longitude = (float?)body.Longitude,
-				StatusId = UserEmergencyAlertStatus.Active
+                // NTS convention: X = longitude, Y = latitude; SRID 4326 (WGS84) for geography columns.
+                Location = body.Latitude.HasValue && body.Longitude.HasValue ? sGeometryFactory.CreatePoint(new Coordinate(body.Longitude.Value, body.Latitude.Value)) : null,
+                //Latitude = (float?)body.Latitude,
+                //Longitude = (float?)body.Longitude,
+                StatusId = UserEmergencyAlertStatus.Active
 			};
 			mRepository.Create(entity);
 			await mRepository.SaveAsync(cancellationToken);
@@ -68,5 +73,6 @@ namespace api_server.Users
 			mRepository.GetQueryable<UserEmergencyAlert>(e => e.UserId == userId && e.StatusId == UserEmergencyAlertStatus.Active);
 
 		private readonly IRepository mRepository;
+		private static readonly GeometryFactory sGeometryFactory = NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
 	}
 }

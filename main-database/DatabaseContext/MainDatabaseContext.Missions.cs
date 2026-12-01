@@ -43,6 +43,14 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasKey(e => new { e.MissionId, e.UploadedMediaId });
 				entity.HasOne(e => e.Media).WithMany().HasForeignKey(e => e.UploadedMediaId);
 			});
+			modelBuilder.Entity<MissionUserFavorite>(entity =>
+			{
+				entity.ToTable("mission_user_favorite");
+				entity.HasKey(e => e.Id);
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				// One favorite row per owner/company/favorite; also serves the "my favorites in this company" lookup.
+				entity.HasIndex(e => new { e.UserId, e.CompanyId, e.FavoriteUserId }).IsUnique();
+			});
 			modelBuilder.Entity<MissionStatus>(entity =>
 			{
 				entity.ToTable("mission_status");

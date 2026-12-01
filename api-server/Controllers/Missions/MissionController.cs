@@ -99,7 +99,7 @@ namespace api_server.Missions
 		[ProducesResponseType(StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> AssignPrimaryTargetUser(int missionId, [FromBody] MissionPrimaryTargetUserAssignDto body, CancellationToken cancellationToken)
 		{
-			var result = await mMissionService.AssignPrimaryTargetUserAsync(UserId, missionId, body.TargetUserId!.Value, cancellationToken);
+			var result = await mMissionService.AssignPrimaryTargetUserAsync(UserId, missionId, body.TargetUserId, cancellationToken);
 			return Ok(result);
 		}
 

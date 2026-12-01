@@ -188,7 +188,7 @@ namespace api_server.Controllers.Fleet.Services
                         locationAccuracy = mapLocationAccuracy(location.Coords.Accuracy);
                         if (locationAccuracy != GPSLocationAccuracy.Bad && location.Coords.Latitude != null && location.Coords.Longitude != null && locationDate != null)
                         {
-                            locationPoint = mGeometryFactory.CreatePoint(new Coordinate(location.Coords.Latitude.Value, location.Coords.Longitude.Value));
+                            locationPoint = mGeometryFactory.CreatePoint(new Coordinate(location.Coords.Longitude.Value, location.Coords.Latitude.Value));
 
                             //device does not send speed, dir, altitude without GPS
 
