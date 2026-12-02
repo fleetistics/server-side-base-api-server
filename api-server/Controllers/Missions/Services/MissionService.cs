@@ -286,7 +286,8 @@ namespace api_server.Missions
 
 		public async Task<JoinMissionResult> JoinMissionAsync(int userId, int sessionId, string joinKey, CancellationToken cancellationToken)
 		{
-			var mission = await mRepository.GetQueryable<Mission>(e => e.JoinKey == joinKey && e.StatusId == MissionStatus.Active).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			var key = (joinKey ?? string.Empty).Trim();
+			var mission = await mRepository.GetQueryable<Mission>(e => e.JoinKey == key && e.StatusId == MissionStatus.Active).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			if (mission == null) return new(JoinMissionOutcome.NotFound, "No active team was found for this join code.");
 			if (mission.CompanyId == null) return new(JoinMissionOutcome.NotAllowed, "This team cannot be joined right now.");
 			var user = await mRepository.GetQueryable<User>(e => e.Id == userId).FirstOrDefaultAsync(cancellationToken);

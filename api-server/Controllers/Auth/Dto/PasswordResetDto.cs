@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace api_server.Auth.Dto
 {
     public class RequestPasswordResetData
@@ -6,7 +8,11 @@ namespace api_server.Auth.Dto
         /// The e-mail address when Auth:EmailMode is UniqueEmail, the user name otherwise.
         /// Optional on the wire: a missing or unknown value is silently ignored.
         /// </summary>
-        public string? Identifier { get; set; }
+        ///         
+        /// 
+        [Required]
+        [MaxLength(256)]
+        public string Identifier { get; set; }
     }
 
     

@@ -1971,7 +1971,8 @@ namespace main_database.Migrations
 
                     b.Property<string>("JoinKey")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasColumnType("text")
+                        .UseCollation("case_insensitive");
 
                     b.Property<string>("JoinQrCode")
                         .HasColumnType("text");
@@ -1992,6 +1993,8 @@ namespace main_database.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CompanyId");
+
+                    b.HasIndex("JoinKey");
 
                     b.HasIndex("CreatorUserId", "StatusId");
 

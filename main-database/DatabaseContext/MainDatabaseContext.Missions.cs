@@ -16,6 +16,12 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				entity.Property(e => e.Name).IsRequired();
 				entity.Property(e => e.JoinKey).IsRequired();
+				// Join keys compare case-insensitively in the database (see CaseInsensitiveCollation), so the join lookup uses a plain ==.
+				if (Database.IsNpgsql())
+				{
+					entity.Property(e => e.JoinKey).UseCollation(CaseInsensitiveCollation);
+				}
+				entity.HasIndex(e => e.JoinKey);
 				// CompanyId null = a mission not bound to a company.
 				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Cascade);
 				entity.HasIndex(e => e.CompanyId);
