@@ -234,7 +234,8 @@ namespace api_server.Missions
 		{
 			var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).SingleAsync(cancellationToken);
 			if (mission.CreatorUserId != userId) throw new InvalidOperationException("Only the creator can change the mission");
-			if (mission.StatusId != MissionStatus.Creating) throw new InvalidOperationException("Mission is not in creating status");
+			// The team brief stays editable by the creator after the mission has started.
+			if (mission.StatusId != MissionStatus.Creating && mission.StatusId != MissionStatus.Active) throw new InvalidOperationException("Mission is not in creating or active status");
 			if (createMission.Mission != null) mission.ApplyPatch(createMission.Mission);
 			if (createMission.MissionDetails != null)
 			{

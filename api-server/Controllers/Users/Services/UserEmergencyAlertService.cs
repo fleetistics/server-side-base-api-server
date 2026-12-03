@@ -16,6 +16,12 @@ namespace api_server.Users
 
 		/// <summary>Completes the user's active (uncompleted) emergency alert. Null when there is none.</summary>
 		Task<UserEmergencyAlertDto?> CompleteMyEmergencyAlertAsync(int userId, CompleteUserEmergencyAlertDto body, CancellationToken cancellationToken);
+
+		/// <summary>Creates an alert on behalf of another user of the same company. Null when that user is not in the caller's company.</summary>
+		Task<UserEmergencyAlertDto?> CreateUserEmergencyAlertAsync(int targetUserId, int? companyId, CreateUserEmergencyAlertDto body, CancellationToken cancellationToken);
+
+		/// <summary>Completes the active alert of another user of the same company (e.g. a team member cancelling a colleague's SOS). Null when there is none.</summary>
+		Task<UserEmergencyAlertDto?> CompleteUserEmergencyAlertAsync(int targetUserId, int? companyId, CompleteUserEmergencyAlertDto body, CancellationToken cancellationToken);
 	}
 
 	public sealed class UserEmergencyAlertService : IUserEmergencyAlertService
@@ -61,6 +67,27 @@ namespace api_server.Users
 			entity.CompletedDate = DateTime.UtcNow;
 			//entity.CompleteLatitude = (float?)body.CompleteLatitude;
 			//entity.CompleteLongitude = (float?)body.CompleteLongitude;
+			entity.StatusId = UserEmergencyAlertStatus.ColosedByUser;
+
+			await mRepository.SaveAsync(cancellationToken);
+			return new UserEmergencyAlertDto(entity);
+		}
+
+		public async Task<UserEmergencyAlertDto?> CreateUserEmergencyAlertAsync(int targetUserId, int? companyId, CreateUserEmergencyAlertDto body, CancellationToken cancellationToken)
+		{
+			if (companyId == null) return null;
+			var inCompany = await mRepository.GetQueryable<db_model.UserManagement.User>(u => u.Id == targetUserId && u.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+			if (!inCompany) return null;
+			return await CreateMyEmergencyAlertAsync(targetUserId, companyId, null, body, cancellationToken);
+		}
+
+		public async Task<UserEmergencyAlertDto?> CompleteUserEmergencyAlertAsync(int targetUserId, int? companyId, CompleteUserEmergencyAlertDto body, CancellationToken cancellationToken)
+		{
+			// Only alerts of the caller's own company can be closed by someone else.
+			var entity = await activeAlertQuery(targetUserId).Where(e => e.CompanyId == companyId).FirstOrDefaultAsync(cancellationToken);
+			if (entity == null) return null;
+
+			entity.CompletedDate = DateTime.UtcNow;
 			entity.StatusId = UserEmergencyAlertStatus.ColosedByUser;
 
 			await mRepository.SaveAsync(cancellationToken);
