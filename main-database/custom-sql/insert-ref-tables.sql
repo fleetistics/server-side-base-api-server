@@ -40,6 +40,12 @@ INSERT INTO company_status ("Id", "Name") VALUES
     (14, 'Archived')
 ON CONFLICT ("Id") DO NOTHING;
 
+INSERT INTO company_permission_level ("Id", "Name") VALUES
+    (1, 'Site owner'),
+    (2, 'Dealer'),
+    (3, 'Account')
+ON CONFLICT ("Id") DO NOTHING;
+
 INSERT INTO user2company_status ("Id", "Name") VALUES
     (1, 'Creating'),
     (2, 'Active'),

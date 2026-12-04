@@ -1,4 +1,4 @@
-using api_server.Controllers.Menu.Services;
+﻿using api_server.Controllers.Menu.Services;
 using api_server.Controllers.Roles.Dto;
 using db_model.AppStructure;
 using db_model.Companies;
@@ -58,8 +58,10 @@ namespace api_server.Controllers.Roles.Services
 				.OrderBy(r => r.Id)
 				.ToListAsync(cancellationToken);
 
-			var menuItemIds = await MenuItemIdsAsync(cancellationToken);
-			var grants = await mRepository.GetQueryable<Role2MenuItem>(g => menuItemIds.Contains(g.ApplicationMenuItemId) && (g.CompanyId == null || g.CompanyId == companyId))
+			var scope = await MenuScope.LoadAsync(mRepository, companyId, cancellationToken);
+			var menuItemIds = scope?.ItemIds ?? [];
+			var rightsIds = scope?.RightsItemIds ?? [];
+			var grants = await mRepository.GetQueryable<Role2MenuItem>(g => rightsIds.Contains(g.ApplicationMenuItemId) && (g.CompanyId == null || g.CompanyId == companyId))
 				.AsNoTracking()
 				.ToListAsync(cancellationToken);
 			var members = await mRepository.GetQueryable<User2Company>(m => companyId == null || m.CompanyId == companyId)
@@ -70,7 +72,7 @@ namespace api_server.Controllers.Roles.Services
 			return roles.Select(r =>
 			{
 				var rows = grants.Where(g => g.PermissionRoleId == r.Id).ToList();
-				var effective = RoleMenuPermissionRules.Effective(rows, companyId);
+				var effective = scope == null ? [] : scope.Effective(rows, companyId);
 				return new RoleSummaryDto
 				{
 					Id = r.Id,
@@ -93,13 +95,13 @@ namespace api_server.Controllers.Roles.Services
 			var role = await UsableRoles(companyId).AsNoTracking().SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
 			if (role == null) return null;
 
-			var items = await mRepository.GetQueryable<ApplicationMenuItem>(i => i.MenuId == MenuService.MainMenuId)
+			var scope = await MenuScope.LoadAsync(mRepository, companyId, cancellationToken);
+			var items = scope?.VisibleItems ?? [];
+			var rightsIds = scope?.RightsItemIds ?? [];
+			var rows = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId && rightsIds.Contains(g.ApplicationMenuItemId) && (g.CompanyId == null || g.CompanyId == companyId))
 				.AsNoTracking()
 				.ToListAsync(cancellationToken);
-			var rows = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId && (g.CompanyId == null || g.CompanyId == companyId))
-				.AsNoTracking()
-				.ToListAsync(cancellationToken);
-			var effective = RoleMenuPermissionRules.Effective(rows, companyId).ToDictionary(g => g.ApplicationMenuItemId);
+			var effective = (scope == null ? [] : scope.Effective(rows, companyId)).ToDictionary(g => g.ApplicationMenuItemId);
 
 			return new RoleMenuPermissionsDto
 			{
@@ -117,7 +119,8 @@ namespace api_server.Controllers.Roles.Services
 
 			var requested = request.Items ?? [];
 			if (requested.Select(g => g.ApplicationMenuItemId).Distinct().Count() != requested.Count) return SetRoleMenuPermissionsOutcome.DuplicateMenuItem;
-			var menuItemIds = await MenuItemIdsAsync(cancellationToken);
+			var scope = await MenuScope.LoadAsync(mRepository, companyId, cancellationToken);
+			var menuItemIds = scope?.ItemIds ?? [];
 			var known = menuItemIds.ToHashSet();
 			if (requested.Any(g => !known.Contains(g.ApplicationMenuItemId))) return SetRoleMenuPermissionsOutcome.UnknownMenuItem;
 
@@ -176,13 +179,6 @@ namespace api_server.Controllers.Roles.Services
 		/// <summary>The roles of the scope: the system roles for the defaults; those and the company's own for a company.</summary>
 		private IQueryable<PermissionRole> UsableRoles(int? companyId) =>
 			mRepository.GetQueryable<PermissionRole>(r => r.CompanyId == null || (companyId != null && r.CompanyId == companyId));
-
-		private Task<List<int>> MenuItemIdsAsync(CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<ApplicationMenuItem>(i => i.MenuId == MenuService.MainMenuId)
-				.AsNoTracking()
-				.OrderBy(i => i.Id)
-				.Select(i => i.Id)
-				.ToListAsync(cancellationToken);
 
 		private readonly IRepository mRepository;
 	}

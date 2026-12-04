@@ -1,0 +1,160 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using api_server.Controllers.Menu.Services;
+using api_server.Controllers.Pages.Dto;
+using db_model.AppStructure;
+using exs.Database.Commons.Interfaces;
+using Microsoft.EntityFrameworkCore;
+
+namespace api_server.Controllers.Pages.Services
+{
+	public enum PagesOutcome
+	{
+		Done,
+		NotFound,
+		/// <summary>A path is empty, too long, repeated or has characters a file path of a page does not.</summary>
+		InvalidPath,
+		TooManyPaths,
+		/// <summary>A title or description that is too long, or a level that does not exist.</summary>
+		InvalidFields,
+	}
+
+	public interface IApplicationPagesService
+	{
+		Task<IReadOnlyList<ApplicationPageDto>> ListAsync(short? clientApplicationId, CancellationToken cancellationToken);
+
+		/// <summary>Makes the pages of the application the given list: unknown paths are added, known ones that were missing are restored, known ones not in the list are marked missing.</summary>
+		Task<(PagesOutcome Outcome, SyncPagesResultDto? Result)> SyncAsync(SyncPagesDto request, CancellationToken cancellationToken);
+
+		Task<PagesOutcome> UpdateAsync(int pageId, UpdatePageDto request, CancellationToken cancellationToken);
+	}
+
+	public static class ApplicationPageRules
+	{
+		public const int MaxPaths = 5000;
+		public const int MaxPathLength = 300;
+		public const int MaxTitleLength = 100;
+		public const int MaxDescriptionLength = 500;
+
+		private static readonly Regex mAllowed = new(@"^[A-Za-z0-9_\-\.\[\]]+(/[A-Za-z0-9_\-\.\[\]]+)*$", RegexOptions.Compiled);
+
+		public static bool IsValidPath(string? path) => !string.IsNullOrEmpty(path) && path.Length <= MaxPathLength && mAllowed.IsMatch(path);
+
+		/// <summary>"sales/pipeline" gives SalesPipeline; "work-orders" gives WorkOrders. A trailing "index" is the folder's own page, so "sales/index" gives Sales.</summary>
+		public static string ClassName(string path)
+		{
+			var words = SplitWords(path, dropIndex: true);
+			if (words.Count == 0) words = SplitWords(path, dropIndex: false);
+			return string.Concat(words.Select(Capitalize));
+		}
+
+		/// <summary>The words of the last path segment ("work-orders" gives "Work Orders"; for an index page the folder's name).</summary>
+		public static string DefaultTitle(string path)
+		{
+			var segments = path.Split('/');
+			var last = segments[^1];
+			if (last == "index" && segments.Length > 1) last = segments[^2];
+			return string.Join(' ', last.Split(['-', '_', '.'], StringSplitOptions.RemoveEmptyEntries).Select(Capitalize));
+		}
+
+		private static List<string> SplitWords(string path, bool dropIndex)
+		{
+			var segments = path.Split('/').ToList();
+			if (dropIndex && segments.Count > 1 && segments[^1] == "index") segments.RemoveAt(segments.Count - 1);
+			return segments.SelectMany(s => s.Split(['-', '_', '.', '[', ']'], StringSplitOptions.RemoveEmptyEntries)).ToList();
+		}
+
+		private static string Capitalize(string word) => word.Length == 0 ? word : new StringBuilder().Append(char.ToUpperInvariant(word[0])).Append(word, 1, word.Length - 1).ToString();
+	}
+
+	public sealed class ApplicationPagesService : IApplicationPagesService
+	{
+		public ApplicationPagesService(IRepository repository)
+		{
+			mRepository = repository;
+		}
+
+		public async Task<IReadOnlyList<ApplicationPageDto>> ListAsync(short? clientApplicationId, CancellationToken cancellationToken)
+		{
+			var pages = await mRepository.GetQueryable<ApplicationPage>(p => clientApplicationId == null || p.ClientApplicationId == clientApplicationId)
+				.AsNoTracking().OrderBy(p => p.Path).ToListAsync(cancellationToken);
+			var used = await mRepository.GetQueryable<ApplicationMenuItem>(i => i.ApplicationPageId != null)
+				.AsNoTracking().GroupBy(i => i.ApplicationPageId!.Value).Select(g => new { PageId = g.Key, Count = g.Count() })
+				.ToDictionaryAsync(x => x.PageId, x => x.Count, cancellationToken);
+			return pages.Select(p => new ApplicationPageDto
+			{
+				Id = p.Id,
+				Path = p.Path,
+				ClientApplicationId = p.ClientApplicationId,
+				CodeClassName = p.CodeClassName,
+				SyncState = p.CodeSyncState,
+				Title = p.Title,
+				Description = p.Description,
+				IsNotForMenu = p.IsNotForMenu == true,
+				UsedByMenuItems = used.GetValueOrDefault(p.Id),
+				CompanyPermissionLevelId = p.CompanyPermissionLevelId,
+			}).ToList();
+		}
+
+		public async Task<(PagesOutcome Outcome, SyncPagesResultDto? Result)> SyncAsync(SyncPagesDto request, CancellationToken cancellationToken)
+		{
+			var paths = request.Paths ?? [];
+			if (paths.Count > ApplicationPageRules.MaxPaths) return (PagesOutcome.TooManyPaths, null);
+			if (paths.Any(p => !ApplicationPageRules.IsValidPath(p)) || paths.Distinct(StringComparer.Ordinal).Count() != paths.Count) return (PagesOutcome.InvalidPath, null);
+
+			var wanted = paths.ToHashSet(StringComparer.Ordinal);
+			var known = await mRepository.GetQueryable<ApplicationPage>(p => p.ClientApplicationId == request.ClientApplicationId).ToListAsync(cancellationToken);
+			var result = new SyncPagesResultDto();
+
+			foreach (var page in known)
+			{
+				if (wanted.Remove(page.Path))
+				{
+					if (page.CodeSyncState != PageSyncState.Present) { page.CodeSyncState = PageSyncState.Present; result.Restored++; }
+				}
+				else if (page.CodeSyncState != PageSyncState.Missing)
+				{
+					page.CodeSyncState = PageSyncState.Missing;
+					result.NewlyMissing++;
+				}
+			}
+			foreach (var path in wanted.Order(StringComparer.Ordinal))
+			{
+				mRepository.Create(new ApplicationPage
+				{
+					ClientApplicationId = request.ClientApplicationId,
+					Path = path,
+					CodeClassName = ApplicationPageRules.ClassName(path),
+					CodeSyncState = PageSyncState.Present,
+					Title = ApplicationPageRules.DefaultTitle(path),
+				});
+				result.Added++;
+			}
+
+			await mRepository.SaveAsync(cancellationToken);
+			result.Total = known.Count + result.Added;
+			return (PagesOutcome.Done, result);
+		}
+
+		public async Task<PagesOutcome> UpdateAsync(int pageId, UpdatePageDto request, CancellationToken cancellationToken)
+		{
+			var page = await mRepository.GetQueryable<ApplicationPage>(p => p.Id == pageId).SingleOrDefaultAsync(cancellationToken);
+			if (page == null) return PagesOutcome.NotFound;
+
+			var title = string.IsNullOrWhiteSpace(request.Title) ? null : request.Title.Trim();
+			var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+			if (title?.Length > ApplicationPageRules.MaxTitleLength || description?.Length > ApplicationPageRules.MaxDescriptionLength) return PagesOutcome.InvalidFields;
+			if (request.CompanyPermissionLevelId is short level && !CompanyLevelRules.IsValidLevel(level)) return PagesOutcome.InvalidFields;
+
+			page.Title = title;
+			page.Description = description;
+			page.IsNotForMenu = request.IsNotForMenu;
+			// 3 (account) is the lowest level there is, so it restricts nothing: stored as no level.
+			page.CompanyPermissionLevelId = request.CompanyPermissionLevelId == db_model.Companies.refs.CompanyPermissionLevel.Account ? null : request.CompanyPermissionLevelId;
+			await mRepository.SaveAsync(cancellationToken);
+			return PagesOutcome.Done;
+		}
+
+		private readonly IRepository mRepository;
+	}
+}

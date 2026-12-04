@@ -11,6 +11,7 @@
 		public string? Description { get; set; }
 		public string? KbItemKey { get; set; }
 		public bool? IsNotForMenu { get; set; }
+		public short? CompanyPermissionLevelId { get; set; }
 		public DateTime LatestUpdate { get; set; }
 	}
 }

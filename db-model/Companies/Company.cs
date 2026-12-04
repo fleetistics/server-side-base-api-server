@@ -7,6 +7,7 @@ namespace db_model.Companies
 
         public short KindId { get; set; }
         public short StatusId { get; set; }
-        public DateTime LatestUpdate { get; set; }
+        public short? PermissionLevelId { get; set; }
+		public DateTime LatestUpdate { get; set; }
     }
 }

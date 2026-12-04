@@ -17,6 +17,12 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasKey(e => e.Id);
 				entity.Property(e => e.Id).ValueGeneratedNever();
 			});
+			modelBuilder.Entity<db_model.Companies.refs.CompanyPermissionLevel>(entity =>
+			{
+				entity.ToTable("company_permission_level");
+				entity.HasKey(e => e.Id);
+				entity.Property(e => e.Id).ValueGeneratedNever();
+			});
 			modelBuilder.Entity<User2CompanyStatus>(entity =>
 			{
 				entity.ToTable("user2company_status");

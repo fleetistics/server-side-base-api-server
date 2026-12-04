@@ -95,6 +95,9 @@ namespace main_database.Migrations
                     b.Property<string>("Path")
                         .HasColumnType("text");
 
+                    b.Property<int?>("SourceItemId")
+                        .HasColumnType("integer");
+
                     b.Property<short?>("StatusId")
                         .HasColumnType("smallint");
 
@@ -125,6 +128,9 @@ namespace main_database.Migrations
                     b.Property<short>("CodeSyncState")
                         .HasColumnType("smallint");
 
+                    b.Property<short?>("CompanyPermissionLevelId")
+                        .HasColumnType("smallint");
+
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
@@ -148,6 +154,10 @@ namespace main_database.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ClientApplicationId", "Path")
+                        .IsUnique()
+                        .HasDatabaseName("UX_application_page_path");
 
                     b.ToTable("application_page", (string)null);
                 });
@@ -260,6 +270,9 @@ namespace main_database.Migrations
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<short?>("PermissionLevelId")
+                        .HasColumnType("smallint");
 
                     b.Property<short>("StatusId")
                         .HasColumnType("smallint");
@@ -643,6 +656,26 @@ namespace main_database.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("user_join_request_status", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Companies.refs.CompanyPermissionLevel", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("company_permission_level", (string)null);
                 });
 
             modelBuilder.Entity("db_model.Contacts.Activity", b =>

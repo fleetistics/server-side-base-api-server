@@ -60,6 +60,8 @@ namespace api_server.core
 				.AddScoped<IUserEmergencyAlertService, UserEmergencyAlertService>()
 				.AddScoped<IUserCurrentContextService, UserCurrentContextService>()
 				.AddScoped<api_server.Controllers.Menu.Services.IMenuService, api_server.Controllers.Menu.Services.MenuService>()
+				.AddScoped<api_server.Controllers.Pages.Services.IApplicationPagesService, api_server.Controllers.Pages.Services.ApplicationPagesService>()
+				.AddScoped<api_server.Controllers.MenuEditor.Services.IMenuEditorService, api_server.Controllers.MenuEditor.Services.MenuEditorService>()
 				.AddScoped<api_server.Controllers.Roles.Services.IRoleMenuPermissionsService, api_server.Controllers.Roles.Services.RoleMenuPermissionsService>()
 				.AddScoped<api_server.Controllers.Roles.Services.IRoleAdminService, api_server.Controllers.Roles.Services.RoleAdminService>()
 				.AddScoped<ITeamService, TeamService>()
