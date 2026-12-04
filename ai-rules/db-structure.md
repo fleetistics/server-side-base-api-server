@@ -61,7 +61,10 @@ permission from the user**, and only as a **separate migration step**:
 3. Migrations never drop anything. `NoDropMigrationsModelDiffer` filters out `DropTable`/`DropColumn`, so removing a
    property or entity leaves the column or table in place. Retire data by hand, separately.
 4. Do not write `CREATE TRIGGER` for `LatestUpdate`. `LatestUpdateTriggerSqlGenerator` adds it automatically for
-   every table that has a `LatestUpdate` column.
+   every table that has a `LatestUpdate` column. The trigger calls the shared function `update_latestupdate_column()`,
+   which was created by hand in `InitialCreate` and is created again in the test fixture (`ApiFixture`). Never write
+   a migration that drops, renames or replaces that function. Every table and every repo on this database depends
+   on it.
 
 ## 2. Area folders
 
@@ -84,6 +87,13 @@ permission from the user**, and only as a **separate migration step**:
    (A class with the area's name hides the namespace segment and breaks `db_model.<Area>.X` references.)
 2. Use singular PascalCase for class names. Link tables are `<A>2<B>` (for example `User2Company`, `Role2MenuItem`).
 3. The table name is snake_case of the class name, set explicitly with `entity.ToTable("snake_case_name")`.
+4. **Table prefix per area.** Every table of an area starts with the area's prefix (existing ones: `crm_`, `gps_device_`,
+   `mission_`, `team_`, `user_`), for example `inspection_item` and `inspection_status`. Choose the prefix when the area
+   is created. Renaming later is expensive: EF renames the table, its keys and indexes, but not the `LatestUpdate`
+   trigger or the Id sequence, which then need a hand-written migration (see `20261126162144_CrmTablePrefix.cs`).
+5. **Column names are PascalCase, table names snake_case.** No naming convention is configured, so columns keep the
+   property name (`"StatusId"`). In any raw SQL (`HasFilter`, `migrationBuilder.Sql`, custom SQL, `ExecuteSqlRaw`),
+   always quote column names: `"StatusId" = 1`. An unquoted `statusid` refers to a column that does not exist.
 
 ## 5. Entity shape
 
@@ -142,9 +152,23 @@ namespace db_model.<AreaName>
    (`x.StatusId == InspectionStatus.Active`) and never against a number or the `Name`.
 2. `short Id` is **not** generated (no `ValueGeneratedOnAdd`): the Id is the constant's value.
 3. Never renumber or reuse an Id. To retire a value, add a new one.
-4. Add a row per constant to `main-database/custom-sql/insert-ref-tables.sql`, under a `-- ===== <AreaName> =====`
-   header, using `ON CONFLICT ("Id") DO NOTHING`. Alternatively seed it with `HasData` in the configuration so the
-   migration carries it. Pick one way per ref table, not both.
+4. **Seed every row with `HasData`** in the area's configuration, one row per constant, so the migration carries the
+   rows and the test schema (`EnsureCreated`) has them too:
+   ```csharp
+   modelBuilder.Entity<InspectionStatus>(entity =>
+   {
+       entity.ToTable("inspection_status");
+       entity.HasKey(e => new { e.Id });
+       entity.HasData(
+           new InspectionStatus { Id = InspectionStatus.Draft, Name = "Draft" },
+           new InspectionStatus { Id = InspectionStatus.Active, Name = "Active" },
+           new InspectionStatus { Id = InspectionStatus.Archived, Name = "Archived" });
+   });
+   ```
+   Then add the ref table to `TablesToIgnore` in `tests/api-server.IntegrationTests/ApiFixture.cs`, so the test reset
+   (Respawn) does not empty it (as `gps_device_type` / `gps_asset_type` are). Do not add new refs to
+   `main-database/custom-sql/insert-ref-tables.sql`: that file only covers older refs, and tests never run it.
+   Adding a value means a new `const`, a new `HasData` row, and a migration.
 5. Ref class names end with what they classify: `...Status`, `...Type`, `...Kind`, `...Source`.
 
 ## 7. Reference (FK) fields
@@ -158,7 +182,13 @@ namespace db_model.<AreaName>
 4. Add a navigation property only when queries `Include` it. Otherwise map the FK without a navigation:
    `entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId);`
 5. Index every FK column that is filtered on (`entity.HasIndex(e => e.UserId);`).
-6. Set `OnDelete(...)` explicitly when a cascade is wanted (`DeleteBehavior.Cascade`). Otherwise leave the default.
+6. Set `OnDelete(...)` explicitly on every FK (see §11.3).
+7. **Ref fields are real FKs.** Every `<Ref>Id` field gets a database FK to its ref table with `Restrict`, as the
+   Contacts and Gps areas do:
+   `entity.HasOne<InspectionStatus>().WithMany().HasForeignKey(e => e.StatusId).OnDelete(DeleteBehavior.Restrict);`
+   This only works together with §6.4: the ref rows are seeded with `HasData` **and** the ref table is in the test
+   fixture's `TablesToIgnore`. Otherwise every test that inserts a row fails on the FK. (Older areas, such as
+   `User.StatusId`, have no ref FK. Do not copy that.)
 
 ## 8. DbContext part per area
 
@@ -184,12 +214,14 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
                 entity.Property(e => e.Id).ValueGeneratedOnAdd();
                 entity.Property(e => e.Name).HasMaxLength(200);
                 entity.HasIndex(e => e.CompanyId);
-                entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId);
+                entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne<InspectionStatus>().WithMany().HasForeignKey(e => e.StatusId).OnDelete(DeleteBehavior.Restrict);
             });
             modelBuilder.Entity<InspectionStatus>(entity =>
             {
                 entity.ToTable("inspection_status");
                 entity.HasKey(e => new { e.Id });
+                entity.HasData(/* one row per constant, see §6.4 */);
             });
         }
     }
@@ -217,7 +249,10 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
    }
    entity.HasIndex(e => e.Column);
    ```
-   The `Database.IsNpgsql()` guard is required: unit tests run on SQLite, which has no ICU collations.
+   Keep the `Database.IsNpgsql()` guard, as the existing code does. Tests run on PostgreSQL in a container
+   (Testcontainers, `tests/api-server.IntegrationTests/ApiFixture.cs`), so the collation is tested for real. The
+   guard only protects any non-PostgreSQL provider that builds this model. All new DB tests use the container
+   fixture. Do not add SQLite or in-memory providers for main-database tests.
 3. Every collation change ships with an EF migration.
 4. Equality queries use plain `==`: `e.Column == value`.
 5. Never call `ToLower()`/`ToUpper()` on the column, never use `string.Equals(..., StringComparison.*IgnoreCase)`,
@@ -252,7 +287,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
    - `Cascade`: the child is owned by the parent and means nothing without it (link rows such as `User2Company`,
      per-company settings, details and one-to-one rows)
    - `Restrict`: a reference to something the row doesn't own, which must not silently disappear (creator user
-     such as `CreatedByUserId`, role, ref tables)
+     such as `CreatedByUserId`, role, and **every ref table**, see §7.7)
    - `SetNull`: an optional reference that can outlive its target (nullable FK)
    - Never cascade from a parent into rows that have business history of their own. Those are soft-deleted (11.1).
 4. **Unique constraints.** If a value must be unique, enforce it with a unique index in the database, not only in
@@ -277,11 +312,20 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
      (track points, logs).
    - Text: `string` with `HasMaxLength` (§5.4). Do not use `char(n)`.
 2. **Created vs updated time.** `LatestUpdate` is the technical stamp (concurrency token), not business time. Never
-   show it to users as "created" or "modified". Where creation time matters, add `DateTime CreatedDate`: UTC, set
-   once on insert, never changed (as `Mission.CreatedDate`). Other business times are named after the event, such as
-   `ClosedDate` or `ExpirationDate`, and are nullable until it happens.
+   show it to users as "created" or "modified". Where creation time matters, add `DateTime CreationDate`: UTC, set
+   once on insert, never changed (as `UserJoinInvitation.CreationDate` / `Activity.CreationDate`). Do not use the
+   other names found in older code (`CreatedDate`, `CreatedAt`, `CreationTime`). Other business times are named
+   `<Event>Date` after the event, such as `ClosedDate` or `ExpirationDate`, and are nullable until it happens.
 3. **Booleans.** Use non-null `bool` with a database default (`HasDefaultValue(false)`). Use `bool?` only when "not
    known / not answered" is a real third state, and document what `null` means.
+4. **Database defaults and `HasSentinel`.** EF sends a value only when it differs from the CLR default (`0`, `false`,
+   `null`). So when a non-null column has `HasDefaultValue(X)`:
+   - If code may also write the CLR default (for example `0` or `false`), EF would silently skip it and the database
+     would store `X`. Add `HasSentinel(...)` with a value that code never writes, or drop the database default.
+   - If X itself is the "not set" value, set the sentinel to X, as `GpsDeviceMapStateConfiguration` does:
+     `.HasDefaultValue((short)GpsDeviceMapStatus.Visible).HasSentinel((short)GpsDeviceMapStatus.Visible)`
+   - A default added only to fill existing rows during a backfill is dropped in a later migration when "unset" must
+     not mean X (see the `Notification.Status` comment in `NotificationsModelBuilder`).
 
 ## 13. Structure
 
@@ -295,7 +339,10 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
    `UserLocationPrivacy.UserId`). This is the documented exception to the auto-generated `Id` rule (§5.1).
 3. **Indexes.** Index every FK and every column that normal queries filter, join or sort on. Do not index anything
    else "just in case". Use composite indexes in the query's filter order (for example `CompanyId, StatusId`).
-   Use EF's default index names. Do not set custom names with `HasDatabaseName` unless they clash.
+   Index names:
+   - plain (non-unique, unfiltered) indexes keep EF's default name
+   - unique and filtered indexes get an explicit name with `HasDatabaseName`: `UX_<table>_<purpose>` for unique,
+     `IX_<table>_<purpose>` for filtered (for example `UX_role2menu_item_company`, `IX_notification_outbox_pending`)
 4. **High-volume tables** (time series: track points, hourly totals, logs, state snapshots). When the table is
    created, document:
    - the expected growth rate
@@ -303,6 +350,23 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
      (see `ClientLogRetentionService` / `ClientLog` options)
    - the indexes that support that time-range delete (usually `(<Owner>Id, <Time>)`)
    - whether partitioning is needed. If it is, raise it with the user as a separate decision.
+5. **Value objects (`ComplexProperty`).** A class mapped with `entity.ComplexProperty(e => e.X)` has no table: its
+   properties are columns of the owner's table (`UserSession.Token` / `UserSession.ClientInfo` →
+   `SessionClientInfo` columns in `user_session`). So changing such a class changes the owner's table, and for shared
+   classes §0 applies. Use `ComplexProperty` for a small group of fields that always belongs to exactly one row,
+   is never queried on its own and has no identity. Use a separate table (one-to-one, §13.2) when the group is large,
+   optional, or has its own lifecycle. Value-object classes have no `Id` and no `LatestUpdate`.
+6. **Queue, outbox and state-machine tables** (rows wait for processing and then move to a final state). Follow the
+   notifications model (`NotificationsModelBuilder`):
+   - Use a filtered index on the waiting state, so the index holds only outstanding work and not all history
+     (`IX_notification_unprocessed` on `"Status" = 0`, `IX_notification_outbox_pending` on `"State" = 0`).
+     Index the column the worker sorts by (the creation or due time).
+   - A true queue whose rows are deleted after processing needs only a plain index on its sort column (`fcm_queue`).
+   - When retries must not create duplicates, add a `Guid` idempotency key, generated once, with a unique index
+     (`OutboxMessage.MessageId`, `UX_notification_outbox_MessageId`).
+   - Write the outbox row in the same `SaveAsync` as the business change it belongs to (transactional outbox).
+   - Append-only logs and outboxes use a `long` Id (§12.1) and have a retention plan (§13.4).
+   - Document each state constant (when the row enters it, and whether it is final), as `OutboxState` does.
 
 ## 14. Migrations (data and history)
 
@@ -337,6 +401,66 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 3. **Personal data.** Mark columns with personal data (phone, email, government ID media, location) in the
    summary, so services and DTOs treat them deliberately (privacy settings, no logging).
 
+## 16. Shared tables and ownership
+
+The database is shared with `server-side-notifications`, and `server-side-commons` supplies part of the model.
+Which repo creates and changes each table:
+
+| Tables | Model from | Migrated by |
+|---|---|---|
+| `user_session`, `client_device_platform` | `exs.modelCommons` (`CommonModelBuilder`) | this repo (`main-database/Migrations`) |
+| `notification_type`, `notification2user`, the `notification` table itself | `exs.notifications-model` | this repo |
+| the `notification.Status` column, `notification_outbox`, `notification_transport_cursor`, `notification_template`, `fcm_queue`, `fcm_sent` | `exs.notifications-model` | `server-side-notifications` (`exs.notifications-database/Migrations`) |
+| everything else | `db-model` | this repo |
+
+1. A new area never maps a table that is already mapped (by `CommonModelBuilder`, `NotificationsModelBuilder` or
+   another area). Two entity types on one table break both models. Use the existing entity, or a new table that
+   references it by `<ClassName>Id`.
+2. Do not use the `notification_` or `fcm_` prefixes for new tables. They belong to `server-side-notifications`.
+3. Changing any shared table or column goes through §0. It also has to be checked against the other repo's
+   migrations, so the two repos never both create or alter the same column.
+4. If a generated migration here contains operations on tables that `server-side-notifications` migrates (or the
+   reverse), remove those operations and make the change in the owning repo. See the ownership note at the end of
+   `NotificationsModelBuilder`.
+
+## 17. Runtime behavior the model must allow for
+
+The context is configured in `exs.dbContextCommons/DatabaseDiHelper.cs`:
+
+1. **Retries on failure** (`EnableRetryOnFailure`). An explicit transaction must run inside the execution strategy, or
+   EF throws:
+   ```csharp
+   await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+   {
+       await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+       // ... work, SaveChangesAsync ...
+       await transaction.CommitAsync(cancellationToken);
+   });
+   ```
+   (as `AuthService`, `RoleAdminService`, `UploadedMediaTableLock` do). The block can run more than once, so keep
+   anything with outside side effects (sending messages, files) out of it.
+2. **Split queries by default** (`QuerySplittingBehavior.SplitQuery`). An `Include` of collections runs one SQL query
+   per collection. Keep `Include` chains small and project to DTOs where possible.
+3. **`ExecuteUpdate` / `ExecuteDelete`** run directly in SQL. They skip the `LatestUpdate` concurrency check and EF's
+   change tracking, but the trigger still updates `LatestUpdate`. Use them for set-based status changes and retention
+   deletes. Don't use them where a concurrent edit must be detected.
+4. **Raw upserts by feeders.** Tables that feeders write with raw SQL at the same time as EF follow §10.3.
+
+## 18. Test schema
+
+Integration tests (`tests/api-server.IntegrationTests`, PostgreSQL in a container) build the schema from the **model**
+with `EnsureCreated`, not from migrations, and reset data between tests with Respawn. So:
+
+1. Anything that exists only as SQL in a migration does **not** exist in tests: functions, extra triggers,
+   extensions (`postgis`, from `custom-sql/create.sql`), backfilled data and ref rows from `insert-ref-tables.sql`.
+   If the feature needs it, also add it to `ApiFixture.InitializeAsync` (as `update_latestupdate_column()` and the
+   `LatestUpdate` defaults are).
+2. Rows seeded with `HasData` are created by `EnsureCreated`. Their tables must be in `TablesToIgnore`, or Respawn
+   empties them after the first test (§6.4).
+3. Other data a test needs is seeded by the test or by `ApiFixture.SeedAsync`, never assumed to exist.
+4. Every new area gets integration tests for its main write path, run against the container. They catch missing
+   ref rows, FK problems and collation behavior that a mocked repository would hide.
+
 ## Checklist: new area
 
 - [ ] No existing class changed, or else: stopped, explained what and why, got approval, made it as a separate migration (§0)
@@ -346,13 +470,19 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 - [ ] FKs are named `<ClassName>Id`, indexed where filtered
 - [ ] `main-database/DatabaseContext/migration/MainDatabaseContext.<Area>.cs` with `create<Area>Model`, registered in `createModel`
 - [ ] Text columns have `HasMaxLength`; case-insensitive ones use the shared collation and an index
-- [ ] Ref rows seeded (`insert-ref-tables.sql` or `HasData`)
+- [ ] All tables use the area's table prefix; raw SQL quotes PascalCase column names (§4.4–4.5)
+- [ ] Ref rows seeded with `HasData`, ref tables added to `TablesToIgnore` in `ApiFixture`, ref fields are FKs with `Restrict` (§6.4, §7.7)
+- [ ] No table mapped twice; no `notification_` / `fcm_` tables; shared tables changed only via §0 (§16)
+- [ ] `HasSentinel` where a database default meets a CLR default (§12.4)
+- [ ] Value objects vs separate tables decided (§13.5); queue/outbox tables have filtered pending indexes (§13.6)
+- [ ] Explicit transactions run inside the execution strategy (§17.1)
+- [ ] Anything that exists only in migration SQL is also in `ApiFixture`; integration tests on the container (§18)
 - [ ] Deletion model decided: soft delete via terminal status, or physical delete for owned rows only (§11.1)
 - [ ] Company-owned tables have an indexed `CompanyId` (§11.2)
 - [ ] `OnDelete` set explicitly on every FK by ownership (§11.3)
 - [ ] Uniqueness enforced by (filtered) unique indexes (§11.4); link tables have a unique pair index (§13.1)
 - [ ] Types: `decimal` + precision for money, `Point` SRID 4326 for geo, `jsonb` only for unqueried data (§12.1)
-- [ ] `CreatedDate` where business creation time matters; booleans non-null unless null has a meaning (§12.2–12.3)
+- [ ] `CreationDate` where business creation time matters; booleans non-null unless null has a meaning (§12.2–12.3)
 - [ ] High-volume tables: growth, retention and cleanup documented (§13.4)
 - [ ] Backfills inside the migration and safe to re-run; no applied migration edited; snapshot not edited by hand (§14)
 - [ ] Non-obvious columns documented; secrets hashed; personal data marked (§15)

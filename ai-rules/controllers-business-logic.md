@@ -108,10 +108,11 @@ namespace api_server.<AreaName>
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetInspection([FromRoute] int inspectionId, CancellationToken cancellationToken)
         {
-            var dto = await mInspections.GetInspectionAsync(CompanyId, inspectionId, cancellationToken);
+            if (CompanyId is not int companyId) return NoCompany();
+            var dto = await mInspections.GetInspectionAsync(companyId, inspectionId, cancellationToken);
             if (dto == null)
             {
-                return NotFound(new { message = "Inspection not found." });
+                return Fail(StatusCodes.Status404NotFound, "InspectionNotFound", "There is no such inspection.");
             }
             return Ok(dto);
         }
@@ -143,17 +144,16 @@ namespace api_server.<AreaName>
    - `PUT` is a full replace. Only add it when full replace is really meant. Otherwise return 405 as `UserController` does.
    - `DELETE` removes or archives.
 3. Bind sources explicitly: `[FromRoute]`, `[FromQuery]`, `[FromBody]`.
-4. Declare every possible result with `[ProducesResponseType(...)]`, including the response type for 200/201. The
-   OpenAPI document is generated from these.
-5. Status codes:
-   - `200 Ok(dto)` / `Ok()`, and `201` for a create that returns the new resource.
-   - `400` is automatic: `[ApiController]` model validation returns `ValidationProblemDetails`.
-     Do not check `ModelState` by hand.
-   - `403`: `Problem(detail: "...", statusCode: StatusCodes.Status403Forbidden)`
-   - `404`: `NotFound(new { message = "<Entity> not found." })`
-   - `409` for state conflicts (for example editing an archived row), as `Problem(...)`.
-   - `500` is the global exception handler. Do not catch and rewrap exceptions just to return 500.
-6. Errors are RFC 7807 `ProblemDetails`; the `traceId` is added automatically.
+4. Declare every possible result with `[ProducesResponseType(...)]`, including the response type for 200/201. Declare
+   errors with their body type: `[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]`
+   (`ValidationProblemDetails` where `errors` can be present). The OpenAPI document, and the client's generated
+   types, come from these.
+5. Success codes:
+   - `200 Ok(dto)` for a read, or a change that returns the new state.
+   - `201 Created($"/api/<resources>/{id}", dto)` for a create (sets the Location header).
+   - `204 NoContent()` for a change that returns nothing.
+   Never return a 2xx with a non-JSON body (a plain `"OK"`). The client reports that as a parsing error.
+6. Every error response follows **§7 Error responses**.
 
 ## 5. Services (business logic)
 
@@ -203,10 +203,28 @@ namespace api_server.<AreaName>
 4. Filter at the database (in `GetQueryable`), not after `ToListAsync`.
 5. Compare refs with their constants: `x.StatusId == InspectionStatus.Active`.
 6. Follow the case-insensitive text rules in `db-structure.md` §9 (plain `==`, never `ToLower()` on the column).
-7. Return DTOs or simple results (`bool`, `null` = not found) and never `db_model` entities. Authorization checks are
-   explicit service methods (`CanPatchUserAsync` style) that the controller calls before acting.
-8. Never set `LatestUpdate` (it is DB-generated). Optimistic-concurrency conflicts surface as
-   `DbUpdateConcurrencyException`.
+7. Return DTOs and never `db_model` entities.
+   - A read that can only be "found" or "not found" may return `null` for not found.
+   - Any operation with more than one way to fail returns an **outcome result**: a per-area outcome enum plus a
+     result record, as Contacts does:
+     ```csharp
+     public enum InspectionOutcome { Done, NotFound, Invalid, NotAllowed, NameTaken, Conflict }
+
+     public sealed record InspectionResult<T>(InspectionOutcome Outcome, T? Value = default, string? Message = null)
+     {
+         public static InspectionResult<T> Ok(T value) => new(InspectionOutcome.Done, value);
+         public static InspectionResult<T> Fail(InspectionOutcome outcome, string? message = null) => new(outcome, default, message);
+     }
+     ```
+     Each enum member is one reason the user may need to see, documented with `/// <summary>`. Its name becomes the
+     error `code` (§7). `Message` is the sentence for the user (the error `detail`). Leave it null to use the
+     controller's default sentence for that outcome.
+   - Authorization checks are explicit service methods (`CanPatchUserAsync` style) or a `NotAllowed` outcome. They
+     are never an exception thrown from deep inside the code.
+8. Never set `LatestUpdate` (it is DB-generated). An optimistic-concurrency conflict throws
+   `DbUpdateConcurrencyException`, which the global handler does **not** map (the client would get a 500). For an
+   edit of a row others may change at the same time, the service catches it around `SaveAsync` and returns a
+   `Conflict` outcome. The controller answers 409 with code `<Entity>Changed`, and the client reloads.
 9. Document each interface member with a `/// <summary>` that states when it returns null or false.
 
 ## 6. DTOs
@@ -237,6 +255,123 @@ namespace api_server.<AreaName>
    as `UserDto` leaves out `Password` and `StatusId`.
 10. Media URLs in output DTOs are made absolute through `MediaUrlResolver.ApplyAbsoluteUrl(...)` in the service.
 
+## 7. Error responses (contract with the client)
+
+The client (`client-side-base-portal`, rules in its `ai-rules/client-side-rules.md`) reads every error through one
+helper module (`dataLayer/core/apiError.ts`). These rules are the server half of that contract. Both sides must keep
+to them.
+
+### 7.1 Body: always ProblemDetails
+
+Every non-2xx response from new code is an RFC 7807 `ProblemDetails` (`application/problem+json`):
+
+| Field | Content | Client use |
+|---|---|---|
+| `status` | the HTTP status | which kind of display (7.2) |
+| `title` | short, fixed per reason: "Name taken", "Not found" | heading, or the fallback message |
+| `detail` | **one complete sentence the user can read**, in plain words, no ids or internal names, no stack traces. Always set. | the message shown to the user |
+| `code` | stable machine key, PascalCase: the outcome enum name (`NameTaken`, `HasMembers`, `InspectionNotFound`) | branching (`getErrorCode`), never the text |
+| `errors` | `{ "FieldName": ["sentence", ...] }` when the problem belongs to input fields. Keys are the DTO property names exactly (PascalCase; `Items[0].Name` for nested ones). | messages next to form fields |
+| `traceId` | added automatically (`AddProblemDetails`) | "Support code" shown on 5xx |
+
+Never in new code:
+- `{ message = "..." }` bodies: `NotFound(new { message })`, `BadRequest(new { ... })`, `Conflict(new { ... })`
+- bare `NotFound()` / `BadRequest()` / `Conflict()`: the client would show only the title "Not Found"
+- `Forbid()`: an empty 403, so the user never learns why. Use `NoCompany()` / `Fail(403, ...)`
+- a `detail` that repeats the title, or contains exception text, SQL, ids or class names
+- changing the `code` of an existing reason. Clients branch on it, so a code is renamed only as an approved change (§0)
+
+### 7.2 Status codes
+
+| Status | When | Body |
+|---|---|---|
+| 400 | Input is invalid. Model validation is automatic (`[ApiController]` → `ValidationProblemDetails`). Do not check `ModelState` by hand. | field problems → `FailFields(400, ...)`; other input problems → `Fail(400, code, detail)` |
+| 401 | Authentication only (missing or expired token). Never for business rules. | produced by the auth middleware |
+| 403 | The caller may not do this: no company in the token (`NoCompany()`), or a rule says no | `Fail(403, code, detail)` |
+| 404 | The resource does not exist **or the caller may not see it** (do not reveal that it exists) | `Fail(404, "<Entity>NotFound", detail)` |
+| 409 | Duplicate, or conflict with the current state: name taken, row in use, archived row, concurrent edit (§5.8) | `Fail(409, code, detail)`; if it belongs to a field (name or e-mail taken) → `FailFields(409, ...)`, as register does |
+| 422 | Input is well-formed but cannot be processed (a template that does not render) | `Fail(422, code, detail)` |
+| 429 | Rate limit | produced by the rate limiter (7.5) |
+| 500 | Unhandled exception | global handler: generic title, no detail |
+
+Choose 400 vs 409 vs 422 by what the user must do: 400 = fix the input, 409 = something else must change first (or
+reload), 422 = the content itself cannot work.
+
+### 7.3 Server helpers
+
+Errors go through helpers on `BaseAPIController` (`Controllers/Base/BaseAPIController.cs`), so every controller
+writes the same shape. Adding them is the one-time shared change of this contract (§0 approval: this section):
+
+```csharp
+/// <summary>A ProblemDetails error with the stable <paramref name="code"/> and a user-readable <paramref name="detail"/>.</summary>
+protected ObjectResult Fail(int status, string code, string detail, string? title = null)
+{
+    var problem = ProblemDetailsFactory.CreateProblemDetails(HttpContext, status, title, detail: detail);
+    problem.Extensions["code"] = code;
+    return new ObjectResult(problem) { StatusCode = status, ContentTypes = { "application/problem+json" } };
+}
+
+/// <summary>A ValidationProblemDetails error: messages per input field, plus code and detail.</summary>
+protected ObjectResult FailFields(int status, string code, string detail, IDictionary<string, string[]> errors)
+{
+    var state = new ModelStateDictionary();
+    foreach (var (field, messages) in errors)
+        foreach (var message in messages) state.AddModelError(field, message);
+    var problem = ProblemDetailsFactory.CreateValidationProblemDetails(HttpContext, state, status, detail: detail);
+    problem.Extensions["code"] = code;
+    return new ObjectResult(problem) { StatusCode = status, ContentTypes = { "application/problem+json" } };
+}
+
+/// <summary>403 for an endpoint that needs a company in the token and the caller has none.</summary>
+protected ObjectResult NoCompany() =>
+    Fail(StatusCodes.Status403Forbidden, "NoCompany", "Select a company first: this needs an active company.");
+```
+
+`ProblemDetailsFactory` applies the `AddProblemDetails` customization, so `traceId` is added. Until the helpers
+exist, build the same body by hand. Never fall back to `{ message }`.
+
+### 7.4 From outcome to response
+
+Each controller maps its outcome enum in one private switch (the Contacts `Answer` / `Failure` pattern, or a shared
+static class like `RolesProblems` when two controllers share it). The `code` is the enum name:
+
+```csharp
+private IActionResult Answer<T>(InspectionResult<T> r) =>
+    r.Outcome == InspectionOutcome.Done ? Ok(r.Value) : Failure(r.Outcome, r.Message);
+
+private ObjectResult Failure(InspectionOutcome outcome, string? message) => outcome switch
+{
+    InspectionOutcome.NotFound   => Fail(404, "InspectionNotFound", message ?? "There is no such inspection."),
+    InspectionOutcome.Invalid    => Fail(400, nameof(InspectionOutcome.Invalid), message ?? "The inspection is not valid."),
+    InspectionOutcome.NotAllowed => Fail(403, nameof(InspectionOutcome.NotAllowed), message ?? "You can't change this inspection."),
+    InspectionOutcome.NameTaken  => FailFields(409, nameof(InspectionOutcome.NameTaken), "That name is already used.",
+                                        new Dictionary<string, string[]> { ["Name"] = ["Another inspection already has that name."] }),
+    InspectionOutcome.Conflict   => Fail(409, "InspectionChanged", "Someone else changed this inspection. Reload it and try again."),
+    _ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
+};
+```
+
+Every outcome is handled; an unhandled one is a bug (500), never a silent 200.
+
+### 7.5 Global handler, exceptions, rate limiting
+
+- Expected business results are **outcomes**, not exceptions. `TUserMessageException` (→ 400) and
+  `TNotAuthorizedException` (→ 403) exist for shared code deep in a call chain. New area code returns outcomes.
+- The global handler (`core/GlobalExceptionHandler.cs`) must put the user text of those exceptions in `detail` (not
+  only `title`) and set `code` (`UserMessage` / `NotAuthorized`). For 500 it sends a generic title and **no detail
+  in any environment**: exception details go to logs and telemetry only. Changing the handler is a §0 change.
+- 429 from the rate limiter must carry a ProblemDetails with `code: "TooManyRequests"` and a `detail` ("Too many
+  attempts. Try again in a minute."). Set it once in `AddRateLimiter` `OnRejected`. That is a §0 change, not part of
+  an area.
+- `[Idempotent]` errors (missing or invalid `Idempotency-Key`) use the same shape (`code: "IdempotencyKeyMissing"` /
+  `"IdempotencyKeyInvalid"`). That is a §0 change to `Idempotency/IdempotencyFilter.cs`.
+
+### 7.6 Existing endpoints
+
+Existing controllers still send `{ message }`, bare `NotFound()` and `Forbid()`. The client keeps reading those
+(7.1 says how). Convert an existing endpoint only as a §0 change, one controller at a time, and check the client
+pages that branch on its errors.
+
 ## Checklist: new controller
 
 - [ ] No existing controller, service, DTO or shared code changed, or else: stopped, explained what and why, got approval, made it as a separate step (§0)
@@ -245,4 +380,9 @@ namespace api_server.<AreaName>
 - [ ] Logic in `Services/<Entity>Service.cs` (interface + sealed class), using `IRepository`
 - [ ] Service registered in `core/DiHelper.cs`
 - [ ] DTOs in `Dto/`, every incoming string has a length limit, limits shared with the DB config
+- [ ] Multi-way operations return an outcome result; every outcome mapped in one `Failure` switch (§5.7, §7.4)
+- [ ] Every error is ProblemDetails via `Fail` / `FailFields` / `NoCompany`, with a `code` and a readable `detail`; no `{ message }`, bare `NotFound()` or `Forbid()` (§7.1)
+- [ ] Field-bound problems (validation, name taken) carry `errors` keyed by the DTO property names (§7.1–7.2)
+- [ ] Concurrent edits answer 409 `<Entity>Changed`, not 500 (§5.8)
+- [ ] Error codes and status codes listed in the controller's XML docs, so the client knows what to branch on
 - [ ] Cross-area logic in a mixed area `BusinessLogic/migration/<MixedArea>/` (+ `Dto/`), namespace `api_server.BusinessLogic.<MixedArea>`, existing mixed areas checked first

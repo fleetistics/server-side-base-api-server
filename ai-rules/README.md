@@ -5,7 +5,10 @@ Rules for adding new code to `server-side-base-api-server`. Read the file that m
 | File | Use when |
 |---|---|
 | [db-structure.md](db-structure.md) | Adding or changing DB objects: entities, refs/enums, DbContext configuration, migrations, case-insensitive text columns |
-| [controllers-business-logic.md](controllers-business-logic.md) | Adding controllers, services (area and cross-area) and DTOs |
+| [controllers-business-logic.md](controllers-business-logic.md) | Adding controllers, services (area and cross-area) and DTOs; error responses (§7) |
+
+The error response contract (§7 of the controller rules) is shared with the portal. The client half is in
+`../client-side-base-portal/ai-rules/client-side-rules.md`. Change both together.
 
 New work goes to the `migration` folders:
 
