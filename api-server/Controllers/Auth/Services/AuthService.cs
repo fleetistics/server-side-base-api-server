@@ -1,6 +1,7 @@
 using api_server.Auth.Dto;
 using api_server.Controllers.Auth.Dto;
 using api_server.core;
+using db_model.Companies;
 using db_model.Gps;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
@@ -187,6 +188,17 @@ namespace api_server.Auth
                             ForLog(name), _authOptions.LoginLockout.TotalMinutes, failures, clientIp);
                     }
                     return (LoginStatus.InvalidCredentials, null);
+                }
+                else if (user.CompanyId != null)
+                {
+                    var company = await repository.GetQueryable<Company>(c => c.Id == user.CompanyId ).FirstOrDefaultAsync(cancellationToken);
+                    logger.LogInformation($"user.Id {user.Id} user.CompanyId {user.CompanyId} {company!=null} KindId {company?.KindId}  StatusId {company?.StatusId}");
+                    if ( company == null || (company.KindId == CompanyKind.SingleMissionHolder && company.StatusId != CompanyStatus.Active ))
+                    {
+                        user.CompanyId = null;
+                        logger.LogInformation($"user.Id {user.Id} reset companyId");
+                    }
+
                 }
             }
             loginThrottle.ResetKey(throttleKey);

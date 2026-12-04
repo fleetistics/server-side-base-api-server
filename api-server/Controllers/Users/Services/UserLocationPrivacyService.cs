@@ -27,6 +27,7 @@ namespace api_server.Users
 			var entity = await mRepository.GetQueryable<UserLocationPrivacy>(e => e.UserId == userId).Select(e => new UserLocationPrivacyDto(e)).FirstOrDefaultAsync(cancellationToken);
 			if ( entity == null) entity = new UserLocationPrivacyDto()
 				{
+					UserId = userId,
 					PrivacyMode = 0,
 					LatestUpdate = DateTime.UtcNow
 				};

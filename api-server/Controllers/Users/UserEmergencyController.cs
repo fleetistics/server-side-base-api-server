@@ -14,7 +14,7 @@ namespace api_server.Users
 		[ProducesResponseType(typeof(UserEmergencyAlertDto), StatusCodes.Status201Created)]
 		public async Task<IActionResult> CreateMyEmergencyAlert([FromBody] CreateUserEmergencyAlertDto body, CancellationToken cancellationToken)
 		{
-			var alert = await mUserEmergencyAlert.CreateMyEmergencyAlertAsync(UserId, MobileGpsDeviceId, body, cancellationToken);
+			var alert = await mUserEmergencyAlert.CreateMyEmergencyAlertAsync(UserId, CompanyId, MobileGpsDeviceId, body, cancellationToken);
 			return CreatedAtAction(nameof(GetMyActiveEmergencyAlert), null, alert);
 		}
 
@@ -37,6 +37,32 @@ namespace api_server.Users
 		public async Task<IActionResult> CompleteMyEmergencyAlert([FromBody] CompleteUserEmergencyAlertDto body, CancellationToken cancellationToken)
 		{
 			var alert = await mUserEmergencyAlert.CompleteMyEmergencyAlertAsync(UserId, body, cancellationToken);
+			if (alert == null)
+			{
+				return NotFound(new { message = "No active emergency alert." });
+			}
+			return Ok(alert);
+		}
+
+		[HttpPost("/api/users/{userId:int}/emergency-alert")]
+		[ProducesResponseType(typeof(UserEmergencyAlertDto), StatusCodes.Status201Created)]
+		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> CreateUserEmergencyAlert(int userId, [FromBody] CreateUserEmergencyAlertDto body, CancellationToken cancellationToken)
+		{
+			var alert = await mUserEmergencyAlert.CreateUserEmergencyAlertAsync(userId, CompanyId, body, cancellationToken);
+			if (alert == null)
+			{
+				return NotFound(new { message = "User not found." });
+			}
+			return StatusCode(StatusCodes.Status201Created, alert);
+		}
+
+		[HttpPost("/api/users/{userId:int}/emergency-alert/complete")]
+		[ProducesResponseType(typeof(UserEmergencyAlertDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> CompleteUserEmergencyAlert(int userId, [FromBody] CompleteUserEmergencyAlertDto body, CancellationToken cancellationToken)
+		{
+			var alert = await mUserEmergencyAlert.CompleteUserEmergencyAlertAsync(userId, CompanyId, body, cancellationToken);
 			if (alert == null)
 			{
 				return NotFound(new { message = "No active emergency alert." });

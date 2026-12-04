@@ -51,7 +51,7 @@ namespace api_server.Controllers.Auth
         private async Task<IActionResult> LoginCommon(LoginRequestData request, short userSessionSourceId, bool useCookie, bool autoLoginMode, CancellationToken cancellationToken)
         {
             var (status, result)  = await authService.LoginAsync(
-                request.UserName, request.Password, request.RememberMe ?? false, userSessionSourceId, request.GpsDeviceSerial, request.ClientSideInfo,
+                request.UserName.Trim(), request.Password.Trim(), request.RememberMe ?? false, userSessionSourceId, request.GpsDeviceSerial, request.ClientSideInfo,
                 HttpContext.Connection.RemoteIpAddress?.ToString(), autoLoginMode, cancellationToken);
             if (status == LoginStatus.TooManyAttempts)
             {
@@ -321,7 +321,7 @@ namespace api_server.Controllers.Auth
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         public async Task<IActionResult> RequestPasswordReset([FromBody] RequestPasswordResetData request, CancellationToken cancellationToken)
         {
-            await authService.RequestPasswordResetAsync(request.Identifier, cancellationToken);
+            await authService.RequestPasswordResetAsync(request.Identifier.Trim(), cancellationToken);
             return NoContent();
         }
 

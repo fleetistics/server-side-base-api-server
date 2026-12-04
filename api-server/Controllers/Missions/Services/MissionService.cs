@@ -49,7 +49,7 @@ namespace api_server.Missions
 		Task PatchCreateMissionAsync(int userId, int missionId, MissionCreatePatchDto createMission, CancellationToken cancellationToken);
 
 		/// <summary>Sets the mission's single primary target user record (creates or replaces it); only the mission creator can do this.</summary>
-		Task<MissionPrimaryTargetUserDto> AssignPrimaryTargetUserAsync(int userId, int missionId, int targetUserId, CancellationToken cancellationToken);
+		Task<MissionPrimaryTargetUserDto> AssignPrimaryTargetUserAsync(int userId, int missionId, int? targetUserId, CancellationToken cancellationToken);
 
 		/// <summary>Activates a Creating mission; only its creator can start it.</summary>
 		Task StartMissionAsync(int userId, int sessionId, int missionId, CancellationToken cancellationToken);
@@ -65,9 +65,10 @@ namespace api_server.Missions
 
 	public sealed class MissionService : IMissionService
 	{
-		public MissionService(QrCodeBuilder qrCodeBuilder, MediaUrlResolver mediaUrls, IMediaInboundProcessor mediaInboundProcessor, IRepository repository, IUserService users, IMockMissionMemberMove mockMembers, ILogger<MissionService> logger)
+		public MissionService(QrCodeBuilder qrCodeBuilder, MediaUrlResolver mediaUrls, IMediaInboundProcessor mediaInboundProcessor, IRepository repository, IUserService users, IMockMissionMemberMove mockMembers, IMissionContextStore missionContext, ILogger<MissionService> logger)
 		{
 			mQrCodeBuilder = qrCodeBuilder;
+			mMissionContext = missionContext;
 			mMediaUrls = mediaUrls;
 			mMediaInboundProcessor = mediaInboundProcessor;
 			mRepository = repository;
@@ -137,6 +138,8 @@ namespace api_server.Missions
 			if (mission == null) return false;
 			mission.StatusId = MissionStatus.Completed;
 			await mRepository.SaveAsync(cancellationToken);
+			// The mission is already completed: close the context even if the request is cancelled now.
+			await mMissionContext.CloseCompanyAsync(companyId, CancellationToken.None);
 			return true;
 		}
 
@@ -146,9 +149,11 @@ namespace api_server.Missions
 			if (user == null) return false;
 			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
 			if (session == null) return false;
+			var oldCompanyId = user.CompanyId;
 			user.CompanyId = null;
 			session.CompanyId = null;
 			await mRepository.SaveAsync(cancellationToken);
+			if (oldCompanyId != null) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
 			return true;
 		}
 
@@ -229,7 +234,8 @@ namespace api_server.Missions
 		{
 			var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).SingleAsync(cancellationToken);
 			if (mission.CreatorUserId != userId) throw new InvalidOperationException("Only the creator can change the mission");
-			if (mission.StatusId != MissionStatus.Creating) throw new InvalidOperationException("Mission is not in creating status");
+			// The team brief stays editable by the creator after the mission has started.
+			if (mission.StatusId != MissionStatus.Creating && mission.StatusId != MissionStatus.Active) throw new InvalidOperationException("Mission is not in creating or active status");
 			if (createMission.Mission != null) mission.ApplyPatch(createMission.Mission);
 			if (createMission.MissionDetails != null)
 			{
@@ -260,7 +266,7 @@ namespace api_server.Missions
 			await mRepository.SaveAsync(cancellationToken);
 		}
 
-		public async Task<MissionPrimaryTargetUserDto> AssignPrimaryTargetUserAsync(int userId, int missionId, int targetUserId, CancellationToken cancellationToken)
+		public async Task<MissionPrimaryTargetUserDto> AssignPrimaryTargetUserAsync(int userId, int missionId, int? targetUserId, CancellationToken cancellationToken)
 		{
 			var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).AsNoTracking().SingleAsync(cancellationToken);
 			if (mission.CreatorUserId != userId) throw new InvalidOperationException("Only the creator can assign the primary target user");
@@ -273,7 +279,7 @@ namespace api_server.Missions
 			}
 			target.TargetUserId = targetUserId;
 			target.UpdatedByUserId = userId;
-			target.StatusId = MissionPrimaryTargetUserStatus.Active;
+			target.StatusId = (targetUserId == null)?MissionPrimaryTargetUserStatus.Cancelled:MissionPrimaryTargetUserStatus.Active;
 			target.LatestUpdate = DateTime.UtcNow;
 			await mRepository.SaveAsync(cancellationToken);
 			return new MissionPrimaryTargetUserDto(target);
@@ -281,7 +287,8 @@ namespace api_server.Missions
 
 		public async Task<JoinMissionResult> JoinMissionAsync(int userId, int sessionId, string joinKey, CancellationToken cancellationToken)
 		{
-			var mission = await mRepository.GetQueryable<Mission>(e => e.JoinKey == joinKey && e.StatusId == MissionStatus.Active).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			var key = (joinKey ?? string.Empty).Trim();
+			var mission = await mRepository.GetQueryable<Mission>(e => e.JoinKey == key && e.StatusId == MissionStatus.Active).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			if (mission == null) return new(JoinMissionOutcome.NotFound, "No active team was found for this join code.");
 			if (mission.CompanyId == null) return new(JoinMissionOutcome.NotAllowed, "This team cannot be joined right now.");
 			var user = await mRepository.GetQueryable<User>(e => e.Id == userId).FirstOrDefaultAsync(cancellationToken);
@@ -290,9 +297,13 @@ namespace api_server.Missions
 			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
 			if (session == null) return new(JoinMissionOutcome.NotAllowed, "Your session is no longer active. Please sign in again.");
 
+			var oldCompanyId = user.CompanyId;
 			user.CompanyId = mission.CompanyId;
 			session.CompanyId = mission.CompanyId;
 			await mRepository.SaveAsync(cancellationToken);
+			// Joining moves the user out of their previous company, if any.
+			if (oldCompanyId != null) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
+			mMissionContext.ReportMemberChanged(mission.CompanyId.Value, userId, session.MobileGpsDeviceId, isMember: true, user.LatestUpdate);
 			return new(JoinMissionOutcome.Joined, null);
 		}
 
@@ -314,9 +325,13 @@ namespace api_server.Missions
 				KindId = CompanyKind.SingleMissionHolder
 			};
             await mRepository.SaveAsync(cancellationToken);
+            var oldCompanyId = user.CompanyId;
             user.CompanyId = mission.Company.Id;
             session.CompanyId = mission.Company.Id;
             await mRepository.SaveAsync(cancellationToken);
+            // Starting moves the creator out of their previous company, if any, and into the mission's new one.
+            if (oldCompanyId != null && oldCompanyId != mission.Company.Id) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
+            mMissionContext.ReportMemberChanged(mission.Company.Id, userId, session.MobileGpsDeviceId, isMember: true, user.LatestUpdate);
 
 			// Demo helper: a "mock members" mission gets GPS test users moving around its creator.
 			var notes = await mRepository.GetQueryable<MissionDetails>(e => e.MissionId == missionId).Select(e => e.Notes).FirstOrDefaultAsync(cancellationToken);
@@ -332,6 +347,7 @@ namespace api_server.Missions
 		}
 
 		private readonly QrCodeBuilder mQrCodeBuilder;
+		private readonly IMissionContextStore mMissionContext;
 		private readonly IRepository mRepository;
 		private readonly IUserService mUsers;
 		private readonly IMockMissionMemberMove mMockMembers;

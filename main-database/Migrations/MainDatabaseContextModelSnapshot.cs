@@ -2004,7 +2004,8 @@ namespace main_database.Migrations
 
                     b.Property<string>("JoinKey")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasColumnType("text")
+                        .UseCollation("case_insensitive");
 
                     b.Property<string>("JoinQrCode")
                         .HasColumnType("text");
@@ -2025,6 +2026,8 @@ namespace main_database.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CompanyId");
+
+                    b.HasIndex("JoinKey");
 
                     b.HasIndex("CreatorUserId", "StatusId");
 
@@ -2197,6 +2200,37 @@ namespace main_database.Migrations
                     b.HasIndex("UploadedMediaId");
 
                     b.ToTable("mission_uploaded_media", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Missions.MissionUserFavorite", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FavoriteUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CompanyId", "FavoriteUserId")
+                        .IsUnique();
+
+                    b.ToTable("mission_user_favorite", (string)null);
                 });
 
             modelBuilder.Entity("db_model.Team.Team", b =>

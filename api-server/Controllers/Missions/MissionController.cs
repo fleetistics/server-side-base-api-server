@@ -99,7 +99,7 @@ namespace api_server.Missions
 		[ProducesResponseType(StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> AssignPrimaryTargetUser(int missionId, [FromBody] MissionPrimaryTargetUserAssignDto body, CancellationToken cancellationToken)
 		{
-			var result = await mMissionService.AssignPrimaryTargetUserAsync(UserId, missionId, body.TargetUserId!.Value, cancellationToken);
+			var result = await mMissionService.AssignPrimaryTargetUserAsync(UserId, missionId, body.TargetUserId, cancellationToken);
 			return Ok(result);
 		}
 
@@ -108,7 +108,9 @@ namespace api_server.Missions
 		public async Task<IActionResult> PatchCreatingMission(int missionId, [FromBody] MissionCreatePatchDto body, CancellationToken cancellationToken)
 		{
 			await mMissionService.PatchCreateMissionAsync(UserId, missionId, body, cancellationToken);
-			return Ok(await mMissionService.GetCreatingMissionByUserAsync(UserId, cancellationToken));
+			var mission = await mMissionService.GetCreatingMissionByUserAsync(UserId, cancellationToken);
+			if (mission == null && CompanyId != null) mission = await mMissionService.GetActiveMissionByCompanyAsync(CompanyId.Value, cancellationToken);
+			return Ok(mission);
 		}
 
 		[HttpPost("/api/mission/{missionId}/start")]

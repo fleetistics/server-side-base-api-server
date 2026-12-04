@@ -10,8 +10,8 @@ namespace api_server.Users
 		{
 			CreatedDate = model.CreatedDate;
             GpsDeviceId = model.GpsDeviceId;
-			Latitude = model.Location.X;
-			Longitude = model.Location.Y;
+			Latitude = model.Location?.Y;
+			Longitude = model.Location?.X;
 		}
 
 		public DateTime CreatedDate { get; set; }

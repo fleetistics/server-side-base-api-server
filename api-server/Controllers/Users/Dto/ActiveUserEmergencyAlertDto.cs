@@ -11,8 +11,8 @@ namespace api_server.Users
 			UserId = model.UserId;
             GpsDeviceId = model.GpsDeviceId;
 			CreatedDate = model.CreatedDate;
-			Latitude = model.Location?.X;
-			Longitude = model.Location?.Y;
+			Latitude = model.Location?.Y;
+			Longitude = model.Location?.X;
 		}
         public int UserId { get; set; }
         public int? GpsDeviceId { get; set; }

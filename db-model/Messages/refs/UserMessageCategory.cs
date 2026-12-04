@@ -8,6 +8,7 @@ namespace db_model.Messages
         public const short Maintenance = 4;
         public const short Dispatch = 5;
         public const short Safety = 6;
+        public const short MissionMessage = 7;
 
         public short Id { get; set; }
         public string Name { get; set; } = default!;

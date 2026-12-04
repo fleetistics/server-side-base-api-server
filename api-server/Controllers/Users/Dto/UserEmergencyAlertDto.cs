@@ -13,8 +13,8 @@ namespace api_server.Users
 			GpsDeviceId = model.GpsDeviceId;
 			CreatedDate = model.CreatedDate;
 			CompletedDate = model.CompletedDate;
-			Latitude = model.Location?.X;
-			Longitude = model.Location?.Y;
+			Latitude = model.Location?.Y;
+			Longitude = model.Location?.X;
 			//CompleteLatitude = model.CompleteLatitude;
 			//CompleteLongitude = model.CompleteLongitude;
 			StatusId = model.StatusId;

@@ -84,9 +84,10 @@ namespace api_server.Missions
 			public short? Heading { get; set; }
 		}
 
-		public MockMissionMemberMove(IServiceScopeFactory scopeFactory, IOptions<MockMissionMemberMoveOptions> options, ILogger<MockMissionMemberMove> logger)
+		public MockMissionMemberMove(IServiceScopeFactory scopeFactory, IOptions<MockMissionMemberMoveOptions> options, IMissionContextStore missionContext, ILogger<MockMissionMemberMove> logger)
 		{
 			mScopeFactory = scopeFactory;
+			mMissionContext = missionContext;
 			mOptions = options.Value;
 			mLogger = logger;
 		}
@@ -97,6 +98,7 @@ namespace api_server.Missions
 		public void Start(int missionId, int creatorUserId)
 		{
 			if (!mOptions.Enabled) return;
+			mLogger.LogInformation("Mock members for mission {MissionId}: queued, creator user {CreatorUserId}", missionId, creatorUserId);
 			mChannel.Writer.TryWrite(new Job(missionId, creatorUserId));
 		}
 
@@ -125,9 +127,10 @@ namespace api_server.Missions
 		{
 			try
 			{
+				mLogger.LogInformation("Mock members for mission {MissionId}: job started, waiting for the creator location", job.MissionId);
 				var creatorLocation = await waitForCreatorLocationAsync(job, cancellationToken);
 				if (creatorLocation == null) return;
-				mLogger.LogInformation("Mock members for mission {MissionId}: creator location found, starting", job.MissionId);
+				mLogger.LogInformation("Mock members for mission {MissionId}: creator location found (lat {Lat}, lon {Lon}), starting", job.MissionId, creatorLocation.Y, creatorLocation.X);
 
 				List<int> userIds;
 				using (var scope = mScopeFactory.CreateScope())
@@ -136,6 +139,7 @@ namespace api_server.Missions
 					userIds = await repository.GetQueryable<User>(u => u.KindId == UserKind.GPS_Test_User)
 						.OrderBy(u => u.Id).Select(u => u.Id).ToListAsync(cancellationToken);
 				}
+				mLogger.LogInformation("Mock members for mission {MissionId}: {Count} GPS test users to switch", job.MissionId, userIds.Count);
 				var pending = new Queue<int>(userIds);
 				var members = new List<Member>();
 				var nextSwitch = DateTime.UtcNow;
@@ -226,6 +230,7 @@ namespace api_server.Missions
 				var companyId = await repository.GetQueryable<Mission>(m => m.Id == job.MissionId).Select(m => m.CompanyId).FirstOrDefaultAsync(cancellationToken);
 				if (companyId == null) throw new InvalidOperationException("Mission has no company");
 				var user = await repository.GetQueryable<User>(u => u.Id == userId).SingleAsync(cancellationToken);
+				var oldCompanyId = user.CompanyId;
 				user.CompanyId = companyId;
 				device.CompanyId = companyId;
 
@@ -246,10 +251,18 @@ namespace api_server.Missions
 					Angle = Random.Shared.NextDouble() * 2 * Math.PI
 				};
 
-				await applyFixAsync(repository, device.Id, companyId, buildFix(member, creatorLocation), cancellationToken);
+				var startFix = buildFix(member, creatorLocation);
+				mLogger.LogInformation(
+					"Mock members for mission {MissionId}: user {UserId} anchor (lat {AnchorLat}, lon {AnchorLon}); circle centre {CenterEastKm:F3} km E / {CenterNorthKm:F3} km N of anchor = (lat {CenterLat}, lon {CenterLon}); start point {StartEastKm:F3} km E / {StartNorthKm:F3} km N of anchor = (lat {StartLat}, lon {StartLon}); speed {SpeedKmh:F1} km/h",
+					job.MissionId, userId, creatorLocation.Y, creatorLocation.X,
+					centerEastKm, centerNorthKm, offsetPoint(creatorLocation, centerEastKm, centerNorthKm).Y, offsetPoint(creatorLocation, centerEastKm, centerNorthKm).X,
+					startEastKm, startNorthKm, startFix.Location.Y, startFix.Location.X, startFix.SpeedKmh);
+				await applyFixAsync(repository, device.Id, companyId, startFix, cancellationToken);
 
 				await repository.SaveAsync(cancellationToken);
-				mLogger.LogInformation("Mock members for mission {MissionId}: user {UserId} switched to the mission", job.MissionId, userId);
+				if (oldCompanyId != null && oldCompanyId != companyId) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, device.Id, isMember: false, user.LatestUpdate);
+				mMissionContext.ReportMemberChanged(companyId.Value, userId, device.Id, isMember: true, user.LatestUpdate);
+				mLogger.LogInformation("Mock members for mission {MissionId}: user {UserId} (device {DeviceId}) switched to company {CompanyId}", job.MissionId, userId, device.Id, companyId);
 				return member;
 			}
 			catch (OperationCanceledException)
@@ -376,6 +389,12 @@ namespace api_server.Missions
 			}
 		}
 
+		// Standard order: X = longitude, Y = latitude.
+		private Point offsetPoint(Point anchor, double eastKm, double northKm) =>
+			mGeometryFactory.CreatePoint(new Coordinate(
+				anchor.X + eastKm / (KmPerDegreeLat * Math.Cos(anchor.Y * Math.PI / 180)),
+				anchor.Y + northKm / KmPerDegreeLat));
+
 		private Fix buildFix(Member m, Point creatorLocation)
 		{
 			var northKm = m.CenterNorthKm + m.Y / 1000;
@@ -405,6 +424,7 @@ namespace api_server.Missions
 		private readonly Channel<Job> mChannel = Channel.CreateUnbounded<Job>();
 		private readonly GeometryFactory mGeometryFactory = NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
 		private readonly IServiceScopeFactory mScopeFactory;
+		private readonly IMissionContextStore mMissionContext;
 		private readonly MockMissionMemberMoveOptions mOptions;
 		private readonly ILogger mLogger;
 	}

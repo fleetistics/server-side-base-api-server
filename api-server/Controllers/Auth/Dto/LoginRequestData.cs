@@ -10,6 +10,7 @@ namespace api_server.Auth.Dto
         public string UserName { get; set; } = string.Empty;
 
         [Required]
+        [MaxLength(256)]
         public string Password { get; set; } = string.Empty;
         public bool? RememberMe { get; set; }
 

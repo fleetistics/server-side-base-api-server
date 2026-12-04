@@ -16,6 +16,12 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				entity.Property(e => e.Name).IsRequired();
 				entity.Property(e => e.JoinKey).IsRequired();
+				// Join keys compare case-insensitively in the database (see CaseInsensitiveCollation), so the join lookup uses a plain ==.
+				if (Database.IsNpgsql())
+				{
+					entity.Property(e => e.JoinKey).UseCollation(CaseInsensitiveCollation);
+				}
+				entity.HasIndex(e => e.JoinKey);
 				// CompanyId null = a mission not bound to a company.
 				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Cascade);
 				entity.HasIndex(e => e.CompanyId);
@@ -42,6 +48,14 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.ToTable("mission_uploaded_media");
 				entity.HasKey(e => new { e.MissionId, e.UploadedMediaId });
 				entity.HasOne(e => e.Media).WithMany().HasForeignKey(e => e.UploadedMediaId);
+			});
+			modelBuilder.Entity<MissionUserFavorite>(entity =>
+			{
+				entity.ToTable("mission_user_favorite");
+				entity.HasKey(e => e.Id);
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				// One favorite row per owner/company/favorite; also serves the "my favorites in this company" lookup.
+				entity.HasIndex(e => new { e.UserId, e.CompanyId, e.FavoriteUserId }).IsUnique();
 			});
 			modelBuilder.Entity<MissionStatus>(entity =>
 			{
