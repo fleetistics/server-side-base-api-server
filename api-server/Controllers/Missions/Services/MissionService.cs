@@ -5,6 +5,7 @@ using api_server.Users;
 using db_model.Companies;
 using db_model.Missions;
 using db_model.UserManagement;
+using exs.Commons;
 using exs.commons.Utils;
 using exs.Database.Commons.Interfaces;
 using exs.modelCommons.UserManagement;
@@ -233,9 +234,9 @@ namespace api_server.Missions
 		public async Task PatchCreateMissionAsync(int userId, int missionId, MissionCreatePatchDto createMission, CancellationToken cancellationToken)
 		{
 			var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).SingleAsync(cancellationToken);
-			if (mission.CreatorUserId != userId) throw new InvalidOperationException("Only the creator can change the mission");
+			if (mission.CreatorUserId != userId) throw new TNotAuthorizedException("Only the creator can change the mission");
 			// The team brief stays editable by the creator after the mission has started.
-			if (mission.StatusId != MissionStatus.Creating && mission.StatusId != MissionStatus.Active) throw new InvalidOperationException("Mission is not in creating or active status");
+			if (mission.StatusId != MissionStatus.Creating && mission.StatusId != MissionStatus.Active) throw new TUserMessageException("Mission is not in creating or active status");
 			if (createMission.Mission != null) mission.ApplyPatch(createMission.Mission);
 			if (createMission.MissionDetails != null)
 			{
@@ -268,8 +269,8 @@ namespace api_server.Missions
 
 		public async Task<MissionPrimaryTargetUserDto> AssignPrimaryTargetUserAsync(int userId, int missionId, int? targetUserId, CancellationToken cancellationToken)
 		{
-			var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).AsNoTracking().SingleAsync(cancellationToken);
-			if (mission.CreatorUserId != userId) throw new InvalidOperationException("Only the creator can assign the primary target user");
+			//var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).AsNoTracking().SingleAsync(cancellationToken);
+			//if (mission.CreatorUserId != userId) throw new TNotAuthorizedException("Only the creator can assign the primary target user");
 
 			var target = await mRepository.GetQueryable<MissionPrimaryTargetUser>(e => e.MissionId == missionId).FirstOrDefaultAsync(cancellationToken);
 			if (target == null)
@@ -310,12 +311,12 @@ namespace api_server.Missions
 		public async Task StartMissionAsync(int userId, int sessionId, int missionId, CancellationToken cancellationToken)
 		{
 			var mission = await mRepository.GetQueryable<Mission>(e => e.Id == missionId).SingleAsync(cancellationToken);
-			if (mission.StatusId != MissionStatus.Creating) throw new InvalidOperationException("Mission is not in creating status");
-			if (mission.CreatorUserId != userId) throw new InvalidOperationException("Only the creator can start the mission");
+			if (mission.StatusId != MissionStatus.Creating) throw new TUserMessageException("Mission is not in creating status");
+			if (mission.CreatorUserId != userId) throw new TNotAuthorizedException("Only the creator can start the mission");
             var user = await mRepository.GetQueryable<User>(e => e.Id == userId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
-            if (user == null) throw new InvalidOperationException("User is not active");
+            if (user == null) throw new TUserMessageException("User is not active.");
             var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
-            if (session == null) throw new InvalidOperationException("Session is not active");
+            if (session == null) throw new TUserMessageException("Your session is no longer active. Please sign in again.");
 
             mission.StatusId = MissionStatus.Active;
 			mission.Company = new Company()

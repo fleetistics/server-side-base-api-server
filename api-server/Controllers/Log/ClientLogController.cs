@@ -34,16 +34,17 @@ namespace api_server.Controllers.Log
 			// visibility over intake volume instead.
 			Telemetry.ClientLogPayloadBytes.Record(payload.Length);
 
-			mRepository.Create(new ClientLogRecord			
+			var record = new ClientLogRecord
 			{
 				//Date = DateTime.UtcNow,
 				UserId = UserId,
 				Log = payload
-			});
+			};
+			mRepository.Create(record);
 
 			await mRepository.SaveAsync(cancellationToken);
 
-			return Ok();
+			return Ok(new { id = record.Id });
 		}
 
 		[HttpPost("/api/client-log-pack")]
@@ -66,7 +67,7 @@ namespace api_server.Controllers.Log
 				Telemetry.ClientLogPayloadBytes.Record(log.Length);
 			}
 
-			mRepository.Create(new ClientLogRecord
+			var record = new ClientLogRecord
 			{
 				//Date = DateTime.UtcNow,
 				UserId = UserId,
@@ -75,11 +76,12 @@ namespace api_server.Controllers.Log
 				IssueContext = request.IssueContext,
 				ClientSideInfo = request.ClientSideInfo,
 				ClientSideDate = request.ClientSideDate,
-			});
+			};
+			mRepository.Create(record);
 
 			await mRepository.SaveAsync(cancellationToken);
 
-			return Ok();
+			return Ok(new { id = record.Id });
 		}
 
 		private readonly IRepository mRepository;
