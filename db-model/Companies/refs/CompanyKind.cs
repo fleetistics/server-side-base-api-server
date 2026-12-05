@@ -6,6 +6,7 @@
         public const short Client = 1;
         public const short ContactsEntry = 2;
         public const short SingleMissionHolder = 3;
+        public const short PublicUserCompany = 4;
 
         public short Id { get; set; }
         public string Name { get; set; } = default!;

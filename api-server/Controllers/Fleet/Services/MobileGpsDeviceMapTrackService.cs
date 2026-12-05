@@ -256,7 +256,7 @@ namespace api_server.Controllers.Fleet.Services
                             mapState = new GpsDeviceMapState
                             {
                                 GpsDeviceId = deviceId,
-                                //CompanyId = command.CompanyId,
+                                CompanyId = command.CompanyId,
                                 Location = locationPoint,
                                 LocationAccuracyId = locationAccuracy,
                                 Speed = speedKmh,
