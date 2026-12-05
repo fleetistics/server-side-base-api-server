@@ -540,7 +540,8 @@ namespace api_server.Controllers.Contacts.Services
 			{
 				// The name is not a login: the account is Inactive and has no password, so a random one only has to be unique.
 				UserName = Guid.NewGuid().ToString("N"),
-				// No CompanyId: the user does not belong to the company they are a contact at; that is the link's ContactCompanyId.
+				// The public company: the user does not belong to the company they are a contact at; that is the link's ContactCompanyId.
+				CompanyId = CompanyConsts.PublicCompanyId,
 				StatusId = UserStatus.Active,
 				UserSourceId = UserSource.Contact,
 				KindId = UserKind.Contact,

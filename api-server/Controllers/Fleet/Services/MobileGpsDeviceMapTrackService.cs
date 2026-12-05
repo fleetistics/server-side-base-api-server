@@ -40,7 +40,7 @@ namespace api_server.Controllers.Fleet.Services
             public CommandType Type { get; set; }
             public int UserId { get; set; }
             public int MobileGpsDeviceId { get; set; }
-            public int? CompanyId { get; set; }
+            public int CompanyId { get; set; }
             public DateTime ReceivedAt { get; set; }
             public List<MobileLocation?> TrackPoints { get; set; } = default!;
         }
@@ -55,7 +55,7 @@ namespace api_server.Controllers.Fleet.Services
         /// Queues a parsed location report for the background worker, which turns it into track points and updates the
         /// device's map state (see <see cref="processUpdateTrackPoints"/>).
         /// </summary>
-        public async Task ParseAndUpdateDeviceLocationsAsync(int userId, int mobileGpsDeviceId, int? companyId, List<MobileLocation?> locations, CancellationToken cancellationToken)
+        public async Task ParseAndUpdateDeviceLocationsAsync(int userId, int mobileGpsDeviceId, int companyId, List<MobileLocation?> locations, CancellationToken cancellationToken)
         {
             if (locations.Count == 0) return;
 

@@ -1,4 +1,5 @@
 using System.Net;
+using db_model.Companies;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
@@ -198,6 +199,7 @@ public sealed class TeamContextMockMembersTests
     {
         var user = new User
         {
+            CompanyId = CompanyConsts.PublicCompanyId,
             UserName = $"mock.user{number}.{Guid.NewGuid().ToString("N")[..8]}",
             DisplayName = $"Mock {number}",
             FirstName = $"Mock {number}",
@@ -214,6 +216,7 @@ public sealed class TeamContextMockMembersTests
     {
         var device = new GpsDevice
         {
+            CompanyId = CompanyConsts.PublicCompanyId,
             ProviderId = GpsDeviceProvider.Mobile,
             TypeId = GpsDeviceType.MobileAndroid,
             StatusId = 1,
@@ -230,6 +233,7 @@ public sealed class TeamContextMockMembersTests
         var now = DateTime.UtcNow;
         db.Add(new GpsDeviceMapState
         {
+            CompanyId = CompanyConsts.PublicCompanyId,
             GpsDeviceId = deviceId,
             Location = new Point(longitude, latitude),
             ActivityStatusId = GpsDeviceActivityStatus.Parked,

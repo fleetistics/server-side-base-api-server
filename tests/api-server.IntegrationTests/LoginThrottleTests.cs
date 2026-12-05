@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using db_model.Companies;
 using System.Net;
 using System.Net.Http.Json;
 using api_server.Auth;
@@ -273,6 +274,7 @@ public sealed class LoginThrottleTests : IAsyncLifetime
         {
             db.Add(new User
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 UserName = userName,
                 DisplayName = userName,
                 FirstName = userName,

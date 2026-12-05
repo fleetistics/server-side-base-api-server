@@ -1,4 +1,5 @@
 using System.Net;
+using db_model.Companies;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using db_model.UserManagement;
@@ -43,6 +44,7 @@ public sealed class RegistrationTests : IAsyncLifetime
         Regex.IsMatch(user.UserName, PendingPattern("new.person")).ShouldBeTrue(user.UserName);
         user.Email.ShouldBe("new.person@example.test"); // only the unique field is prefixed
         user.StatusId.ShouldBe(UserStatus.JustCreated);
+        user.CompanyId.ShouldBe(CompanyConsts.PublicCompanyId);
         user.UserSourceId.ShouldBe(UserSource.Registration_Portal);
         user.Password.ShouldBeNull();
         user.DisplayName.ShouldBe("New Person");
@@ -356,6 +358,7 @@ public sealed class RegistrationTests : IAsyncLifetime
         {
             db.Add(new User
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 UserName = "contested",
                 DisplayName = "Early",
                 FirstName = "Early",
@@ -464,6 +467,7 @@ public sealed class RegistrationTests : IAsyncLifetime
         {
             db.Add(new User
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 UserName = "contested@example.test",
                 Email = "contested@example.test",
                 DisplayName = "Early",

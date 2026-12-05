@@ -27,7 +27,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetLookups(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mContacts.GetLookupsAsync(companyId, cancellationToken));
 		}
 
@@ -39,7 +39,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetCompanies(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mContacts.ListCompaniesAsync(companyId, UserId, cancellationToken));
 		}
 
@@ -49,7 +49,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetCompany(int companyId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int ownerId) return Forbid();
+			var ownerId = CompanyId;
 			return Answer(await mContacts.GetCompanyAsync(ownerId, UserId, companyId, cancellationToken));
 		}
 
@@ -60,7 +60,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> CreateCompany([FromBody] SaveContactCompanyDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int ownerId) return Forbid();
+			var ownerId = CompanyId;
 			var result = await mContacts.CreateCompanyAsync(ownerId, UserId, request, cancellationToken);
 			return result.Outcome == ContactOutcome.Done ? Created($"/api/contacts/companies/{result.Value!.Id}", result.Value) : Failure(result.Outcome, result.Message);
 		}
@@ -73,7 +73,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> UpdateCompany(int companyId, [FromBody] SaveContactCompanyDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int ownerId) return Forbid();
+			var ownerId = CompanyId;
 			return Answer(await mContacts.UpdateCompanyAsync(ownerId, UserId, companyId, request, cancellationToken));
 		}
 
@@ -85,7 +85,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetPeople(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mContacts.ListPeopleAsync(companyId, UserId, cancellationToken));
 		}
 
@@ -95,7 +95,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetPerson(int personId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mContacts.GetPersonAsync(companyId, UserId, personId, cancellationToken));
 		}
 
@@ -106,7 +106,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> CreatePerson([FromBody] SaveContactPersonDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var result = await mContacts.CreatePersonAsync(companyId, UserId, request, cancellationToken);
 			return result.Outcome == ContactOutcome.Done ? Created($"/api/contacts/people/{result.Value!.Id}", result.Value) : Failure(result.Outcome, result.Message);
 		}
@@ -119,7 +119,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> UpdatePerson(int personId, [FromBody] SaveContactPersonDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mContacts.UpdatePersonAsync(companyId, UserId, personId, request, cancellationToken));
 		}
 
@@ -131,7 +131,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> PatchPerson(int personId, [FromBody] PatchContactPersonDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mContacts.PatchPersonAsync(companyId, UserId, personId, request, cancellationToken));
 		}
 
@@ -143,7 +143,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> SendMessage(int personId, [FromBody] SendContactMessageDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mMessages.SendAsync(companyId, UserId, personId, request, cancellationToken));
 		}
 
@@ -155,7 +155,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> Suspend(int personId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mContacts.SetStatusAsync(companyId, UserId, personId, UserStatus.Suspended, cancellationToken));
 		}
 
@@ -167,7 +167,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> Resume(int personId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mContacts.SetStatusAsync(companyId, UserId, personId, UserStatus.Active, cancellationToken));
 		}
 
@@ -179,7 +179,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> Archive(int personId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mContacts.SetStatusAsync(companyId, UserId, personId, UserStatus.Archived, cancellationToken));
 		}
 

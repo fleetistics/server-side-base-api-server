@@ -1,6 +1,7 @@
 using db_model.Companies;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
+using exs.modelCommons.UserManagement;
 using Microsoft.EntityFrameworkCore;
 
 namespace api_server.Controllers.Join.Services
@@ -77,9 +78,12 @@ namespace api_server.Controllers.Join.Services
 				if (groupInCompany && !alreadyIn) repository.Create(new User2Group { CompanyId = companyId, UserId = userId, GroupId = group });
 			}
 
-			// A person with no company yet starts in this one.
+			// The joined company becomes the user's current one. Their sessions still carry the old company (and the access
+			// tokens made from them), so every active one is closed: the next refresh fails and the new login gets the new company.
 			var user = await repository.GetQueryable<User>(u => u.Id == userId).SingleOrDefaultAsync(cancellationToken);
-			if (user != null && user.CompanyId == null) user.CompanyId = companyId;
+			if (user != null) user.CompanyId = companyId;
+			var sessions = await repository.GetQueryable<UserSession>(s => s.UserId == userId && s.StatusId == UserSessionStatus.Active).ToListAsync(cancellationToken);
+			foreach (var session in sessions) session.StatusId = UserSessionStatus.ClosedByJoinedCompany;
 
 			return MembershipGrant.Granted;
 		}

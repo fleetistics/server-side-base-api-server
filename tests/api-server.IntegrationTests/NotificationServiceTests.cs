@@ -1,4 +1,5 @@
 using db_model.UserManagement;
+using db_model.Companies;
 using exs.Database.Commons.Interfaces;
 using exs.modelCommons.AppStructure;
 using exs.modelCommons.UserManagement;
@@ -212,6 +213,7 @@ public sealed class FcmModeNotificationTests : IAsyncLifetime
         {
             var session = new UserSession
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 UserId = userId,
                 StatusId = status,
                 ClientInfo = new SessionClientInfo { FCM_FID = token, PlatformId = platform, AppUID = appUid },
@@ -430,7 +432,7 @@ public sealed class EmailModeNotificationTests : IAsyncLifetime
         return await _fixture.QueryDbAsync(async db =>
         {
             var name = "mail-" + Guid.NewGuid().ToString("N");
-            var user = new User { UserName = name, DisplayName = name, FirstName = fullName ?? name, Email = email, StatusId = status, Password = "x" };
+            var user = new User { CompanyId = CompanyConsts.PublicCompanyId, UserName = name, DisplayName = name, FirstName = fullName ?? name, Email = email, StatusId = status, Password = "x" };
             db.Set<User>().Add(user);
             await db.SaveChangesAsync();
             return user.Id;

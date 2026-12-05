@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -44,6 +45,7 @@ namespace api_server.Auth
         // The user's active team at the time the token was issued. Only present
         // when the user has one; it is refreshed whenever the access token is renewed.
         public const string TeamIdClaim = "team_id";
+        // The session's current company; always present (CompanyConsts.PublicCompanyId when the user has no other).
         public const string CompanyIdClaim = "company_id";
 
         private readonly JwtOptions _options = jwtOptions.Value;
@@ -54,7 +56,8 @@ namespace api_server.Auth
             Encoding.UTF8.GetBytes(jwtOptions.Value.SigningKey),
             Encoding.UTF8.GetBytes("refresh-rotation-key-v1"));
 
-        public string CreateAccessToken(string userId, string sessionId, string? mobileGpsDeviceId = null, IEnumerable<string>? roles = null, string? teamId = null, string? companyId = null, AccessTokenKind kind = AccessTokenKind.Api)
+        // companyId is an int (not a string like the others) so a call still passing the device id third does not compile.
+        public string CreateAccessToken(string userId, string sessionId, int companyId, string? mobileGpsDeviceId = null, IEnumerable<string>? roles = null, string? teamId = null, AccessTokenKind kind = AccessTokenKind.Api)
         {
             var claims = new List<Claim>
             {
@@ -62,6 +65,7 @@ namespace api_server.Auth
                 //new(JwtRegisteredClaimNames.UniqueName, userName),
                 new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                 new(JwtRegisteredClaimNames.Sid, sessionId),
+                new(CompanyIdClaim, companyId.ToString(CultureInfo.InvariantCulture)),
                 new(TokenUseClaim, AccessTokenUse),
             };
             foreach (var role in roles ?? [])
@@ -75,10 +79,6 @@ namespace api_server.Auth
             if (!string.IsNullOrEmpty(teamId))
             {
                 claims.Add(new Claim(TeamIdClaim, teamId));
-            }
-            if (!string.IsNullOrEmpty(companyId))
-            {
-                claims.Add(new Claim(CompanyIdClaim, companyId));
             }
 
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SigningKey));

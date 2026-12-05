@@ -1306,7 +1306,7 @@ namespace main_database.Migrations
                     b.Property<int?>("AssetTypeId")
                         .HasColumnType("integer");
 
-                    b.Property<int?>("CompanyId")
+                    b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
                     b.Property<DateTime>("LatestUpdate")
@@ -1586,7 +1586,7 @@ namespace main_database.Migrations
                     b.Property<short>("ActivityStatusId")
                         .HasColumnType("smallint");
 
-                    b.Property<int?>("CompanyId")
+                    b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
                     b.Property<short?>("Dir")
@@ -1707,7 +1707,7 @@ namespace main_database.Migrations
                     b.Property<short?>("ActivityStatusId")
                         .HasColumnType("smallint");
 
-                    b.Property<int?>("CompanyId")
+                    b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
                     b.Property<string>("Data")
@@ -1744,6 +1744,8 @@ namespace main_database.Migrations
                         .HasColumnType("real");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
 
                     b.ToTable("mobile_gps_device_track_point", (string)null);
                 });
@@ -1987,7 +1989,7 @@ namespace main_database.Migrations
                     b.Property<DateTime?>("ClosedDate")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int?>("CompanyId")
+                    b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
                     b.Property<DateTime>("CreatedDate")
@@ -2613,7 +2615,7 @@ namespace main_database.Migrations
                     b.Property<int?>("AvatarImageId")
                         .HasColumnType("integer");
 
-                    b.Property<int?>("CompanyId")
+                    b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
                     b.Property<string>("DisplayName")
@@ -2674,6 +2676,8 @@ namespace main_database.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AvatarImageId");
+
+                    b.HasIndex("CompanyId");
 
                     b.HasIndex("GovIDImageId");
 
@@ -2932,7 +2936,7 @@ namespace main_database.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<int?>("CompanyId")
+                    b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
                     b.Property<DateTime>("LatestUpdate")
@@ -3015,6 +3019,8 @@ namespace main_database.Migrations
                         });
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
 
                     b.HasIndex("SessionKey")
                         .IsUnique();
@@ -3624,6 +3630,12 @@ namespace main_database.Migrations
                         .HasForeignKey("AssetTypeId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("db_model.Gps.GpsDeviceType", null)
                         .WithMany()
                         .HasForeignKey("TypeId")
@@ -3653,6 +3665,24 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("GpsDeviceId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Map.GpsDeviceMapState", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Map.MobileGpsDeviceTrackPoint", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -3692,7 +3722,8 @@ namespace main_database.Migrations
                     b.HasOne("db_model.Companies.Company", "Company")
                         .WithMany()
                         .HasForeignKey("CompanyId")
-                        .OnDelete(DeleteBehavior.Cascade);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Company");
                 });
@@ -3785,6 +3816,12 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("AvatarImageId");
 
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("db_model.Media.UploadedMedia", "GovIDImage")
                         .WithMany()
                         .HasForeignKey("GovIDImageId");
@@ -3809,6 +3846,15 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("exs.modelCommons.UserManagement.UserSession", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

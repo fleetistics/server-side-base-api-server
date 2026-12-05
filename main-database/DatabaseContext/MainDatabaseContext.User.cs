@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 
+using db_model.Companies;
 using db_model.Gps;
 using db_model.UserManagement;
 using exs.modelCommons.UserManagement;
@@ -39,7 +40,12 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
                 // Shared primary key one-to-one: UserLocationPrivacy.UserId is both its own PK
                 // and the FK back to User.Id (configured below on the UserLocationPrivacy side).
                 entity.HasOne(e => e.LocationPrivacy).WithOne().HasForeignKey<UserLocationPrivacy>(p => p.UserId);
+                // Every user has a current company (CompanyConsts.PublicCompanyId when they have no other).
+                entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
             });
+            // user_session itself is mapped by CommonModelBuilder (called before this); only the company FK is this database's.
+            modelBuilder.Entity<UserSession>()
+                .HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<UserStatus>(entity =>
             {
                 entity.ToTable("user_status");

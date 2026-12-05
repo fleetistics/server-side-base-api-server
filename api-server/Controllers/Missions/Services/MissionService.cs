@@ -151,10 +151,15 @@ namespace api_server.Missions
 			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
 			if (session == null) return false;
 			var oldCompanyId = user.CompanyId;
-			user.CompanyId = null;
-			session.CompanyId = null;
+			// Leaving puts the user back into the public company.
+			user.CompanyId = CompanyConsts.PublicCompanyId;
+			session.CompanyId = CompanyConsts.PublicCompanyId;
 			await mRepository.SaveAsync(cancellationToken);
-			if (oldCompanyId != null) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
+			if (oldCompanyId != CompanyConsts.PublicCompanyId)
+			{
+				mMissionContext.ReportMemberChanged(oldCompanyId, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
+				mMissionContext.ReportMemberChanged(CompanyConsts.PublicCompanyId, userId, session.MobileGpsDeviceId, isMember: true, user.LatestUpdate);
+			}
 			return true;
 		}
 
@@ -184,7 +189,9 @@ namespace api_server.Missions
 				CreatorUserId = userId,
 				Name = createMission.Mission.Name.Value!,
 				CreatedDate = DateTime.UtcNow,
-				StatusId = MissionStatus.GenerateKey
+				StatusId = MissionStatus.GenerateKey,
+				// Until it is started; StartMissionAsync gives it a company of its own.
+				CompanyId = CompanyConsts.PublicCompanyId
 			};
 			mRepository.Create(entity);
 			var attempts = 50;
@@ -291,7 +298,8 @@ namespace api_server.Missions
 			var key = (joinKey ?? string.Empty).Trim();
 			var mission = await mRepository.GetQueryable<Mission>(e => e.JoinKey == key && e.StatusId == MissionStatus.Active).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			if (mission == null) return new(JoinMissionOutcome.NotFound, "No active team was found for this join code.");
-			if (mission.CompanyId == null) return new(JoinMissionOutcome.NotAllowed, "This team cannot be joined right now.");
+			// A started mission always has a company of its own; the public one means it was never started properly.
+			if (mission.CompanyId == CompanyConsts.PublicCompanyId) return new(JoinMissionOutcome.NotAllowed, "This team cannot be joined right now.");
 			var user = await mRepository.GetQueryable<User>(e => e.Id == userId).FirstOrDefaultAsync(cancellationToken);
 			if (user == null) return new(JoinMissionOutcome.NotAllowed, "User was not found.");
 			if (user.CompanyId == mission.CompanyId) return new(JoinMissionOutcome.NotAllowed, "You have already joined this team.");
@@ -302,9 +310,9 @@ namespace api_server.Missions
 			user.CompanyId = mission.CompanyId;
 			session.CompanyId = mission.CompanyId;
 			await mRepository.SaveAsync(cancellationToken);
-			// Joining moves the user out of their previous company, if any.
-			if (oldCompanyId != null) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
-			mMissionContext.ReportMemberChanged(mission.CompanyId.Value, userId, session.MobileGpsDeviceId, isMember: true, user.LatestUpdate);
+			// Joining moves the user out of their previous company.
+			mMissionContext.ReportMemberChanged(oldCompanyId, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
+			mMissionContext.ReportMemberChanged(mission.CompanyId, userId, session.MobileGpsDeviceId, isMember: true, user.LatestUpdate);
 			return new(JoinMissionOutcome.Joined, null);
 		}
 
@@ -330,8 +338,8 @@ namespace api_server.Missions
             user.CompanyId = mission.Company.Id;
             session.CompanyId = mission.Company.Id;
             await mRepository.SaveAsync(cancellationToken);
-            // Starting moves the creator out of their previous company, if any, and into the mission's new one.
-            if (oldCompanyId != null && oldCompanyId != mission.Company.Id) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
+            // Starting moves the creator out of their previous company and into the mission's new one.
+            if (oldCompanyId != mission.Company.Id) mMissionContext.ReportMemberChanged(oldCompanyId, userId, session.MobileGpsDeviceId, isMember: false, user.LatestUpdate);
             mMissionContext.ReportMemberChanged(mission.Company.Id, userId, session.MobileGpsDeviceId, isMember: true, user.LatestUpdate);
 
 			// Demo helper: a "mock members" mission gets GPS test users moving around its creator.

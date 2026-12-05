@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using db_model.Companies;
 using db_model.Map;
 
 namespace mf.aiApi.mainDatabase.DatabaseContext
@@ -24,6 +25,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.ToTable("mobile_gps_device_track_point");
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 			});
 		}
 	}

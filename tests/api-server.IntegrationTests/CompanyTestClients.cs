@@ -41,7 +41,7 @@ internal static class CompanyTestClients
         });
 
         var tokens = fixture.Services.GetRequiredService<api_server.Auth.TokenService>();
-        var token = tokens.CreateAccessToken(session!.UserId.ToString(), session.SessionId.ToString(), companyId: companyId.ToString());
+        var token = tokens.CreateAccessToken(session!.UserId.ToString(), session.SessionId.ToString(), companyId);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return (client, companyId);
     }

@@ -31,7 +31,7 @@ namespace api_server.Messages
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> FindRecipients([FromQuery] string? q, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mMessages.FindRecipientsAsync(companyId, UserId, q, cancellationToken));
 		}
 
@@ -42,7 +42,7 @@ namespace api_server.Messages
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> Send([FromBody] SendUserMessageDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var sent = await mMessages.SendAsync(companyId, UserId, request, emailEveryone: true, save: true, cancellationToken);
 			if (sent.Outcome != ContactOutcome.Done) return Failure(sent.Outcome, sent.Message);
 			var row = await mMessages.GetAsync(UserId, sent.Value!.MessageId, cancellationToken);

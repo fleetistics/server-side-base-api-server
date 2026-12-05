@@ -22,7 +22,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetCompany(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			var company = await mCompanyAdmin.GetCompanyAsync(companyId, cancellationToken);
 			return company == null ? NotFound() : Ok(company);
 		}
@@ -33,7 +33,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserManagementContext(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetUserManagementContextAsync(companyId, cancellationToken));
 		}
         /// <summary>Active users of the caller's current company.</summary>
@@ -42,7 +42,7 @@ namespace api_server.Companies
         [ProducesResponseType(StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> GetActiveCompanyUsers(CancellationToken cancellationToken)
         {
-            if (CompanyId is not int companyId) return NoCompany();
+            var companyId = CompanyId;
             return Ok(await mCompanyAdmin.GetActiveCompanyUsersAsync(companyId, cancellationToken));
         }
 
@@ -51,7 +51,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetNotActiveCompanyRelatedUsers(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetNotActiveCompanyRelatedUsersAsync(companyId, cancellationToken));
 		}
 
@@ -60,7 +60,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUser2Company(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetUser2CompanyAsync(companyId, cancellationToken));
 		}
 
@@ -76,7 +76,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchUser2Company(int userId, [FromBody] User2CompanyPatchDto body, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return PatchResult(await mCompanyAdmin.PatchUser2CompanyAsync(companyId, UserId, userId, body, cancellationToken));
 		}
 
@@ -91,7 +91,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> PatchUser2Group(int userId, [FromBody] User2GroupPatchDto body, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return PatchResult(await mCompanyAdmin.PatchUser2GroupsAsync(companyId, userId, body, cancellationToken));
 		}
 
@@ -100,7 +100,7 @@ namespace api_server.Companies
 		//[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		//public async Task<IActionResult> GetLatestUserSessions(CancellationToken cancellationToken)
 		//{
-		//	if (CompanyId is not int companyId) return NoCompany();
+		//	var companyId = CompanyId;
 		//	return Ok(await mCompanyAdmin.GetLatestUserSessionsAsync(companyId, cancellationToken));
 		//}
 
@@ -109,7 +109,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetPermissionRoles(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetPermissionRolesAsync(companyId, cancellationToken));
 		}
 
@@ -118,7 +118,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserGroups(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetUserGroupsAsync(companyId, cancellationToken));
 		}
 
@@ -133,7 +133,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> CreateUserGroup([FromBody] UserGroupCreateDto body, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			var (outcome, group) = await mCompanyAdmin.CreateUserGroupAsync(companyId, body, cancellationToken);
 			return outcome == CompanyAdminPatchOutcome.Updated ? Created($"/api/company-admin/user-groups/{group!.Id}", group) : PatchResult(outcome);
 		}
@@ -150,7 +150,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchUserGroup(int groupId, [FromBody] UserGroupPatchDto body, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return PatchResult(await mCompanyAdmin.PatchUserGroupAsync(companyId, groupId, body, cancellationToken));
 		}
 
@@ -161,7 +161,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> DeleteUserGroup(int groupId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return PatchResult(await mCompanyAdmin.DeleteUserGroupAsync(companyId, groupId, cancellationToken));
 		}
 
@@ -170,7 +170,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUser2Groups(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetUser2GroupsAsync(companyId, cancellationToken));
 		}
 
@@ -179,7 +179,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserJoinInvitations(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetUserJoinInvitationsAsync(companyId, cancellationToken));
 		}
 
@@ -188,7 +188,7 @@ namespace api_server.Companies
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserJoinRequests(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return NoCompany();
+			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetUserJoinRequestsAsync(companyId, cancellationToken));
 		}
 
@@ -204,8 +204,6 @@ namespace api_server.Companies
 			CompanyAdminPatchOutcome.GroupNotAllowed => Problem(detail: "AddGroupIds contains a group that is not in this company.", statusCode: StatusCodes.Status400BadRequest),
 			_ => Problem(detail: "The user's current status doesn't allow this change.", statusCode: StatusCodes.Status409Conflict),
 		};
-
-		private ObjectResult NoCompany() => Problem(detail: "The user has no current company.", statusCode: StatusCodes.Status403Forbidden);
 
 		private readonly ICompanyAdminService mCompanyAdmin;
 	}

@@ -72,7 +72,7 @@ namespace api_server.Controllers.MenuEditor
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> Get(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return await mEditor.GetAsync(companyId, cancellationToken) is { } menu
 				? Ok(menu)
 				: MenuEditorProblems.Result(this, new MenuEditResult(MenuEditOutcome.NoStandardMenu));
@@ -86,7 +86,7 @@ namespace api_server.Controllers.MenuEditor
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> Save([FromBody] SaveMenuDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return MenuEditorProblems.Result(this, await mEditor.SaveAsync(companyId, request, cancellationToken));
 		}
 
@@ -96,7 +96,7 @@ namespace api_server.Controllers.MenuEditor
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> Reset(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return MenuEditorProblems.Result(this, await mEditor.ResetAsync(companyId, cancellationToken));
 		}
 

@@ -27,7 +27,7 @@ namespace api_server.Users
 		/// non-deleted member of the caller's current company whose own current company is that one too (a member
 		/// who works for another company right now keeps control of their profile).
 		/// </summary>
-		Task<bool> CanPatchUserAsync(int callerUserId, int? callerCompanyId, int targetUserId, CancellationToken cancellationToken);
+		Task<bool> CanPatchUserAsync(int callerUserId, int callerCompanyId, int targetUserId, CancellationToken cancellationToken);
 
 		/// <summary>Applies only the fields present in <paramref name="patch"/>. Returns false when the user does not exist.</summary>
 		Task<bool> PatchUserAsync(int userId, UserPatchDto patch, CancellationToken cancellationToken);
@@ -132,10 +132,10 @@ namespace api_server.Users
 		//	return ToDto(user);
 		//}
 
-		public async Task<bool> CanPatchUserAsync(int callerUserId, int? callerCompanyId, int targetUserId, CancellationToken cancellationToken)
+		public async Task<bool> CanPatchUserAsync(int callerUserId, int callerCompanyId, int targetUserId, CancellationToken cancellationToken)
 		{
 			if (callerUserId == targetUserId) return true;
-			if (callerCompanyId is not int companyId) return false;
+			var companyId = callerCompanyId;
 
 			return await mRepository.GetQueryable<User>(u => u.Id == targetUserId && u.CompanyId == companyId).AnyAsync(cancellationToken)
 				&& await mRepository

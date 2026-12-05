@@ -27,7 +27,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetInvitations(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mJoin.ListInvitationsAsync(companyId, cancellationToken));
 		}
 
@@ -43,7 +43,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> Invite([FromBody] InviteUserDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var (outcome, result) = await mJoin.InviteAsync(companyId, UserId, request, PortalBaseUrl(), cancellationToken);
 			return outcome == JoinOutcome.Done ? Created($"/api/company/join/invitations/{result!.Invitation.Id}", result) : Failure(outcome);
 		}
@@ -56,7 +56,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> Resend(int invitationId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var (outcome, result) = await mJoin.ResendAsync(companyId, invitationId, PortalBaseUrl(), cancellationToken);
 			return outcome == JoinOutcome.Done ? Ok(result) : Failure(outcome);
 		}
@@ -69,7 +69,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> Renew(int invitationId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var (outcome, result) = await mJoin.RenewAsync(companyId, invitationId, PortalBaseUrl(), cancellationToken);
 			return outcome == JoinOutcome.Done ? Ok(result) : Failure(outcome);
 		}
@@ -82,7 +82,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> Revoke(int invitationId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var outcome = await mJoin.RevokeAsync(companyId, invitationId, cancellationToken);
 			return outcome == JoinOutcome.Done ? NoContent() : Failure(outcome);
 		}
@@ -98,7 +98,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetCompanyCode(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mJoin.GetCompanyCodeAsync(companyId, UserId, cancellationToken));
 		}
 
@@ -112,7 +112,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> RegenerateCompanyCode([FromBody] RegenerateCompanyJoinCodeDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var (outcome, result) = await mJoin.RegenerateCompanyCodeAsync(companyId, UserId, request, cancellationToken);
 			return outcome == JoinOutcome.Done ? Ok(result) : Failure(outcome);
 		}
@@ -123,7 +123,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> SetCompanyCodeEnabled([FromBody] SetCompanyJoinCodeEnabledDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mJoin.SetCompanyCodeEnabledAsync(companyId, UserId, request.Enabled, cancellationToken));
 		}
 
@@ -135,7 +135,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetRequests(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mJoin.ListRequestsAsync(companyId, cancellationToken));
 		}
 
@@ -147,7 +147,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> Approve(int requestId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var outcome = await mJoin.ApproveAsync(companyId, UserId, requestId, cancellationToken);
 			return outcome == JoinOutcome.Done ? NoContent() : Failure(outcome);
 		}
@@ -159,7 +159,7 @@ namespace api_server.Controllers.Join
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> Deny(int requestId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var outcome = await mJoin.DenyAsync(companyId, UserId, requestId, cancellationToken);
 			return outcome == JoinOutcome.Done ? NoContent() : Failure(outcome);
 		}

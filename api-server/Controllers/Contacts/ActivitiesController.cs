@@ -25,7 +25,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetLookups(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mActivities.GetLookupsAsync(companyId, cancellationToken));
 		}
 
@@ -38,7 +38,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetActivities([FromQuery] ActivityListQuery query, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mActivities.ListAsync(companyId, UserId, query, cancellationToken));
 		}
 
@@ -48,7 +48,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetActivity(int activityId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mActivities.GetAsync(companyId, UserId, activityId, cancellationToken));
 		}
 
@@ -62,7 +62,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> CreateActivity([FromBody] SaveActivityDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var result = await mActivities.CreateAsync(companyId, UserId, request, cancellationToken);
 			return result.Outcome == ContactOutcome.Done ? Created($"/api/contacts/activities/{result.Value!.Id}", result.Value) : Failure(result);
 		}
@@ -78,7 +78,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> UpdateActivity(int activityId, [FromBody] SaveActivityDto request, [FromQuery] ActivityScope scope = ActivityScope.This, CancellationToken cancellationToken = default)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mActivities.UpdateAsync(companyId, UserId, activityId, request, scope, cancellationToken));
 		}
 
@@ -90,7 +90,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> Complete(int activityId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mActivities.CompleteAsync(companyId, UserId, activityId, cancellationToken));
 		}
 
@@ -102,7 +102,7 @@ namespace api_server.Controllers.Contacts
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> Cancel(int activityId, [FromQuery] ActivityScope scope = ActivityScope.This, CancellationToken cancellationToken = default)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Answer(await mActivities.CancelAsync(companyId, UserId, activityId, scope, cancellationToken));
 		}
 

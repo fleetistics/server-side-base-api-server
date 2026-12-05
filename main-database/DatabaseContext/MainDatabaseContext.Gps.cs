@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using db_model.Companies;
 using db_model.Gps;
 using mf.aiApi.mainDatabase.DatabaseContext.Configurations;
 
@@ -55,6 +56,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			});
 			modelBuilder.Entity<GpsDevice>()
 				.HasOne<GpsAssetType>().WithMany().HasForeignKey(e => e.AssetTypeId).OnDelete(DeleteBehavior.Restrict);
+			// Not in GpsDeviceConfiguration either: the feeders' context does not map the company table.
+			modelBuilder.Entity<GpsDevice>()
+				.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 
 			// Not in GpsDeviceConfiguration: the feeders' context shares that one and does not map the type table.
 			modelBuilder.Entity<GpsDevice>()

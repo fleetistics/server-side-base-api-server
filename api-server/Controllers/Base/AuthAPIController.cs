@@ -23,16 +23,5 @@ namespace api_server.Controllers.Base
 				return value is null ? null : int.Parse(value);
 			}
 		}
-
-		// Active company as of the last token renewal; null when the user had none
-		// (the claim is omitted from the token in that case).
-		protected int? CompanyId
-		{
-			get
-			{
-				var value = User.FindFirst(TokenService.CompanyIdClaim)?.Value;
-				return value is null ? null : int.Parse(value);
-			}
-		}
 	}
 }

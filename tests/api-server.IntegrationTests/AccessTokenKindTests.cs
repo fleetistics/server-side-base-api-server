@@ -1,4 +1,5 @@
 using System.Net;
+using db_model.Companies;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using api_server.Auth;
@@ -30,7 +31,7 @@ public sealed class AccessTokenKindTests : IAsyncLifetime
     {
         var tokens = _fixture.Services.GetRequiredService<TokenService>();
         // Both kinds carry the device claim, so a refusal can only come from the kind, never a missing claim.
-        var token = tokens.CreateAccessToken(_fixture.TestUserId.ToString(), "1", AnyDeviceId, kind: kind);
+        var token = tokens.CreateAccessToken(_fixture.TestUserId.ToString(), "1", CompanyConsts.PublicCompanyId, AnyDeviceId, kind: kind);
         var client = _fixture.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;

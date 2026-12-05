@@ -11,13 +11,12 @@ namespace api_server.Missions
 			mUserFavoriteService = userFavoriteService;
 		}
 
-		/// <summary>Ids of the users the current user marked as favorite in their current company; empty when they have no active company.</summary>
+		/// <summary>Ids of the users the current user marked as favorite in their current company.</summary>
 		[HttpGet("/api/mission/favorite-users")]
 		[ProducesResponseType(typeof(List<int>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetMyFavoriteUserIds(CancellationToken cancellationToken)
 		{
-			if (CompanyId == null) return Ok(new List<int>());
-			var ids = await mUserFavoriteService.GetMyFavoriteUserIdsAsync(UserId, CompanyId.Value, cancellationToken);
+			var ids = await mUserFavoriteService.GetMyFavoriteUserIdsAsync(UserId, CompanyId, cancellationToken);
 			return Ok(ids);
 		}
 
@@ -27,9 +26,8 @@ namespace api_server.Missions
 		[ProducesResponseType(StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> SetFavoriteUser([FromBody] SetFavoriteUserRequestData request, CancellationToken cancellationToken)
 		{
-			if (CompanyId == null) return BadRequest(new { message = "No active company." });
 			if (request.UserId <= 0) return BadRequest(new { message = "Invalid user id." });
-			await mUserFavoriteService.SetFavoriteUserAsync(UserId, CompanyId.Value, request.UserId, request.IsFavorite, cancellationToken);
+			await mUserFavoriteService.SetFavoriteUserAsync(UserId, CompanyId, request.UserId, request.IsFavorite, cancellationToken);
 			return NoContent();
 		}
 

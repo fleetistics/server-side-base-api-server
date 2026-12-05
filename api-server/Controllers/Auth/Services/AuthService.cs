@@ -30,7 +30,7 @@ namespace api_server.Auth
     /// value), the access token and the user id. <c>CookieExpiresUtc</c> is null for a session cookie.
     /// The key fields and the access token are secrets, so ToString is overridden to leave them out.
     /// </summary>
-    public sealed record SessionCheckResult(string SessionKey, int RotationCounter, string SessionSign, string CompositeCookieKey, DateTime? CookieExpiresUtc, int UserId, int? CompanyId, string AccessToken, RefreshAppLocationTokenResponseData? AppLocationTokenInfo = null)
+    public sealed record SessionCheckResult(string SessionKey, int RotationCounter, string SessionSign, string CompositeCookieKey, DateTime? CookieExpiresUtc, int UserId, int CompanyId, string AccessToken, RefreshAppLocationTokenResponseData? AppLocationTokenInfo = null)
     {
         public override string ToString() => $"{nameof(SessionCheckResult)} {{ UserId = {UserId}, CompanyId = {CompanyId} }}";
     }
@@ -87,7 +87,7 @@ namespace api_server.Auth
             var LocationReportKey = tokenService.CreateRotationKey(session.SessionKey, locationCounter, session.Token.KeySalt, RotationKeyPurpose.LocationReport);
             return new RefreshAppLocationTokenResponseData
             {
-                access_token = tokenService.CreateAccessToken(session.UserId.ToString(), session.Id.ToString(), mobileGpsDeviceId.ToString(), companyId: session.CompanyId?.ToString(), kind: AccessTokenKind.LocationReport),
+                access_token = tokenService.CreateAccessToken(session.UserId.ToString(), session.Id.ToString(), session.CompanyId, mobileGpsDeviceId.ToString(), kind: AccessTokenKind.LocationReport),
                 refresh_token = LocationReportKey.CompositeCookieKey,
                 expires_in = tokenService.GetAccesstokenExpirationInSeconds()
             };
@@ -105,7 +105,7 @@ namespace api_server.Auth
                 session.UserId,
                 session.CompanyId,
                 // The device claim stays on the API token too: API endpoints such as the emergency alert read it.
-                tokenService.CreateAccessToken(session.UserId.ToString(), session.Id.ToString(), session.MobileGpsDeviceId?.ToString(), companyId: session.CompanyId?.ToString()),
+                tokenService.CreateAccessToken(session.UserId.ToString(), session.Id.ToString(), session.CompanyId, session.MobileGpsDeviceId?.ToString()),
                 generateLocationReportToken?generateAppLocationTokenResponseData(session):null
                 );
         }
@@ -155,6 +155,7 @@ namespace api_server.Auth
                     FirstName = name,
                     UserSourceId = UserSource.AUTO_DeviceUID,
                     StatusId = UserStatus.JustCreated,
+                    CompanyId = CompanyConsts.PublicCompanyId,
                 };
                 repository.Create(user);
                 await repository.SaveAsync(cancellationToken);
@@ -189,13 +190,14 @@ namespace api_server.Auth
                     }
                     return (LoginStatus.InvalidCredentials, null);
                 }
-                else if (user.CompanyId != null)
+                else if (user.CompanyId != CompanyConsts.PublicCompanyId)
                 {
                     var company = await repository.GetQueryable<Company>(c => c.Id == user.CompanyId ).FirstOrDefaultAsync(cancellationToken);
                     logger.LogInformation($"user.Id {user.Id} user.CompanyId {user.CompanyId} {company!=null} KindId {company?.KindId}  StatusId {company?.StatusId}");
+                    // A finished mission's company is left for the public one.
                     if ( company == null || (company.KindId == CompanyKind.SingleMissionHolder && company.StatusId != CompanyStatus.Active ))
                     {
-                        user.CompanyId = null;
+                        user.CompanyId = CompanyConsts.PublicCompanyId;
                         logger.LogInformation($"user.Id {user.Id} reset companyId");
                     }
 
@@ -785,6 +787,7 @@ namespace api_server.Auth
                     Phone = string.IsNullOrWhiteSpace(phone) ? null : phone,
                     UserSourceId = userSourceId,
                     StatusId = UserStatus.JustCreated,
+                    CompanyId = CompanyConsts.PublicCompanyId,
                 };
                 repository.Create(user);
                 await repository.SaveAsync(cancellationToken);

@@ -33,14 +33,13 @@ namespace api_server.Missions
 			return Ok(mission);
 		}
 
-		/// <summary>The active mission of the current user's company; 204 when there is none (or the user has no active company).</summary>
+		/// <summary>The active mission of the current user's company; 204 when there is none.</summary>
 		[HttpGet("/api/mission/active")]
 		[ProducesResponseType(typeof(FullMissionDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		public async Task<IActionResult> GetActiveMission(CancellationToken cancellationToken)
 		{
-			if (CompanyId == null) return NoContent();
-			var mission = await mMissionService.GetActiveMissionByCompanyAsync(CompanyId.Value, cancellationToken);
+			var mission = await mMissionService.GetActiveMissionByCompanyAsync(CompanyId, cancellationToken);
 			if (mission == null) return NoContent();
 			return Ok(mission);
 		}
@@ -109,7 +108,7 @@ namespace api_server.Missions
 		{
 			await mMissionService.PatchCreateMissionAsync(UserId, missionId, body, cancellationToken);
 			var mission = await mMissionService.GetCreatingMissionByUserAsync(UserId, cancellationToken);
-			if (mission == null && CompanyId != null) mission = await mMissionService.GetActiveMissionByCompanyAsync(CompanyId.Value, cancellationToken);
+			if (mission == null) mission = await mMissionService.GetActiveMissionByCompanyAsync(CompanyId, cancellationToken);
 			return Ok(mission);
 		}
 
@@ -127,8 +126,7 @@ namespace api_server.Missions
 		[ProducesResponseType(StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> CompleteMission(CancellationToken cancellationToken)
 		{
-			if (CompanyId == null) return NotFound();
-			var completed = await mMissionService.CompleteMissionAsync(CompanyId.Value, cancellationToken);
+			var completed = await mMissionService.CompleteMissionAsync(CompanyId, cancellationToken);
 			return completed ? NoContent() : NotFound();
 		}
 

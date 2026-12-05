@@ -22,8 +22,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					entity.Property(e => e.JoinKey).UseCollation(CaseInsensitiveCollation);
 				}
 				entity.HasIndex(e => e.JoinKey);
-				// CompanyId null = a mission not bound to a company.
-				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Cascade);
+				// CompanyConsts.PublicCompanyId until the mission is started; starting gives it a company of its own.
+				// Restrict: every draft mission points at the public company, which must never take them with it.
+				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasIndex(e => e.CompanyId);
 				// "The user's active / creating mission" lookups in MissionService.
 				entity.HasIndex(e => new { e.CreatorUserId, e.StatusId });

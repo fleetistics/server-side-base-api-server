@@ -20,7 +20,7 @@ namespace db_model.Gps
         public DateTime LatestUpdate { get; set; }
 
         public int? UserId { get; set; }
-        public int? CompanyId { get; set; }
+        public int CompanyId { get; set; }
         
         public string? Name { get; set; }
 

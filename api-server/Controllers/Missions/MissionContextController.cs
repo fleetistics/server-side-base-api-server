@@ -15,7 +15,7 @@ namespace api_server.Missions
 		/// <summary>
 		/// Changes to the mission context of the current user's company since <c>DbLastUpdate</c> in the body (unix ms,
 		/// the DbLastUpdate of the previous response), or a full snapshot (DoReloadAll) when it is missing or too old.
-		/// 204 when nothing changed; 410 when the user has no company or it is closed or inactive.
+		/// 204 when nothing changed; 410 when the company is closed or inactive.
 		/// POST only because the request is a body; the call changes nothing.
 		/// </summary>
 		[HttpPost("/api/mission/context")]
@@ -24,11 +24,10 @@ namespace api_server.Missions
 		[ProducesResponseType(StatusCodes.Status410Gone)]
 		public async Task<IActionResult> GetContextDelta([FromBody] MissionContextDeltaRequest request, CancellationToken cancellationToken)
 		{
-			if (CompanyId == null) return StatusCode(StatusCodes.Status410Gone);
 			MissionContextDeltaResult result;
 			try
 			{
-				result = await mMissionContext.GetContextDeltaAsync(UserId, CompanyId.Value, request, cancellationToken);
+				result = await mMissionContext.GetContextDeltaAsync(UserId, CompanyId, request, cancellationToken);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{

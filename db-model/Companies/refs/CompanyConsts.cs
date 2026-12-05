@@ -2,6 +2,6 @@
 {
     public class CompanyConsts
     {
-        public const short PublicCompanyId = 1;
+        public const int PublicCompanyId = 1;
     }
 }

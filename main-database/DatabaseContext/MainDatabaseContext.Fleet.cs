@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
+using db_model.Companies;
+using db_model.Map;
 using mf.aiApi.mainDatabase.DatabaseContext.Configurations;
 
 namespace mf.aiApi.mainDatabase.DatabaseContext
@@ -17,6 +19,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			modelBuilder.ApplyConfiguration(new GpsDeviceStateDataConfiguration());
 			modelBuilder.ApplyConfiguration(new GpsDeviceHourlyTotalConfiguration());
 			modelBuilder.ApplyConfiguration(new GpsDeviceLocationPrivacyConfiguration());
+			// Here, not in GpsDeviceMapStateConfiguration: only this context owns the table and its constraints.
+			modelBuilder.Entity<GpsDeviceMapState>()
+				.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 		}
 	}
 }

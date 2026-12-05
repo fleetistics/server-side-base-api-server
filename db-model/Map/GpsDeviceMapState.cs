@@ -11,7 +11,7 @@ namespace db_model.Map
     {
         public int GpsDeviceId { get; set; }
         /// <summary>Null for a device with no company (a phone of a user outside any company).</summary>
-        public int? CompanyId { get; set; }
+        public int CompanyId { get; set; }
 
         public Point Location { get; set; } = default!;
         public float? Speed { get; set; }

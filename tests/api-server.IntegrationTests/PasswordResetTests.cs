@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using db_model.Companies;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -606,6 +607,7 @@ public sealed class PasswordResetTests : IAsyncLifetime
         {
             db.Add(new User
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 UserName = userName,
                 DisplayName = userName,
                 FirstName = userName,

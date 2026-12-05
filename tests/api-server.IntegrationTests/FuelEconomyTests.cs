@@ -1,4 +1,5 @@
 using api_server.Controllers.Fleet.Services;
+using db_model.Companies;
 using db_model.Gps;
 using db_model.Map;
 using Microsoft.Extensions.DependencyInjection;
@@ -166,7 +167,7 @@ public sealed class FuelEconomyServiceTests : IAsyncLifetime
 
     private async Task<int> DeviceAsync() => await _fixture.QueryDbAsync(async db =>
     {
-        var device = new GpsDevice { ProviderId = GpsDeviceProvider.Geotab, StatusId = GpsDeviceStatus.Active, SerialNumber = "SN-" + Guid.NewGuid().ToString("N") };
+        var device = new GpsDevice { CompanyId = CompanyConsts.PublicCompanyId, ProviderId = GpsDeviceProvider.Geotab, StatusId = GpsDeviceStatus.Active, SerialNumber = "SN-" + Guid.NewGuid().ToString("N") };
         db.Add(device);
         await db.SaveChangesAsync();
         return device.Id;

@@ -1,4 +1,5 @@
 using System.Net;
+using db_model.Companies;
 using System.Net.Http.Json;
 using db_model.UserManagement;
 using Microsoft.EntityFrameworkCore;
@@ -206,6 +207,7 @@ public sealed class UserSettingsApiTests : IAsyncLifetime
         {
             var otherUser = new User
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 UserName = "other.user",
                 Password = "irrelevant",
                 DisplayName = "Other",

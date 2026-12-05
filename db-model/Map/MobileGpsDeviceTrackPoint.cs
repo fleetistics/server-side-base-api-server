@@ -9,7 +9,7 @@ namespace db_model.Map
     {
         public int Id { get; set; }
         public int GpsDeviceId { get; set; }
-        public int? CompanyId { get; set; }
+        public int CompanyId { get; set; }
         public DateTime DeviceDate { get; set; }
         public Point Location { get; set; } = default!;
         public float? Speed { get; set; }

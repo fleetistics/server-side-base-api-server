@@ -1,4 +1,5 @@
 using System.Net;
+using db_model.Companies;
 using System.Net.Http.Json;
 using db_model.Gps;
 using db_model.Map;
@@ -514,6 +515,7 @@ public sealed class TeamContextApiTests : IAsyncLifetime
             var suffix = Guid.NewGuid().ToString("N")[..8];
             var user = new User
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 UserName = $"{name}.{suffix}",
                 DisplayName = name,
                 FirstName = name,
@@ -646,6 +648,7 @@ public sealed class TeamContextApiTests : IAsyncLifetime
         {
             var device = new GpsDevice
             {
+                CompanyId = CompanyConsts.PublicCompanyId,
                 ProviderId = GpsDeviceProvider.Mobile,
                 TypeId = GpsDeviceType.MobileAndroid,
                 StatusId = 1,
@@ -667,6 +670,7 @@ public sealed class TeamContextApiTests : IAsyncLifetime
             {
                 db.Add(new GpsDeviceMapState
                 {
+                    CompanyId = CompanyConsts.PublicCompanyId,
                     GpsDeviceId = deviceId,
                     Location = new Point(longitude, latitude),
                     ActivityStatusId = GpsDeviceActivityStatus.Parked,

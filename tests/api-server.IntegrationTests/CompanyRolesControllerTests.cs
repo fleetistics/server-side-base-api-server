@@ -93,6 +93,7 @@ public sealed class CompanyRolesControllerTests : IAsyncLifetime
     {
         var user = new User
         {
+            CompanyId = CompanyConsts.PublicCompanyId,
             UserName = displayName.ToLowerInvariant().Replace(' ', '.'),
             Password = "x",
             DisplayName = displayName,

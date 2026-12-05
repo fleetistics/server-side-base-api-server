@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using db_model.Companies;
 using System.Net.Http.Json;
 using db_model.Gps;
 using db_model.UserManagement;
@@ -48,7 +49,7 @@ public sealed class AutoDeviceGpsDeviceTests : IAsyncLifetime
         device.TypeId.ShouldBe(expectedTypeId);
         device.StatusId.ShouldBe(GpsDeviceStatus.Active);
         device.UserId.ShouldNotBeNull();
-        device.CompanyId.ShouldBeNull();
+        device.CompanyId.ShouldBe(CompanyConsts.PublicCompanyId);
     }
 
     [Fact]
@@ -96,7 +97,7 @@ public sealed class AutoDeviceGpsDeviceTests : IAsyncLifetime
         var serial = "asset-" + Guid.NewGuid().ToString("N");
         await _fixture.QueryDbAsync(async db =>
         {
-            db.Add(new GpsDevice { ProviderId = GpsDeviceProvider.Mobile, StatusId = GpsDeviceStatus.Active, SerialNumber = serial, AssetTypeId = GpsAssetType.Phone });
+            db.Add(new GpsDevice { CompanyId = CompanyConsts.PublicCompanyId, ProviderId = GpsDeviceProvider.Mobile, StatusId = GpsDeviceStatus.Active, SerialNumber = serial, AssetTypeId = GpsAssetType.Phone });
             await db.SaveChangesAsync();
             return 0;
         });

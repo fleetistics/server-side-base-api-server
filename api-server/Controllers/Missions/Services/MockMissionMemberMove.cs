@@ -1,4 +1,5 @@
 using api_server.Controllers.Fleet.Services;
+using db_model.Companies;
 using db_model.Gps;
 using db_model.Map;
 using db_model.Missions;
@@ -73,6 +74,7 @@ namespace api_server.Missions
 		{
 			public int UserId { get; init; }
 			public int DeviceId { get; init; }
+			public int CompanyId { get; init; }
 			public double CenterEastKm { get; init; }
 			public double CenterNorthKm { get; init; }
 			public double X { get; set; }
@@ -212,6 +214,10 @@ namespace api_server.Missions
 				using var scope = mScopeFactory.CreateScope();
 				var repository = scope.ServiceProvider.GetRequiredService<IRepository>();
 
+				// A started mission always has a company of its own; the public one means it was never started.
+				var companyId = await repository.GetQueryable<Mission>(m => m.Id == job.MissionId).Select(m => m.CompanyId).SingleAsync(cancellationToken);
+				if (companyId == CompanyConsts.PublicCompanyId) throw new InvalidOperationException("Mission is not started");
+
 				// The map state is keyed by device, so every mock user needs one.
 				var device = await repository.GetQueryable<GpsDevice>(d => d.ProviderId == GpsDeviceProvider.Mobile && d.UserId == userId).OrderBy(d => d.Id).FirstOrDefaultAsync(cancellationToken);
 				if (device == null)
@@ -219,6 +225,7 @@ namespace api_server.Missions
 					device = new GpsDevice
 					{
 						UserId = userId,
+						CompanyId = companyId,
 						SerialNumber = "mock-" + userId,
 						ProviderId = GpsDeviceProvider.Mobile,
 						StatusId = GpsDeviceStatus.Active
@@ -227,8 +234,6 @@ namespace api_server.Missions
 					await repository.SaveAsync(cancellationToken);
 				}
 
-				var companyId = await repository.GetQueryable<Mission>(m => m.Id == job.MissionId).Select(m => m.CompanyId).FirstOrDefaultAsync(cancellationToken);
-				if (companyId == null) throw new InvalidOperationException("Mission has no company");
 				var user = await repository.GetQueryable<User>(u => u.Id == userId).SingleAsync(cancellationToken);
 				var oldCompanyId = user.CompanyId;
 				user.CompanyId = companyId;
@@ -242,6 +247,7 @@ namespace api_server.Missions
 				{
 					UserId = userId,
 					DeviceId = device.Id,
+					CompanyId = companyId,
 					CenterEastKm = centerEastKm,
 					CenterNorthKm = centerNorthKm,
 					X = (startEastKm - centerEastKm) * 1000,
@@ -260,8 +266,8 @@ namespace api_server.Missions
 				await applyFixAsync(repository, device.Id, companyId, startFix, cancellationToken);
 
 				await repository.SaveAsync(cancellationToken);
-				if (oldCompanyId != null && oldCompanyId != companyId) mMissionContext.ReportMemberChanged(oldCompanyId.Value, userId, device.Id, isMember: false, user.LatestUpdate);
-				mMissionContext.ReportMemberChanged(companyId.Value, userId, device.Id, isMember: true, user.LatestUpdate);
+				if (oldCompanyId != companyId) mMissionContext.ReportMemberChanged(oldCompanyId, userId, device.Id, isMember: false, user.LatestUpdate);
+				mMissionContext.ReportMemberChanged(companyId, userId, device.Id, isMember: true, user.LatestUpdate);
 				mLogger.LogInformation("Mock members for mission {MissionId}: user {UserId} (device {DeviceId}) switched to company {CompanyId}", job.MissionId, userId, device.Id, companyId);
 				return member;
 			}
@@ -287,7 +293,7 @@ namespace api_server.Missions
 			foreach (var member in members)
 			{
 				advance(member, member.SpeedMs * elapsedSeconds);
-				await applyFixAsync(repository, member.DeviceId, null, buildFix(member, creatorLocation), cancellationToken);
+				await applyFixAsync(repository, member.DeviceId, member.CompanyId, buildFix(member, creatorLocation), cancellationToken);
 			}
 			await repository.SaveAsync(cancellationToken);
 			return true;
@@ -296,9 +302,9 @@ namespace api_server.Missions
 		/// <summary>
 		/// Writes the fix the way MobileGpsDeviceMapTrackService does for a real phone: the map state gets the position, speed,
 		/// heading and activity status; the state data gets the dated parameters and the device-time columns.
-		/// <paramref name="companyId"/> null keeps the stored company.
+		/// <paramref name="companyId"/> is the mission's company the member was switched to.
 		/// </summary>
-		private static async Task applyFixAsync(IRepository repository, int deviceId, int? companyId, Fix fix, CancellationToken cancellationToken)
+		private static async Task applyFixAsync(IRepository repository, int deviceId, int companyId, Fix fix, CancellationToken cancellationToken)
 		{
 			var mapState = await repository.GetByIdAsync<GpsDeviceMapState>(deviceId, cancellationToken);
 			var stateData = await repository.GetByIdAsync<GpsDeviceStateData>(deviceId, cancellationToken);
@@ -334,7 +340,7 @@ namespace api_server.Missions
 				});
 				return;
 			}
-			if (companyId != null) mapState.CompanyId = companyId;
+			mapState.CompanyId = companyId;
 			mapState.Location = fix.Location;
 			mapState.LocationAccuracyId = GPSLocationAccuracy.Fine;
 			mapState.Speed = fix.SpeedKmh;

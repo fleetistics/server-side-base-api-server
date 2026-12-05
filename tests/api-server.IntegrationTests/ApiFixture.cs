@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using api_server.Auth;
+using db_model.Companies;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using mf.aiApi.mainDatabase.DatabaseContext;
@@ -246,10 +247,19 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
 
     private async Task SeedAsync()
     {
+        // The public company every user, device, session and draft mission falls back to (FKs require it). Its id is
+        // fixed, so the identity sequence is moved past it: Respawn does not reset sequences, and a fresh one would
+        // hand out 1 again to the next company a test creates.
+        await ExecuteSqlAsync($"""
+            INSERT INTO company ("Id", "Name", "KindId", "StatusId") VALUES ({CompanyConsts.PublicCompanyId}, 'Public', {CompanyKind.PublicUserCompany}, {CompanyStatus.Active});
+            SELECT setval(pg_get_serial_sequence('company', 'Id'), (SELECT MAX("Id") FROM company));
+            """);
+
         using var scope = Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IRepository>();
         var user = new User
         {
+            CompanyId = CompanyConsts.PublicCompanyId,
             UserName = TestUserName,
             Password = TestPasswordHash,
             DisplayName = "Test User",

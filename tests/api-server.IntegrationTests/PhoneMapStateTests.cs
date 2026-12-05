@@ -106,7 +106,7 @@ public sealed class PhoneMapStateFlowTests : IAsyncLifetime
         state.StatusId.ShouldBe(GpsDeviceMapStatus.Visible);
         state.WarningFlags.ShouldBe(GpsDeviceWarning.None);
         state.LocationAccuracyId.ShouldBe(GPSLocationAccuracy.Fair); // the fix says 5 m: Fine is under 5
-        state.CompanyId.ShouldBeNull();
+        state.CompanyId.ShouldBe(CompanyConsts.PublicCompanyId); // the test user is in the public company
         state.LastPositionAt.ShouldBe(time, TimeSpan.FromMilliseconds(1));
 
         var data = await _fixture.QueryDbAsync(db => db.Set<GpsDeviceStateData>().AsNoTracking().SingleAsync(d => d.GpsDeviceId == deviceId));

@@ -33,7 +33,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetRoles(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mPermissions.ListRolesAsync(companyId, cancellationToken));
 		}
 
@@ -48,7 +48,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> CreateRole([FromBody] CreateRoleDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var (outcome, roleId) = await mRoles.CreateAsync(companyId, request, cancellationToken);
 			if (outcome != RoleAdminOutcome.Done) return RolesProblems.Failure(this, outcome);
 
@@ -68,7 +68,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> UpdateRole(int roleId, [FromBody] UpdateRoleDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var outcome = await mRoles.UpdateAsync(companyId, roleId, request, cancellationToken);
 			return outcome == RoleAdminOutcome.Done ? NoContent() : RolesProblems.Failure(this, outcome, roleId);
 		}
@@ -84,7 +84,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> DeleteRole(int roleId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var outcome = await mRoles.DeleteAsync(companyId, roleId, cancellationToken);
 			return outcome == RoleAdminOutcome.Done ? NoContent() : RolesProblems.Failure(this, outcome, roleId);
 		}
@@ -98,7 +98,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetMenuPermissions(int roleId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var result = await mPermissions.GetAsync(companyId, roleId, cancellationToken);
 			return result == null ? RolesProblems.NoSuchRole(this, roleId) : Ok(result);
 		}
@@ -115,7 +115,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> SetMenuPermissions(int roleId, [FromBody] SetRoleMenuPermissionsDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return RolesProblems.Result(this, await mPermissions.SetAsync(companyId, roleId, request, cancellationToken), roleId);
 		}
 
@@ -129,7 +129,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> ResetMenuPermissions(int roleId, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return RolesProblems.Result(this, await mPermissions.ResetAsync(companyId, roleId, cancellationToken), roleId);
 		}
 
@@ -141,7 +141,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUsers(CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			return Ok(await mRoles.ListUsersAsync(companyId, UserId, cancellationToken));
 		}
 
@@ -157,7 +157,7 @@ namespace api_server.Controllers.Roles
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> AssignUsers(int roleId, [FromBody] AssignRoleUsersDto request, CancellationToken cancellationToken)
 		{
-			if (CompanyId is not int companyId) return Forbid();
+			var companyId = CompanyId;
 			var outcome = await mRoles.AssignUsersAsync(companyId, UserId, roleId, request.UserIds ?? [], cancellationToken);
 			return outcome == RoleAdminOutcome.Done ? NoContent() : RolesProblems.Failure(this, outcome, roleId);
 		}
