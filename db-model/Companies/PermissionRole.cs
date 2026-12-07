@@ -10,7 +10,7 @@ namespace db_model.Companies
         public string Name { get; set; } = default!;
         public int? CompanyId { get; set; }
         public bool? IsDefault { get; set; }
-        public string? Description { get; set; } = default!;
+        public string? Description { get; set; }
 
         public DateTime LatestUpdate { get; set; }
     }
