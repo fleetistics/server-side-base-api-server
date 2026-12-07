@@ -155,15 +155,14 @@ namespace api_server.Controllers.Join.Services
 				mThrottle.RecordFailure(userId);
 				return (AcceptOutcome.InvalidCode, null);
 			}
-			row = row!;
 
-			if (row.TypeId == UserJoinInvitationType.Personal)
-				return await IsInviteeAsync(userId, row, cancellationToken) ? (AcceptOutcome.Done, row) : (AcceptOutcome.WrongAccount, null);
+			if (row!.TypeId == UserJoinInvitationType.Personal)
+				return await IsInviteeAsync(userId, row!, cancellationToken) ? (AcceptOutcome.Done, row) : (AcceptOutcome.WrongAccount, null);
 
 			if (companyLink)
-				return row.StatusId == UserJoinInvitationStatus.Disabled ? (AcceptOutcome.CodeDisabled, null) : (AcceptOutcome.Done, row);
+				return row!.StatusId == UserJoinInvitationStatus.Disabled ? (AcceptOutcome.CodeDisabled, null) : (AcceptOutcome.Done, row);
 
-			var invitation = await FindInvitationForAsync(userId, row.CompanyId, track, cancellationToken);
+			var invitation = await FindInvitationForAsync(userId, row!.CompanyId, track, cancellationToken);
 			return invitation == null ? (AcceptOutcome.NoInvitation, null) : (AcceptOutcome.Done, invitation);
 		}
 

@@ -188,6 +188,7 @@ namespace api_server.Missions
 			{
 				CreatorUserId = userId,
 				Name = createMission.Mission.Name.Value!,
+				JoinKey = string.Empty, // Will be generated below.
 				CreatedDate = DateTime.UtcNow,
 				StatusId = MissionStatus.GenerateKey,
 				// Until it is started; StartMissionAsync gives it a company of its own.

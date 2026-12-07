@@ -33,7 +33,7 @@ namespace db_model.Missions
         public bool RequirePhotoId { get; set; }
         public DateTime LatestUpdate { get; set; }
 
-        public List<MissionUploadedMedia>? Medias { get; set; }
-        //public Team Team { get; set; }
-    }
+        public List<MissionUploadedMedia> Medias { get; set; } = new List<MissionUploadedMedia>();
+		//public Team Team { get; set; }
+	}
 }

@@ -15,7 +15,7 @@ namespace db_model.Gps
 
         public short StatusId { get; set; }
 
-        public string SerialNumber { get; set; }
+        public required string SerialNumber { get; set; }
 
         public DateTime LatestUpdate { get; set; }
 
