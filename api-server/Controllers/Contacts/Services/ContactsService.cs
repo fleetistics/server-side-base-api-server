@@ -542,6 +542,8 @@ namespace api_server.Controllers.Contacts.Services
 				UserName = Guid.NewGuid().ToString("N"),
 				// The public company: the user does not belong to the company they are a contact at; that is the link's ContactCompanyId.
 				CompanyId = CompanyConsts.PublicCompanyId,
+				FirstName = request.FirstName.Trim(),
+				DisplayName = request.FirstName.Trim() + (string.IsNullOrWhiteSpace(request.LastName) ? "" : " " + request.LastName.Trim()),
 				StatusId = UserStatus.Active,
 				UserSourceId = UserSource.Contact,
 				KindId = UserKind.Contact,

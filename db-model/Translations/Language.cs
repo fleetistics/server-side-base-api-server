@@ -11,9 +11,9 @@ namespace db_model.Translations
     {
         public const string English = "en";
 
-        public string Code { get; set; } = default!;
-        public string EnglishName { get; set; } = default!;
-        public string NativeName { get; set; } = default!;
+        public required string Code { get; set; }
+        public required string EnglishName { get; set; }
+        public required string NativeName { get; set; }
         public bool IsEnabled { get; set; }
         public DateTime LatestUpdate { get; set; }
     }

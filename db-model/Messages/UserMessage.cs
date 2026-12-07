@@ -8,7 +8,7 @@ namespace db_model.Messages
         public DateTime Date { get; set; }
         public int? ToUserId { get; set; }
         public int? CompanyId { get; set; }
-        public string Message { get; set; } = default!;
+        public required string Message { get; set; }
         /// <summary>The headline shown in lists; null for older messages (the text is shown instead).</summary>
         public string? Subject { get; set; }
         /// <summary>A UserMessageCategory id; null when not set.</summary>
@@ -20,6 +20,6 @@ namespace db_model.Messages
         public short StatusId { get; set; }
         public DateTime LatestUpdate { get; set; }
 
-        public List<UserMessage2User> UserMessage2Users { get; set; } = default!;
+        public List<UserMessage2User> UserMessage2Users { get; set; } = [];
     }
 }

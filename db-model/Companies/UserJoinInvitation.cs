@@ -11,7 +11,7 @@ namespace db_model.Companies
         public int CreatedByUserId { get; set; }
         /// <summary>The code in plain text (XXXX-XXXX). Null for a User invitation (Type 2): it uses the company's code.</summary>
         public string? JoinCode { get; set; }
-        public string JoinQrCodeImageName { get; set; } = "";
+        public required string JoinQrCodeImageName { get; set; }
 
 
         public int? PermissionRoleId { get; set; }

@@ -11,7 +11,7 @@ namespace db_model.Translations
     public class TranslationToken
     {
         public int Id { get; set; }
-        public string Text { get; set; } = default!;
+        public required string Text { get; set; }
         public string? Context { get; set; }
         public DateTime FirstSeenAt { get; set; }
         public DateTime LastSeenAt { get; set; }

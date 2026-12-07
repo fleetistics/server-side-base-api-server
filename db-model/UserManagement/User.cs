@@ -14,7 +14,7 @@ namespace db_model.UserManagement
         
         public required string UserName { get; set; }
         public required string DisplayName { get; set; }
-        public string FirstName { get; set; } = default!;
+        public required string FirstName { get; set; }
         public string? LastName { get; set; }
 
         public DateTime LatestUpdate { get; set; }
@@ -24,7 +24,7 @@ namespace db_model.UserManagement
         public short KindId { get; set; } = UserKind.User;
 
 
-        public string? Password { get; set; } = default!;
+        public string? Password { get; set; }
         public bool? IsMfaEnabled { get; set; }
         public bool? IsEmailVerified { get; set; }
         public bool? IsPhoneVerified { get; set; }

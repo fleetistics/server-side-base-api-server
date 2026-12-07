@@ -4,7 +4,7 @@ namespace db_model.AppStructure
 	{
 		public int Id { get; set; }
 		public int MenuId { get; set; }
-		public string Title { get; set; } = default!;
+		public required string Title { get; set; }
 		public string? Description { get; set; }
 		public string? Icon { get; set; }
 		public int? ParentId { get; set; }

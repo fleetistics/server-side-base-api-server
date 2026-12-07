@@ -12,7 +12,7 @@ namespace db_model.UserManagement
         /// so a database leak does not expose usable keys. Random 256-bit keys cannot collide,
         /// which is what makes the hash usable as the primary key.
         /// </summary>
-        public string KeyHash { get; set; } = default!;
+        public required string KeyHash { get; set; }
 
         public int UserId { get; set; }
 

@@ -5,7 +5,7 @@
 		public int Id { get; set; }
 		public string Path { get; set; } = default!;
 		public short ClientApplicationId { get; set; }
-		public string CodeClassName { get; set; } = default!;
+		public required string CodeClassName { get; set; } 
 		public short CodeSyncState { get; set; }
 		public string? Title { get; set; }
 		public string? Description { get; set; }

@@ -190,12 +190,11 @@ namespace api_server.Controllers.MenuEditor.Services
 			{
 				if (!byRequestId.TryGetValue(request.Id, out var item))
 				{
-					item = new ApplicationMenuItem { MenuId = menu.Id, SourceItemId = fork && request.Id > 0 ? request.Id : null };
+					item = new ApplicationMenuItem { MenuId = menu.Id, SourceItemId = fork && request.Id > 0 ? request.Id : null, Title = request.Title.Trim() };
 					mRepository.Create(item);
 					byRequestId[request.Id] = item;
 					created.Add((request, item));
 				}
-				item.Title = request.Title.Trim();
 				item.Description = MenuEditRules.Clean(request.Description);
 				item.Icon = MenuEditRules.Clean(request.Icon);
 				item.DividerBefore = request.DividerBefore;

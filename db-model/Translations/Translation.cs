@@ -12,7 +12,7 @@ namespace db_model.Translations
     {
         public int Id { get; set; }
         public int TokenId { get; set; }
-        public string LanguageCode { get; set; } = default!;
+        public required string LanguageCode { get; set; }
         public string? TranslatedText { get; set; }
         public DateTime UpdatedAt { get; set; }
         public int? UpdatedByUserId { get; set; }

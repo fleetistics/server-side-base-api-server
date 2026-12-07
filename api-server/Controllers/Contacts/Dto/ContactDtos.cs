@@ -203,7 +203,7 @@ namespace api_server.Controllers.Contacts.Dto
 	/// <summary>Creates a contact person, or replaces the fields of one (send the whole form).</summary>
 	public class SaveContactPersonDto
 	{
-		[Required, MaxLength(100)] public string FirstName { get; set; } = default!;
+		[Required, MaxLength(100)] public required string FirstName { get; set; }
 		[MaxLength(100)] public string? LastName { get; set; }
 		[MaxLength(200)] public string? Title { get; set; }
 		[MaxLength(320)] public string? Email { get; set; }
