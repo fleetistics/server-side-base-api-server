@@ -6,9 +6,9 @@ namespace api_server.Controllers.Menu.Dto
 	/// </summary>
 	public class MenuItemDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 
-		public string Title { get; set; } = default!;
+		public required string Title { get; set; }
 
 		public string? Description { get; set; }
 
@@ -21,16 +21,16 @@ namespace api_server.Controllers.Menu.Dto
 		/// </summary>
 		public string? Path { get; set; }
 
-		public bool DividerBefore { get; set; }
+		public required bool DividerBefore { get; set; }
 
-		public bool DividerAfter { get; set; }
+		public required bool DividerAfter { get; set; }
 
 		/// <summary>What the caller's role may do on this item. The item is only in the list when the role may view it, or when a child is.</summary>
-		public bool CanEdit { get; set; }
+		public required bool CanEdit { get; set; }
 
-		public bool CanCreate { get; set; }
+		public required bool CanCreate { get; set; }
 
-		public bool CanDelete { get; set; }
+		public required bool CanDelete { get; set; }
 
 		/// <summary>The items below this one, in the order to show them; empty for a leaf.</summary>
 		public List<MenuItemDto> Children { get; set; } = [];

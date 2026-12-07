@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using api_server.Medias;
 using db_model.Missions;
 
@@ -7,6 +8,7 @@ namespace api_server.Missions
 	{
 		public MissionMediaDto() { }
 
+		[SetsRequiredMembers]
 		public MissionMediaDto(MissionUploadedMedia model)
 		{
 			UploadedMediaId = model.UploadedMediaId;
@@ -14,9 +16,9 @@ namespace api_server.Missions
 			Media = model.Media != null ? new UploadedMediaDto(model.Media) : null;
 		}
 
-		public int UploadedMediaId { get; set; }
+		public required int UploadedMediaId { get; set; }
 		public short? GroupKey { get; set; }
 
-		public UploadedMediaDto? Media { get; set; } = default!;
+		public UploadedMediaDto? Media { get; set; }
 	}
 }

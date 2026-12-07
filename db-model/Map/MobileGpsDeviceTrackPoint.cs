@@ -11,7 +11,7 @@ namespace db_model.Map
         public int GpsDeviceId { get; set; }
         public int CompanyId { get; set; }
         public DateTime DeviceDate { get; set; }
-        public Point Location { get; set; } = default!;
+        public required Point Location { get; set; }
         public float? Speed { get; set; }
         public short? Dir { get; set; }
         public short LocationAccuracy { get; set; }

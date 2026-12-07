@@ -2,8 +2,8 @@
 {
 	public class InboundUploadedMediaDto
 	{
-        public string Url { get; set; } = default!;
-        public string Guid { get; set; } = default!;
+        public required string Url { get; set; }
+        public required string Guid { get; set; }
         public short? GroupKey { get; set; }
 		public byte MediaType { get; set; } //MediaType
 	}

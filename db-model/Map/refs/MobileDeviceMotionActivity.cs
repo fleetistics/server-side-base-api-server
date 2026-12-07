@@ -11,7 +11,7 @@ namespace db_model.Map
         public const short InVehicle = 6;
 
         public short Id { get; set; }
-        public string Name { get; set; } = default!;
+        public required string Name { get; set; }
 
         public DateTime LatestUpdate { get; set; }
     }

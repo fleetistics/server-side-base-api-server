@@ -7,10 +7,10 @@ namespace db_model.Map
     /// <c>{"v": value, "t": reported time, "c": changed time}</c>. Every parameter carries its own dates, so a
     /// batch with values of very different ages never lets an old value replace a newer one.
     /// </summary>
-    public sealed class StateValue<T>
+    public sealed class StateValue<T> where T : struct
     {
         [JsonPropertyName("v")]
-        public T Value { get; set; } = default!;
+        public T Value { get; set; }
 
         /// <summary>When the device reported this value (source time, UTC). Orders writes: only a newer one replaces it.</summary>
         [JsonPropertyName("t")]

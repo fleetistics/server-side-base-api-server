@@ -4,10 +4,10 @@
 	{
 		public int Id { get; set; }
         public string? OriginalFileName { get; set; }
-        public string FileName { get; set; } = default!;
+        public required string FileName { get; set; }
         public string? PreviewFileName { get; set; }
 		public byte MediaType { get; set; } //MediaType
-        public string Guid { get; set; } = default!;
+        public required string Guid { get; set; }
         public DateTime LatestUpdate { get; set; }
 	}
 }

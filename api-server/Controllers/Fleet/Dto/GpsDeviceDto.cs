@@ -1,4 +1,5 @@
-﻿using db_model.Gps;
+﻿using System.Diagnostics.CodeAnalysis;
+using db_model.Gps;
 
 namespace api_server.Fleet
 {
@@ -6,6 +7,7 @@ namespace api_server.Fleet
     {
         public GpsDeviceDto() { }
 
+        [SetsRequiredMembers]
         public GpsDeviceDto(GpsDevice model)
         {
             Id = model.Id;
@@ -13,7 +15,7 @@ namespace api_server.Fleet
             Name = model.Name;
         }
 
-        public int Id { get; set; }
+        public required int Id { get; set; }
         public int? UserId { get; set; }
 
         public string? Name { get; set; }

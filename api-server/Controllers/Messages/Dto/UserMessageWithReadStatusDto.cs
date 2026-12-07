@@ -47,12 +47,12 @@ namespace api_server.Messages
                 IsStarred = userMessage2User.IsStarred;
             }
         }
-        public int Id { get; set; }
+        public required int Id { get; set; }
         public int? CompanyId { get; set; }
-        public int UserId { get; set; }
-        public DateTime Date { get; set; }
+        public required int UserId { get; set; }
+        public required DateTime Date { get; set; }
         public int? ToUserId { get; set; }
-        public string Message { get; set; } = default!;
+        public required string Message { get; set; }
         public string? Subject { get; set; }
         /// <summary>A UserMessageCategory id.</summary>
         public short? CategoryId { get; set; }

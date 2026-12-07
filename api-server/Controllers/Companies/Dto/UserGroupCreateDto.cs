@@ -9,7 +9,7 @@ namespace api_server.Companies
 	public class UserGroupCreateDto : IValidatableObject
 	{
 		[StringLength(UserGroupLimits.NameMaxLength)]
-		public string Name { get; set; } = default!;
+		public required string Name { get; set; }
 
 		[StringLength(UserGroupLimits.DescriptionMaxLength)]
 		public string? Description { get; set; }

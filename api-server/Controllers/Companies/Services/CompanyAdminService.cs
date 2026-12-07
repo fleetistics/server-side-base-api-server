@@ -110,13 +110,12 @@ namespace api_server.Companies
 		}
         public async Task<CompanyUserManagementContextDto> GetUserManagementContextAsync(int companyId, CancellationToken cancellationToken)
 		{
-            var result = new CompanyUserManagementContextDto();
             // Current time of the DB server, read before the queries so nothing loaded below is newer than it;
             // converted here to unix milliseconds (rounded down).
             var dbNow = await mRepository.DbContext.Database
                 .SqlQueryRaw<DateTime>("select now() as \"Value\"")
                 .SingleAsync(cancellationToken);
-            result.LatestUpdate = new DateTimeOffset(dbNow.ToUniversalTime()).ToUnixTimeMilliseconds();
+            var result = new CompanyUserManagementContextDto { LatestUpdate = new DateTimeOffset(dbNow.ToUniversalTime()).ToUnixTimeMilliseconds() };
 
             // Deleted members are gone as far as the admin UI is concerned.
             result.User2Companies = await mRepository.GetQueryable<User2Company>(x => x.CompanyId == companyId && x.StatusId != User2CompanyStatus.Deleted && x.StatusId != User2CompanyStatus.DeletedBySiteAdmin).Select(x => new User2CompanyDto(x)).ToListAsync(cancellationToken);

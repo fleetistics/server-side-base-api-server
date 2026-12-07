@@ -10,9 +10,9 @@ namespace api_server.Controllers.Translations.Dto
 	/// </summary>
 	public class CreateLanguageDto : IValidatableObject
 	{
-		public string Code { get; set; } = default!;
-		public string EnglishName { get; set; } = default!;
-		public string NativeName { get; set; } = default!;
+		public required string Code { get; set; }
+		public required string EnglishName { get; set; }
+		public required string NativeName { get; set; }
 		public bool IsEnabled { get; set; } = true;
 
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

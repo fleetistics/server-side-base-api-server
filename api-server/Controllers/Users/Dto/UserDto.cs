@@ -1,4 +1,5 @@
-﻿
+﻿using System.Diagnostics.CodeAnalysis;
+
 using db_model.UserManagement;
 using api_server.Medias;
 
@@ -8,6 +9,7 @@ namespace api_server.Users
 	{
 		public UserDto() { }
 
+		[SetsRequiredMembers]
 		public UserDto(User user)
 		{
 			Id = user.Id;
@@ -34,15 +36,15 @@ namespace api_server.Users
 			}
 		}
 
-		public int Id { get; set; }
+		public required int Id { get; set; }
         public int? CompanyId { get; set; }
-        public string DisplayName { get; set; } = default!;
-		public string UserName { get; set; } = default!;
+        public required string DisplayName { get; set; }
+		public required string UserName { get; set; }
 		//public short StatusId { get; set; }
-		public string FirstName { get; set; } = default!;
+		public required string FirstName { get; set; }
 		public string? LastName { get; set; }
 		/// <summary>What the user is: 1 User, 2 Contact, 3 Test (read only).</summary>
-		public short KindId { get; set; }
+		public required short KindId { get; set; }
         public short? IconKeyOnMap { get; set; }
         public string? Phone { get; set; }
 		public string? Email { get; set; }

@@ -18,7 +18,7 @@ namespace db_model.Gps
         public const int Other = 10;
 
         public int Id { get; set; }
-        public string Name { get; set; } = default!;
+        public required string Name { get; set; }
         public DateTime LatestUpdate { get; set; }
     }
 }

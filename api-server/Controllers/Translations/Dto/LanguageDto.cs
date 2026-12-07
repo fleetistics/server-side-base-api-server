@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Translations;
 
 namespace api_server.Controllers.Translations.Dto
@@ -6,6 +7,7 @@ namespace api_server.Controllers.Translations.Dto
 	{
 		public LanguageDto() { }
 
+		[SetsRequiredMembers]
 		public LanguageDto(Language language)
 		{
 			Code = language.Code;
@@ -14,9 +16,9 @@ namespace api_server.Controllers.Translations.Dto
 			IsEnabled = language.IsEnabled;
 		}
 
-		public string Code { get; set; } = default!;
-		public string EnglishName { get; set; } = default!;
-		public string NativeName { get; set; } = default!;
-		public bool IsEnabled { get; set; }
+		public required string Code { get; set; }
+		public required string EnglishName { get; set; }
+		public required string NativeName { get; set; }
+		public required bool IsEnabled { get; set; }
 	}
 }

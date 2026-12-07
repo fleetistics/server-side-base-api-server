@@ -5,7 +5,7 @@ namespace api_server.Teams
 {
 	public class TeamPatchDto : IValidatableObject
 	{
-		public Optional<string> TeamName { get; set; }
+		public required Optional<string> TeamName { get; set; }
 
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 		{

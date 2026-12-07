@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace api_server.Controllers.Translations.Dto
 {
 	/// <summary>
@@ -9,6 +11,7 @@ namespace api_server.Controllers.Translations.Dto
 	{
 		public TranslationTokenAdminDto() { }
 
+		[SetsRequiredMembers]
 		public TranslationTokenAdminDto(
 			int tokenId,
 			string text,
@@ -25,11 +28,11 @@ namespace api_server.Controllers.Translations.Dto
 			LastSeenAt = lastSeenAt;
 		}
 
-		public int TokenId { get; set; }
-		public string Text { get; set; } = default!;
+		public required int TokenId { get; set; }
+		public required string Text { get; set; }
 		public string? Context { get; set; }
 		public string? Translation { get; set; }
-		public int ReportCount { get; set; }
-		public DateTime LastSeenAt { get; set; }
+		public required int ReportCount { get; set; }
+		public required DateTime LastSeenAt { get; set; }
 	}
 }

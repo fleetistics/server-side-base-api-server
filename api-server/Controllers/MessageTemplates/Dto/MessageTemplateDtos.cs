@@ -35,13 +35,13 @@ namespace api_server.Controllers.MessageTemplates.Dto
 	/// <summary>One stored version of a template. Immutable once written: only <see cref="IsActive"/> ever changes.</summary>
 	public class MessageTemplateVersionDto
 	{
-		public long Id { get; set; }
+		public required long Id { get; set; }
 
 		public string Language { get; set; } = "";
 
-		public int Version { get; set; }
+		public required int Version { get; set; }
 
-		public bool IsActive { get; set; }
+		public required bool IsActive { get; set; }
 
 		public string Subject { get; set; } = "";
 
@@ -49,7 +49,7 @@ namespace api_server.Controllers.MessageTemplates.Dto
 
 		public string? Html { get; set; }
 
-		public DateTime CreatedAt { get; set; }
+		public required DateTime CreatedAt { get; set; }
 
 		public string? CreatedBy { get; set; }
 

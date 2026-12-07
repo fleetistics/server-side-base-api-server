@@ -5,7 +5,7 @@ namespace api_server.Teams
 {
 	public class TeamDetailsPatchDto: InboundMediaAttachableDto
     {
-		public Optional<string?> IncidentName { get; set; }
-        public Optional<string?> Notes { get; set; }
+		public required Optional<string?> IncidentName { get; set; }
+        public required Optional<string?> Notes { get; set; }
     }
 }

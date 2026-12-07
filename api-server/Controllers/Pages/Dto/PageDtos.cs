@@ -3,28 +3,28 @@ namespace api_server.Controllers.Pages.Dto
 	/// <summary>A page of a client application, as the Portal Admin pages list shows it.</summary>
 	public class ApplicationPageDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 
 		/// <summary>The page file inside the application pages folder without the extension: "sales/pipeline" is served at /sales/pipeline, "sales/index" is "sales".</summary>
-		public string Path { get; set; } = default!;
+		public required string Path { get; set; }
 
-		public short ClientApplicationId { get; set; }
+		public required short ClientApplicationId { get; set; }
 
 		/// <summary>The name of the page component, derived from the path ("sales/pipeline" is SalesPipeline).</summary>
-		public string CodeClassName { get; set; } = default!;
+		public required string CodeClassName { get; set; }
 
 		/// <summary>1 = the file exists, 2 = it was removed from the application (the row stays while menu items use it).</summary>
-		public short SyncState { get; set; }
+		public required short SyncState { get; set; }
 
 		public string? Title { get; set; }
 
 		public string? Description { get; set; }
 
 		/// <summary>True for a page that is only reached from another page (a detail or a form), so no menu item is expected for it and the route guard lets it open.</summary>
-		public bool IsNotForMenu { get; set; }
+		public required bool IsNotForMenu { get; set; }
 
 		/// <summary>How many menu items, in all menus, show this page.</summary>
-		public int UsedByMenuItems { get; set; }
+		public required int UsedByMenuItems { get; set; }
 
 		/// <summary>The lowest company permission level that may use the page: 1 site owner only, 2 dealers and site owners, 3 or null every company.</summary>
 		public short? CompanyPermissionLevelId { get; set; }
@@ -42,16 +42,16 @@ namespace api_server.Controllers.Pages.Dto
 	public class SyncPagesResultDto
 	{
 		/// <summary>Pages that were not known before.</summary>
-		public int Added { get; set; }
+		public required int Added { get; set; }
 
 		/// <summary>Pages that were marked missing and are back.</summary>
-		public int Restored { get; set; }
+		public required int Restored { get; set; }
 
 		/// <summary>Pages that are no longer in the application (marked missing, not deleted).</summary>
-		public int NewlyMissing { get; set; }
+		public required int NewlyMissing { get; set; }
 
 		/// <summary>Pages of the application after the synchronisation, missing ones included.</summary>
-		public int Total { get; set; }
+		public required int Total { get; set; }
 	}
 
 	/// <summary>The editable fields of a page; a save replaces all of them (an empty title or description clears it).</summary>

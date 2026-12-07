@@ -104,7 +104,7 @@ namespace api_server.Controllers.Pages.Services
 
 			var wanted = paths.ToHashSet(StringComparer.Ordinal);
 			var known = await mRepository.GetQueryable<ApplicationPage>(p => p.ClientApplicationId == request.ClientApplicationId).ToListAsync(cancellationToken);
-			var result = new SyncPagesResultDto();
+			var result = new SyncPagesResultDto { Added = 0, NewlyMissing = 0, Restored = 0, Total = 0 };
 
 			foreach (var page in known)
 			{

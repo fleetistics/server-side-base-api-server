@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Companies;
 
 namespace api_server.Companies
@@ -6,6 +7,7 @@ namespace api_server.Companies
 	{
 		public UserJoinRequestDto() { }
 
+		[SetsRequiredMembers]
 		public UserJoinRequestDto(UserJoinRequest model)
 		{
 			Id = model.Id;
@@ -17,12 +19,12 @@ namespace api_server.Companies
 			HandledByCompanyUserId = model.HandledByCompanyUserId;
 		}
 
-		public int Id { get; set; }
-		public int CompanyId { get; set; }
-		public int UserJoinInvitationId { get; set; }
-		public int UserId { get; set; }
-		public short StatusId { get; set; }
-		public DateTime CreationDate { get; set; }
-		public int HandledByCompanyUserId { get; set; }
+		public required int Id { get; set; }
+		public required int CompanyId { get; set; }
+		public required int UserJoinInvitationId { get; set; }
+		public required int UserId { get; set; }
+		public required short StatusId { get; set; }
+		public required DateTime CreationDate { get; set; }
+		public required int HandledByCompanyUserId { get; set; }
 	}
 }

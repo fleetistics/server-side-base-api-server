@@ -33,12 +33,12 @@ namespace api_server.Controllers.Contacts.Dto
 	/// <summary>One activity in a list.</summary>
 	public class ActivityDto
 	{
-		public int Id { get; set; }
-		public short TypeId { get; set; }
+		public required int Id { get; set; }
+		public required short TypeId { get; set; }
 		public required string Subject { get; set; }
 		public string? Notes { get; set; }
-		public short PriorityId { get; set; }
-		public short StatusId { get; set; }
+		public required short PriorityId { get; set; }
+		public required short StatusId { get; set; }
 		public int? CompanyId { get; set; }
 		public string? CompanyName { get; set; }
 		public int? ContactUserId { get; set; }
@@ -48,15 +48,15 @@ namespace api_server.Controllers.Contacts.Dto
 		public int? CreatedByUserId { get; set; }
 		public string? CreatedByName { get; set; }
 		/// <summary>When it starts (or started).</summary>
-		public DateTime StartAt { get; set; }
-		public int DurationMinutes { get; set; }
+		public required DateTime StartAt { get; set; }
+		public required int DurationMinutes { get; set; }
 		public DateTime? CompletedAt { get; set; }
 		/// <summary>Set when this is one occurrence of a recurring activity.</summary>
 		public int? SeriesId { get; set; }
 		/// <summary>Which occurrence this is (1 for the first) and how many the series has; both null when it is not recurring.</summary>
 		public int? OccurrenceNumber { get; set; }
 		public int? OccurrenceCount { get; set; }
-		public bool IsPrivate { get; set; }
+		public required bool IsPrivate { get; set; }
 		public ActivityRecurrenceDto? Recurrence { get; set; }
 	}
 

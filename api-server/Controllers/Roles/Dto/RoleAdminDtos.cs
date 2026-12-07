@@ -23,19 +23,19 @@ namespace api_server.Controllers.Roles.Dto
 	/// <summary>A user of the caller's company, with the role they have there.</summary>
 	public class RoleUserDto
 	{
-		public int UserId { get; set; }
+		public required int UserId { get; set; }
 
-		public string DisplayName { get; set; } = default!;
+		public required string DisplayName { get; set; }
 
 		public string? Email { get; set; }
 
 		/// <summary>The membership's status (db_model User2CompanyStatus: 1 Active, 2 Suspended, ...).</summary>
-		public short StatusId { get; set; }
+		public required short StatusId { get; set; }
 
-		public int RoleId { get; set; }
+		public required int RoleId { get; set; }
 
 		/// <summary>The caller: they cannot be moved to another role (nobody can lock themselves out).</summary>
-		public bool IsCurrentUser { get; set; }
+		public required bool IsCurrentUser { get; set; }
 	}
 
 	/// <summary>Body of POST /api/admin/roles/{roleId}/members: these users get the role (each user has exactly one, so it replaces their current one).</summary>

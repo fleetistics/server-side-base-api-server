@@ -6,7 +6,7 @@ namespace api_server.Controllers.Join.Dto
 	public class InviteUserDto
 	{
 		[Required, MaxLength(320)]
-		public string Email { get; set; } = default!;
+		public required string Email { get; set; }
 
 		[MaxLength(200)]
 		public string? Name { get; set; }
@@ -26,48 +26,48 @@ namespace api_server.Controllers.Join.Dto
 	/// <summary>One invitation to a person (a User or Personal one; the company's own code is not in the list).</summary>
 	public class JoinInvitationRowDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 		public string? Email { get; set; }
 		public string? Name { get; set; }
 		public string? Message { get; set; }
 		public int? PermissionRoleId { get; set; }
 		public int? GroupId { get; set; }
-		public bool RequireAdminApproval { get; set; }
+		public required bool RequireAdminApproval { get; set; }
 		/// <summary>A UserJoinInvitationType id: 2 User, 3 Personal.</summary>
-		public short TypeId { get; set; }
+		public required short TypeId { get; set; }
 		/// <summary>A UserJoinInvitationStatus id: 1 Active, 2 Expired, 3 Accepted, 4 Cancelled. An Active one past its expiry is <see cref="IsExpired"/>.</summary>
-		public short StatusId { get; set; }
-		public bool IsExpired { get; set; }
-		public DateTime CreationDate { get; set; }
-		public DateTime ExpirationDate { get; set; }
-		public int CreatedByUserId { get; set; }
+		public required short StatusId { get; set; }
+		public required bool IsExpired { get; set; }
+		public required DateTime CreationDate { get; set; }
+		public required DateTime ExpirationDate { get; set; }
+		public required int CreatedByUserId { get; set; }
 		public string? CreatedByName { get; set; }
 	}
 
 	/// <summary>What sending (or resending) an invitation did.</summary>
 	public class InvitationResultDto
 	{
-		public JoinInvitationRowDto Invitation { get; set; } = default!;
+		public required JoinInvitationRowDto Invitation { get; set; }
 
 		/// <summary>The code the person has to enter (the company's code for a User invitation). Shown to the admin so they can pass it on when the email did not go out.</summary>
-		public string JoinCode { get; set; } = default!;
+		public required string JoinCode { get; set; }
 
 		/// <summary>"Sent" (queued for delivery), "NoTemplate" (no join-invitation template yet), "NotAvailable" (email transport is off) or "Failed".</summary>
-		public string EmailState { get; set; } = default!;
+		public required string EmailState { get; set; }
 	}
 
 	/// <summary>The company's join code: the one anonymous row, which stays until an admin regenerates it.</summary>
 	public class CompanyJoinCodeDto
 	{
-		public int Id { get; set; }
-		public string JoinCode { get; set; } = default!;
+		public required int Id { get; set; }
+		public required string JoinCode { get; set; }
 		/// <summary>False when an admin switched joining with the code off ("Allow people to request access with a code" is unticked).</summary>
-		public bool Enabled { get; set; }
+		public required bool Enabled { get; set; }
 		public int? PermissionRoleId { get; set; }
 		public int? GroupId { get; set; }
-		public bool RequireAdminApproval { get; set; }
+		public required bool RequireAdminApproval { get; set; }
 		/// <summary>How many invitations to people are open and would stop working if the code was regenerated (their email has the old code).</summary>
-		public int OpenInvitations { get; set; }
+		public required int OpenInvitations { get; set; }
 	}
 
 	/// <summary>Regenerates the company code and sets what people who join with it get. All three replace the current values.</summary>
@@ -94,18 +94,18 @@ namespace api_server.Controllers.Join.Dto
 	/// <summary>One request to join the company, with the person's name and address.</summary>
 	public class JoinRequestRowDto
 	{
-		public int Id { get; set; }
-		public int UserId { get; set; }
+		public required int Id { get; set; }
+		public required int UserId { get; set; }
 		public string? UserName { get; set; }
 		public string? Email { get; set; }
 		/// <summary>The note of the invitation that was used, when it had one.</summary>
 		public string? Message { get; set; }
-		public int InvitationId { get; set; }
+		public required int InvitationId { get; set; }
 		/// <summary>True when the person came with the company link, false when with an invitation to them.</summary>
-		public bool ViaCompanyCode { get; set; }
+		public required bool ViaCompanyCode { get; set; }
 		/// <summary>A UserJoinRequestStatus id: 1 waiting for an admin, 2 let in automatically, 3 approved, 4 denied, 5 cancelled.</summary>
-		public short StatusId { get; set; }
-		public DateTime CreationDate { get; set; }
+		public required short StatusId { get; set; }
+		public required DateTime CreationDate { get; set; }
 		public int? PermissionRoleId { get; set; }
 		public int? GroupId { get; set; }
 	}
@@ -113,7 +113,7 @@ namespace api_server.Controllers.Join.Dto
 	public class JoinCodeRequestDto
 	{
 		[Required, MaxLength(32)]
-		public string Code { get; set; } = default!;
+		public required string Code { get; set; }
 
 		/// <summary>True for the company link (/join?company=1&amp;code=...): the code alone is enough and no invitation is needed. False: the person must have an open invitation to their email address.</summary>
 		public bool CompanyLink { get; set; }
@@ -122,11 +122,11 @@ namespace api_server.Controllers.Join.Dto
 	/// <summary>What the accept page shows about an invitation.</summary>
 	public class JoinInfoDto
 	{
-		public string CompanyName { get; set; } = default!;
+		public required string CompanyName { get; set; }
 		public string? InviterName { get; set; }
 		public string? InviteeName { get; set; }
 		public string? Message { get; set; }
-		public bool RequiresApproval { get; set; }
+		public required bool RequiresApproval { get; set; }
 		/// <summary>When the invitation to the person ends; null for the company link, which does not expire.</summary>
 		public DateTime? ExpirationDate { get; set; }
 	}
@@ -134,7 +134,7 @@ namespace api_server.Controllers.Join.Dto
 	public class JoinAcceptedDto
 	{
 		/// <summary>"Joined" (the person is a member now) or "PendingApproval" (an admin has to approve first).</summary>
-		public string Result { get; set; } = default!;
-		public string CompanyName { get; set; } = default!;
+		public required string Result { get; set; }
+		public required string CompanyName { get; set; }
 	}
 }

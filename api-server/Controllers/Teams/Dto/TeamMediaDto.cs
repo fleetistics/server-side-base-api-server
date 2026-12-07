@@ -19,7 +19,7 @@ namespace api_server.Teams
 		public int UploadedMediaId { get; set; }
 		public short? GroupKey { get; set; }
 
-		public UploadedMediaDto? Media { get; set; } = default!;
+		public UploadedMediaDto? Media { get; set; }
 
     }
 }

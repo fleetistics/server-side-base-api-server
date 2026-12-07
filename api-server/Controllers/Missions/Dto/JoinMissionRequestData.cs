@@ -6,6 +6,6 @@ namespace api_server.Missions
     {
         [Required]
         [MaxLength(256)]
-        public string JoinKey { get; set; } = default!;
+        public required string JoinKey { get; set; }
     }
 }

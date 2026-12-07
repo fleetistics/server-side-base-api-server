@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Companies;
 
 namespace api_server.Companies
@@ -6,6 +7,7 @@ namespace api_server.Companies
 	{
 		public User2GroupDto() { }
 
+		[SetsRequiredMembers]
 		public User2GroupDto(User2Group model)
 		{
 			CompanyId = model.CompanyId;
@@ -13,8 +15,8 @@ namespace api_server.Companies
 			GroupId = model.GroupId;
 		}
 
-		public int CompanyId { get; set; }
-		public int UserId { get; set; }
-		public int GroupId { get; set; }
+		public required int CompanyId { get; set; }
+		public required int UserId { get; set; }
+		public required int GroupId { get; set; }
 	}
 }

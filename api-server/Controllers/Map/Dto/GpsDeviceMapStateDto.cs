@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Map;
 
 namespace api_server.Controllers.MapData.Dto
@@ -7,6 +8,7 @@ namespace api_server.Controllers.MapData.Dto
         public GpsDeviceMapStateDto() { }
 
 
+        [SetsRequiredMembers]
         public GpsDeviceMapStateDto(GpsDeviceMapState model)
         {
             GpsDeviceId = model.GpsDeviceId;
@@ -18,12 +20,12 @@ namespace api_server.Controllers.MapData.Dto
             LatestUpdate = model.LatestUpdate;
         }
 
-        public int GpsDeviceId { get; set; }
-        public double Latitude { get; set; }
-        public double Longitude { get; set; }
+        public required int GpsDeviceId { get; set; }
+        public required double Latitude { get; set; }
+        public required double Longitude { get; set; }
         public short? ActivityStatusId { get; set; }
         public float? Speed { get; set; }
         public short? Dir { get; set; }
-        public DateTime LatestUpdate { get; set; }
+        public required DateTime LatestUpdate { get; set; }
     }
 }

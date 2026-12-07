@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Companies;
 
 namespace api_server.Companies
@@ -6,6 +7,7 @@ namespace api_server.Companies
 	{
 		public UserJoinInvitationDto() { }
 
+		[SetsRequiredMembers]
 		public UserJoinInvitationDto(UserJoinInvitation model)
 		{
 			Id = model.Id;
@@ -28,16 +30,16 @@ namespace api_server.Companies
 			ExpirationDate = model.ExpirationDate;
 		}
 
-		public int Id { get; set; }
-		public int CompanyId { get; set; }
-		public int CreatedByUserId { get; set; }
+		public required int Id { get; set; }
+		public required int CompanyId { get; set; }
+		public required int CreatedByUserId { get; set; }
 		public string? JoinCode { get; set; }
-		public string JoinQrCodeImageName { get; set; } = default!;
+		public required string JoinQrCodeImageName { get; set; }
 
 		public int? PermissionRoleId { get; set; }
 		public int? GroupId { get; set; }
 
-		public short TypeId { get; set; }
+		public required short TypeId { get; set; }
 		public bool? IsAutoAppRegistrationAllowed { get; set; }
 		public bool? DoesNotRequireAdminApproval { get; set; }
 
@@ -46,8 +48,8 @@ namespace api_server.Companies
 		public string? Name { get; set; }
 		public string? Message { get; set; }
 
-		public short StatusId { get; set; }
-		public DateTime CreationDate { get; set; }
-		public DateTime ExpirationDate { get; set; }
+		public required short StatusId { get; set; }
+		public required DateTime CreationDate { get; set; }
+		public required DateTime ExpirationDate { get; set; }
 	}
 }

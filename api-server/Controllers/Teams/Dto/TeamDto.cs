@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Team;
 
 namespace api_server.Teams
@@ -6,6 +7,7 @@ namespace api_server.Teams
     {
 		public TeamDto() { }
 
+        [SetsRequiredMembers]
         public TeamDto(Team model)
         {
             Id = model.Id;
@@ -19,10 +21,10 @@ namespace api_server.Teams
         }
 
         public int? Id { get; set; }
-        public int CreatorUserId { get; set; }
-        public string TeamName { get; set; } = default!;
+        public required int CreatorUserId { get; set; }
+        public required string TeamName { get; set; }
         public short? StatusId { get; set; }
-        public DateTime CreatedDate { get; set; }
+        public required DateTime CreatedDate { get; set; }
         public DateTime? ClosedDate { get; set; }
         public string? JoinKey { get; set; }
         public string? JoinQrCode { get; set; }

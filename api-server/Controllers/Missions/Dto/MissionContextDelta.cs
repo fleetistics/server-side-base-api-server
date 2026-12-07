@@ -13,7 +13,7 @@ namespace api_server.Missions
 {
     public class MissionContextDelta
     {
-        public long DbLastUpdate { get; set; }
+        public required long DbLastUpdate { get; set; }
 
         public bool? DoReloadAll { get; set; }
 

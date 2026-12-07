@@ -8,7 +8,7 @@ namespace api_server.Controllers.MenuEditor.Dto
 
 		public int? ParentId { get; set; }
 
-		public string Title { get; set; } = default!;
+		public required string Title { get; set; }
 
 		public string? Description { get; set; }
 
@@ -32,12 +32,12 @@ namespace api_server.Controllers.MenuEditor.Dto
 	/// <summary>A page the editor can offer for an item.</summary>
 	public class MenuEditPageDto
 	{
-		public int Id { get; set; }
-		public string Path { get; set; } = default!;
+		public required int Id { get; set; }
+		public required string Path { get; set; }
 		public string? Title { get; set; }
 		/// <summary>True when the page file is gone from the application.</summary>
-		public bool IsMissing { get; set; }
-		public bool IsNotForMenu { get; set; }
+		public required bool IsMissing { get; set; }
+		public required bool IsNotForMenu { get; set; }
 		/// <summary>The lowest company permission level that may use the page (1 site owner, 2 dealer, 3 account); null for every company.</summary>
 		public short? CompanyPermissionLevelId { get; set; }
 	}
@@ -46,10 +46,10 @@ namespace api_server.Controllers.MenuEditor.Dto
 	public class MenuEditorDto
 	{
 		/// <summary>Company screen only: true when the company has its own copy of the menu, false while it uses the standard menu.</summary>
-		public bool IsCustomized { get; set; }
+		public required bool IsCustomized { get; set; }
 
 		/// <summary>Opaque; send it back with the save. A save with an older version is refused, so nobody overwrites a change they have not seen.</summary>
-		public string Version { get; set; } = default!;
+		public required string Version { get; set; }
 
 		public List<MenuEditItemDto> Items { get; set; } = [];
 

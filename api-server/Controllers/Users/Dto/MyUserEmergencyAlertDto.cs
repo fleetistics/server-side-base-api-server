@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.UserManagement;
 
 namespace api_server.Users
@@ -6,6 +7,7 @@ namespace api_server.Users
 	{
 		public MyUserEmergencyAlertDto() { }
 
+		[SetsRequiredMembers]
 		public MyUserEmergencyAlertDto(UserEmergencyAlert model)
 		{
 			CreatedDate = model.CreatedDate;
@@ -14,7 +16,7 @@ namespace api_server.Users
 			Longitude = model.Location?.X;
 		}
 
-		public DateTime CreatedDate { get; set; }
+		public required DateTime CreatedDate { get; set; }
 		public int? GpsDeviceId { get; set; }
 		public double? Latitude { get; set; }
 		public double? Longitude { get; set; }

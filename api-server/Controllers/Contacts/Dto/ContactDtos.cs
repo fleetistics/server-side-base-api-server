@@ -4,14 +4,14 @@ namespace api_server.Controllers.Contacts.Dto
 {
 	public class LookupItemDto
 	{
-		public short Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required short Id { get; set; }
+		public required string Name { get; set; }
 	}
 
 	public class UserLookupDto
 	{
-		public int Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required int Id { get; set; }
+		public required string Name { get; set; }
 	}
 
 	/// <summary>The lists the contact forms pick from.</summary>
@@ -48,14 +48,14 @@ namespace api_server.Controllers.Contacts.Dto
 	/// <summary>One line of the companies list.</summary>
 	public class ContactCompanyRowDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 		public required string Name { get; set; }
 		/// <summary>A CompanyType id; 5 (Internal) for the caller's own company.</summary>
-		public short TypeId { get; set; }
+		public required short TypeId { get; set; }
 		public string? Industry { get; set; }
 		public string? AccountNumber { get; set; }
 		/// <summary>A CompanyStatus id: 1 Active, 13 Suspended, 14 Archived (final: an archived company cannot be changed).</summary>
-		public short StatusId { get; set; }
+		public required short StatusId { get; set; }
 		/// <summary>City and state of the first job site.</summary>
 		public string? City { get; set; }
 		public string? State { get; set; }
@@ -64,20 +64,20 @@ namespace api_server.Controllers.Contacts.Dto
 		public int? PrimaryContactUserId { get; set; }
 		public string? PrimaryContactName { get; set; }
 		public string? PrimaryContactTitle { get; set; }
-		public bool IsOwnCompany { get; set; }
+		public required bool IsOwnCompany { get; set; }
 		/// <summary>Visible to its owner user only.</summary>
-		public bool IsPrivate { get; set; }
+		public required bool IsPrivate { get; set; }
 	}
 
 	/// <summary>A company with its CRM facts and addresses.</summary>
 	public class ContactCompanyDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 		public required string Name { get; set; }
-		public short StatusId { get; set; }
-		public short TypeId { get; set; }
-		public bool IsOwnCompany { get; set; }
-		public bool IsPrivate { get; set; }
+		public required short StatusId { get; set; }
+		public required short TypeId { get; set; }
+		public required bool IsOwnCompany { get; set; }
+		public required bool IsPrivate { get; set; }
 
 		public string? LegalName { get; set; }
 		public string? Industry { get; set; }
@@ -98,7 +98,7 @@ namespace api_server.Controllers.Contacts.Dto
 		public int? PrimaryContactUserId { get; set; }
 
 		/// <summary>How many contact people the caller can see in this company.</summary>
-		public int ContactCount { get; set; }
+		public required int ContactCount { get; set; }
 		public List<ContactLocationDto> Locations { get; set; } = new();
 	}
 
@@ -138,10 +138,10 @@ namespace api_server.Controllers.Contacts.Dto
 	/// <summary>One line of the contacts list: a colleague (member of the caller's company) or a contact person.</summary>
 	public class ContactPersonRowDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 		public required string Name { get; set; }
 		/// <summary>True for a member of the caller's own company (managed in User Management, not edited here).</summary>
-		public bool IsEmployee { get; set; }
+		public required bool IsEmployee { get; set; }
 		/// <summary>A ContactType id: 1 Contact, 2 Vendor, 3 Partner. Null for an employee.</summary>
 		public short? ContactTypeId { get; set; }
 		/// <summary>An EmployeeStatus id; only for a contact whose type is Employee (otherwise null).</summary>
@@ -151,19 +151,19 @@ namespace api_server.Controllers.Contacts.Dto
 		public string? Title { get; set; }
 		public string? Email { get; set; }
 		public string? Phone { get; set; }
-		public bool IsPrimary { get; set; }
+		public required bool IsPrimary { get; set; }
 		/// <summary>A UserStatus: 1 Active, 13 Suspended, 14 Archived. For a colleague it comes from their membership in the caller's company (Deleted shows as Archived).</summary>
-		public short StatusId { get; set; }
+		public required short StatusId { get; set; }
 		/// <summary>A UserKind: 1 User (a colleague, who signs in to the portal and the app), 2 Contact, 3 Test.</summary>
-		public short KindId { get; set; }
-		public bool IsPrivate { get; set; }
+		public required short KindId { get; set; }
+		public required bool IsPrivate { get; set; }
 	}
 
 	public class ContactPersonDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 		public required string Name { get; set; }
-		public bool IsEmployee { get; set; }
+		public required bool IsEmployee { get; set; }
 		public string? FirstName { get; set; }
 		public string? LastName { get; set; }
 		public string? Title { get; set; }
@@ -176,11 +176,11 @@ namespace api_server.Controllers.Contacts.Dto
 		public short? EmployeeStatusId { get; set; }
 		public short? LeadSourceId { get; set; }
 		/// <summary>A UserStatus: 1 Active, 13 Suspended, 14 Archived. For a colleague it comes from their membership in the caller's company (Deleted shows as Archived).</summary>
-		public short StatusId { get; set; }
+		public required short StatusId { get; set; }
 		/// <summary>A UserKind: 1 User (a colleague, who signs in to the portal and the app), 2 Contact, 3 Test.</summary>
-		public short KindId { get; set; }
-		public bool IsPrivate { get; set; }
-		public bool IsPrimary { get; set; }
+		public required short KindId { get; set; }
+		public required bool IsPrivate { get; set; }
+		public required bool IsPrimary { get; set; }
 		public int? CompanyId { get; set; }
 		public string? CompanyName { get; set; }
 	}

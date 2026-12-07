@@ -292,6 +292,7 @@ namespace api_server.Controllers.Contacts.Services
 						Id = u.Id,
 						Name = PersonName(u, info),
 						IsEmployee = true,
+						IsPrivate = false,
 						CompanyId = ownerCompanyId,
 						CompanyName = ownName,
 						Title = info?.Title,

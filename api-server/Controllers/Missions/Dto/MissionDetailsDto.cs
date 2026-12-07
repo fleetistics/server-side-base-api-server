@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Missions;
 
 namespace api_server.Missions
@@ -6,6 +7,7 @@ namespace api_server.Missions
     {
         public MissionDetailsDto() { }
 
+        [SetsRequiredMembers]
         public MissionDetailsDto(MissionDetails details)
         {
             Notes = details.Notes;
@@ -53,7 +55,7 @@ namespace api_server.Missions
         public string? TeamLeadPhone { get; set; }
         public string? TeamLeadEmail { get; set; }
         public string? TeamLeadNotes { get; set; }
-        public bool RequirePhotoId { get; set; }
+        public required bool RequirePhotoId { get; set; }
         public List<MissionMediaDto>? Medias { get; set; }
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Missions;
 
 namespace api_server.Missions
@@ -6,6 +7,7 @@ namespace api_server.Missions
     {
         public MissionPrimaryTargetUserDto() { }
 
+        [SetsRequiredMembers]
         public MissionPrimaryTargetUserDto(MissionPrimaryTargetUser model)
         {
             TargetUserId = model.TargetUserId;
@@ -16,7 +18,7 @@ namespace api_server.Missions
 
         public int? TargetUserId { get; set; }
         public int? UpdatedByUserId { get; set; }
-        public short StatusId { get; set; }
-        public DateTime LatestUpdate { get; set; }
+        public required short StatusId { get; set; }
+        public required DateTime LatestUpdate { get; set; }
     }
 }

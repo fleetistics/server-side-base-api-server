@@ -3,7 +3,7 @@
 	public class ApplicationPage
 	{
 		public int Id { get; set; }
-		public string Path { get; set; } = default!;
+		public required string Path { get; set; }
 		public short ClientApplicationId { get; set; }
 		public required string CodeClassName { get; set; } 
 		public short CodeSyncState { get; set; }

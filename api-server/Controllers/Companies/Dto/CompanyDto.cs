@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Companies;
 
 namespace api_server.Companies
@@ -6,6 +7,7 @@ namespace api_server.Companies
 	{
 		public CompanyDto() { }
 
+		[SetsRequiredMembers]
 		public CompanyDto(Company model)
 		{
 			Id = model.Id;
@@ -13,8 +15,8 @@ namespace api_server.Companies
 			StatusId = model.StatusId;
 		}
 
-		public int Id { get; set; }
-		public string Name { get; set; } = default!;
-		public short StatusId { get; set; }
+		public required int Id { get; set; }
+		public required string Name { get; set; }
+		public required short StatusId { get; set; }
 	}
 }

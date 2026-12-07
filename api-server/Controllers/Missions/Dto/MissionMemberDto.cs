@@ -2,10 +2,10 @@
 {
     public class MissionMemberDto
     {
-        public int UserId { get; set; }
+        public required int UserId { get; set; }
         public int? GpsDeviceId { get; set; }
-        public long MemberChangedSince { get; set; }
-        public bool IsMember { get; set; }
+        public required long MemberChangedSince { get; set; }
+        public required bool IsMember { get; set; }
 
     }
 }

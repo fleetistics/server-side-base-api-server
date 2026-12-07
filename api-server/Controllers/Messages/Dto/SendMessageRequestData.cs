@@ -11,6 +11,6 @@ namespace api_server.Messages
 		public int? ToUserId { get; set; }
 
 		[Required(AllowEmptyStrings = false)]
-		public string Message { get; set; } = default!;
+		public required string Message { get; set; }
 	}
 }

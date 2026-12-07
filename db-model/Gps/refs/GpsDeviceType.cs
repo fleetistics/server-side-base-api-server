@@ -12,7 +12,7 @@ namespace db_model.Gps
         public const int MobileIos = 2;
 
         public int Id { get; set; }
-        public string Name { get; set; } = default!;
+        public required string Name { get; set; }
 
         /// <summary><see cref="GpsDeviceProvider"/> id; a device's own ProviderId must equal its type's.</summary>
         public int ProviderId { get; set; }

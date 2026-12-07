@@ -12,7 +12,7 @@ namespace db_model.Contacts
         public int? OwnerUserId { get; set; }
 
         public short TypeId { get; set; }
-        public string Subject { get; set; } = default!;
+        public required string Subject { get; set; }
         public string? Notes { get; set; }
         public short PriorityId { get; set; } = ActivityPriority.Normal;
         public short StatusId { get; set; } = ActivityStatus.Scheduled;

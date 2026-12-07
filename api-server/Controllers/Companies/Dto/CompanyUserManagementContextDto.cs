@@ -5,7 +5,7 @@ namespace api_server.Controllers.Companies.Dto
 {
     public class CompanyUserManagementContextDto
     {
-        public long LatestUpdate { get; set; }
+        public required long LatestUpdate { get; set; }
         public List<UserDto>? Users { get; set; }
         public List<PermissionRoleDto>? PermissionRoles { get; set; }
         public List<UserGroupDto>? UserGroups { get; set; }

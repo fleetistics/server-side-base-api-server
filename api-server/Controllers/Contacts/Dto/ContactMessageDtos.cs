@@ -9,7 +9,7 @@ namespace api_server.Controllers.Contacts.Dto
 		[MaxLength(200)] public string? Subject { get; set; }
 
 		/// <summary>Plain text, required.</summary>
-		[Required, MaxLength(5000)] public string Body { get; set; } = default!;
+		[Required, MaxLength(5000)] public required string Body { get; set; }
 
 		/// <summary>A UserMessageCategory id (work order, alert, general, maintenance, dispatch, safety). Optional.</summary>
 		public short? CategoryId { get; set; }
@@ -22,6 +22,6 @@ namespace api_server.Controllers.Contacts.Dto
 	public class ContactMessageResultDto
 	{
 		/// <summary>The Message activity made for the message.</summary>
-		public int ActivityId { get; set; }
+		public required int ActivityId { get; set; }
 	}
 }

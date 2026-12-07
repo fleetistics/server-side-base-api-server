@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Companies;
 
 namespace api_server.Companies
@@ -6,6 +7,7 @@ namespace api_server.Companies
 	{
 		public PermissionRoleDto() { }
 
+		[SetsRequiredMembers]
 		public PermissionRoleDto(PermissionRole model)
 		{
 			Id = model.Id;
@@ -15,8 +17,8 @@ namespace api_server.Companies
 			Description = model.Description;
 		}
 
-		public int Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required int Id { get; set; }
+		public required string Name { get; set; }
 		public int? CompanyId { get; set; }
 		public bool? IsDefault { get; set; }
 		public string? Description { get; set; }

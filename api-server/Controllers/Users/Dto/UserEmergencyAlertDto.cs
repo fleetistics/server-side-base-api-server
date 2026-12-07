@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.UserManagement;
 
 namespace api_server.Users
@@ -6,6 +7,7 @@ namespace api_server.Users
 	{
 		public UserEmergencyAlertDto() { }
 
+		[SetsRequiredMembers]
 		public UserEmergencyAlertDto(UserEmergencyAlert model)
 		{
 			Id = model.Id;
@@ -21,16 +23,16 @@ namespace api_server.Users
 			LatestUpdate = model.LatestUpdate;
 		}
 
-		public int Id { get; set; }
-		public int UserId { get; set; }
+		public required int Id { get; set; }
+		public required int UserId { get; set; }
 		public int? GpsDeviceId { get; set; }
-		public DateTime CreatedDate { get; set; }
+		public required DateTime CreatedDate { get; set; }
 		public DateTime? CompletedDate { get; set; }
 		public double? Latitude { get; set; }
 		public double? Longitude { get; set; }
 		//public double? CompleteLatitude { get; set; }
 		//public double? CompleteLongitude { get; set; }
-		public short StatusId { get; set; }
-		public DateTime LatestUpdate { get; set; }
+		public required short StatusId { get; set; }
+		public required DateTime LatestUpdate { get; set; }
 	}
 }

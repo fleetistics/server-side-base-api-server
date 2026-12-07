@@ -3,71 +3,71 @@ namespace api_server.Controllers.Roles.Dto
 	/// <summary>A role as the Roles screen lists it, with what it may do in the menu.</summary>
 	public class RoleSummaryDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 
-		public string Name { get; set; } = default!;
+		public required string Name { get; set; }
 
 		public string? Description { get; set; }
 
 		/// <summary>True for a role every company can use; false for one that belongs to the caller's company.</summary>
-		public bool IsSystem { get; set; }
+		public required bool IsSystem { get; set; }
 
 		/// <summary>
 		/// Company screen only: true when the company has access rights of its own for the role (an override of a system role, or
 		/// its own role), false when it uses the defaults. Always false on the portal-admin screen.
 		/// </summary>
-		public bool IsOverridden { get; set; }
+		public required bool IsOverridden { get; set; }
 
 		/// <summary>Users who hold the role in the caller's company.</summary>
-		public int MemberCount { get; set; }
+		public required int MemberCount { get; set; }
 
 		/// <summary>The menu items there are to give.</summary>
-		public int TotalMenus { get; set; }
+		public required int TotalMenus { get; set; }
 
 		/// <summary>How many menu items the role may view, create in, edit and delete in.</summary>
-		public int ViewCount { get; set; }
+		public required int ViewCount { get; set; }
 
-		public int CreateCount { get; set; }
+		public required int CreateCount { get; set; }
 
-		public int EditCount { get; set; }
+		public required int EditCount { get; set; }
 
-		public int DeleteCount { get; set; }
+		public required int DeleteCount { get; set; }
 	}
 
 	/// <summary>The whole menu as a tree, each item with the flags this role has on it (all false for an item it has no row for).</summary>
 	public class RoleMenuPermissionsDto
 	{
-		public int RoleId { get; set; }
+		public required int RoleId { get; set; }
 
-		public string RoleName { get; set; } = default!;
+		public required string RoleName { get; set; }
 
 		/// <summary>True for a role every company can use.</summary>
-		public bool IsSystem { get; set; }
+		public required bool IsSystem { get; set; }
 
 		/// <summary>See <see cref="RoleSummaryDto.IsOverridden"/>.</summary>
-		public bool IsOverridden { get; set; }
+		public required bool IsOverridden { get; set; }
 
 		public List<RoleMenuItemPermissionDto> Items { get; set; } = [];
 	}
 
 	public class RoleMenuItemPermissionDto
 	{
-		public int Id { get; set; }
+		public required int Id { get; set; }
 
-		public string Title { get; set; } = default!;
+		public required string Title { get; set; }
 
 		public string? Icon { get; set; }
 
 		/// <summary>The portal route; null for a group that only expands.</summary>
 		public string? Path { get; set; }
 
-		public bool CanView { get; set; }
+		public required bool CanView { get; set; }
 
-		public bool CanCreate { get; set; }
+		public required bool CanCreate { get; set; }
 
-		public bool CanEdit { get; set; }
+		public required bool CanEdit { get; set; }
 
-		public bool CanDelete { get; set; }
+		public required bool CanDelete { get; set; }
 
 		public List<RoleMenuItemPermissionDto> Children { get; set; } = [];
 	}

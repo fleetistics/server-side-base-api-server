@@ -4,8 +4,8 @@ namespace api_server.Messages
 {
 	public class MessageLookupItemDto
 	{
-		public short Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required short Id { get; set; }
+		public required string Name { get; set; }
 	}
 
 	/// <summary>The lists the Messaging page and the message forms pick from.</summary>
@@ -20,25 +20,25 @@ namespace api_server.Messages
 	/// <summary>One message as the caller sees it: a message they received, or one they sent.</summary>
 	public class UserMessageRowDto
 	{
-		public int Id { get; set; }
-		public int SenderUserId { get; set; }
-		public string SenderName { get; set; } = default!;
+		public required int Id { get; set; }
+		public required int SenderUserId { get; set; }
+		public required string SenderName { get; set; }
 		public string? SenderEmail { get; set; }
 		/// <summary>Who it went to: the group's name or the person's name.</summary>
 		public string? ToName { get; set; }
 		/// <summary>Null for a message sent without one (the text stands in for it).</summary>
 		public string? Subject { get; set; }
-		public string Message { get; set; } = default!;
+		public required string Message { get; set; }
 		/// <summary>A UserMessageCategory id; null when not set.</summary>
 		public short? CategoryId { get; set; }
 		/// <summary>A UserMessagePriority id; null when not set (the same as normal).</summary>
 		public short? PriorityId { get; set; }
-		public DateTime Date { get; set; }
+		public required DateTime Date { get; set; }
 		/// <summary>The caller's own state: 1 Read, 2 Unread, 3 Archived.</summary>
-		public short StatusId { get; set; }
-		public bool IsStarred { get; set; }
+		public required short StatusId { get; set; }
+		public required bool IsStarred { get; set; }
 		/// <summary>The caller sent it (it belongs under Sent); otherwise they received it.</summary>
-		public bool IsSent { get; set; }
+		public required bool IsSent { get; set; }
 	}
 
 	/// <summary>A message to a person, a group or an email address (exactly one of the three).</summary>
@@ -51,7 +51,7 @@ namespace api_server.Messages
 		/// <summary>The email address of a colleague or contact the caller can see. An address nobody has is refused.</summary>
 		[MaxLength(320)] public string? ToEmail { get; set; }
 		[MaxLength(200)] public string? Subject { get; set; }
-		[Required, MaxLength(5000)] public string Message { get; set; } = default!;
+		[Required, MaxLength(5000)] public required string Message { get; set; }
 		/// <summary>A UserMessageCategory id.</summary>
 		public short? CategoryId { get; set; }
 		/// <summary>A UserMessagePriority id; High goes out marked urgent by email.</summary>
@@ -72,9 +72,9 @@ namespace api_server.Messages
 	public class MessageRecipientDto
 	{
 		/// <summary>"person" or "group".</summary>
-		public string Type { get; set; } = default!;
-		public int Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required string Type { get; set; }
+		public required int Id { get; set; }
+		public required string Name { get; set; }
 		public string? Email { get; set; }
 		/// <summary>For a person: "Colleague" or "Contact". For a group: how many members it has.</summary>
 		public string? Detail { get; set; }

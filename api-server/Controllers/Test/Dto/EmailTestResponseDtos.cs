@@ -20,7 +20,7 @@ namespace api_server.Controllers.Test.Dto
 		public string Reference { get; set; } = "";
 
 		[JsonPropertyName("messageId"), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-		public Guid MessageId { get; set; }
+		public required Guid MessageId { get; set; }
 
 		/// <summary>pending, submitted, completed, rejected or expired. Completed is final, and resultStatus then says sent or failed.</summary>
 		[JsonPropertyName("state"), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -43,7 +43,7 @@ namespace api_server.Controllers.Test.Dto
 		public string? ProviderMessageId { get; set; }
 
 		[JsonPropertyName("destinationInvalid"), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-		public bool DestinationInvalid { get; set; }
+		public required bool DestinationInvalid { get; set; }
 
 		[JsonPropertyName("attempts"), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		public int? Attempts { get; set; }
@@ -57,7 +57,7 @@ namespace api_server.Controllers.Test.Dto
 
 		/// <summary>ISO 8601, UTC.</summary>
 		[JsonPropertyName("createdAt"), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-		public DateTimeOffset CreatedAt { get; set; }
+		public required DateTimeOffset CreatedAt { get; set; }
 
 		[JsonPropertyName("completedAt"), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		public DateTimeOffset? CompletedAt { get; set; }

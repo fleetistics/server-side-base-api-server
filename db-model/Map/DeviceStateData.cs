@@ -231,7 +231,7 @@ namespace db_model.Map
             catch (FormatException) { return false; }
         }
 
-        private static bool tryRead<T>(JsonNode? node, Action<StateValue<T>> assign)
+        private static bool tryRead<T>(JsonNode? node, Action<StateValue<T>> assign) where T : struct
         {
             if (node is not JsonObject) return false;
             try

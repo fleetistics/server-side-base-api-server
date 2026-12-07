@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using db_model.Missions;
 
 namespace api_server.Missions
@@ -6,6 +7,7 @@ namespace api_server.Missions
     {
         public MissionDto() { }
 
+        [SetsRequiredMembers]
         public MissionDto(Mission model)
         {
             Id = model.Id;
@@ -22,11 +24,11 @@ namespace api_server.Missions
         }
 
         public int? Id { get; set; }
-        public int CreatorUserId { get; set; }
+        public required int CreatorUserId { get; set; }
         public int? CompanyId { get; set; }
-        public string Name { get; set; } = default!;
+        public required string Name { get; set; }
         public short? StatusId { get; set; }
-        public DateTime CreatedDate { get; set; }
+        public required DateTime CreatedDate { get; set; }
         public DateTime? ClosedDate { get; set; }
         public short? ExpirationPeriodHours { get; set; }
         public DateTime? ExpirationDate { get; set; }
