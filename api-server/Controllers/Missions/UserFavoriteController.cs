@@ -1,4 +1,4 @@
-using api_server.Controllers.Base;
+﻿using api_server.Controllers.Base;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,10 +23,10 @@ namespace api_server.Missions
 		/// <summary>Adds or removes a user from the current user's favorites in their current company.</summary>
 		[HttpPost("/api/mission/favorite-users")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> SetFavoriteUser([FromBody] SetFavoriteUserRequestData request, CancellationToken cancellationToken)
 		{
-			if (request.UserId <= 0) return BadRequest(new { message = "Invalid user id." });
+			if (request.UserId <= 0) return Fail(StatusCodes.Status400BadRequest, "InvalidUserId", "Invalid user id.");
 			await mUserFavoriteService.SetFavoriteUserAsync(UserId, CompanyId, request.UserId, request.IsFavorite, cancellationToken);
 			return NoContent();
 		}

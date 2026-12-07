@@ -1,4 +1,4 @@
-using api_server.Controllers.Base;
+﻿using api_server.Controllers.Base;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,7 +21,7 @@ namespace api_server.Missions
 		[HttpPost("/api/mission/context")]
 		[ProducesResponseType(typeof(MissionContextDelta), StatusCodes.Status200OK)]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status410Gone)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status410Gone)]
 		public async Task<IActionResult> GetContextDelta([FromBody] MissionContextDeltaRequest request, CancellationToken cancellationToken)
 		{
 			MissionContextDeltaResult result;
@@ -36,7 +36,7 @@ namespace api_server.Missions
 			}
 			return result.Outcome switch
 			{
-				MissionContextDeltaOutcome.CompanyUnavailable => StatusCode(StatusCodes.Status410Gone),
+				MissionContextDeltaOutcome.CompanyUnavailable => Fail(StatusCodes.Status410Gone, "MissionGone", "The mission has ended or you are no longer in it."),
 				MissionContextDeltaOutcome.NoChanges => NoContent(),
 				_ => Ok(result.Delta)
 			};

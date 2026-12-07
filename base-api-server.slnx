@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/ai-rules/">
+    <File Path="ai-rules/client-side-rules.md" />
     <File Path="ai-rules/controllers-business-logic.md" />
     <File Path="ai-rules/db-structure.md" />
     <File Path="ai-rules/README.md" />

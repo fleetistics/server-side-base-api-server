@@ -1,18 +1,15 @@
 using api_server.Controllers.Base;
 using api_server.Controllers.Fleet.Dto;
 using api_server.Controllers.Fleet.Services;
-using db_model.UserManagement;
-using exs.Database.Commons.Interfaces;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace api_server.Controllers.Fleet
 {
 	public class MobileGpsController : LocationAuthAPIController
     {
-		public MobileGpsController(IRepository repository, MobileGpsDeviceMapTrackService mapTrackService)
+		public MobileGpsController( MobileGpsDeviceMapTrackService mapTrackService)
 		{
-			mRepository = repository;
+
 			mMapTrackService = mapTrackService;
 		}
 
@@ -27,11 +24,11 @@ namespace api_server.Controllers.Fleet
 			//}
 
 			// Invalid JSON, a non-array body or an item of the wrong shape never gets here: the framework answers 400.
-			await mMapTrackService.ParseAndUpdateDeviceLocationsAsync(UserId, MobileGpsDeviceId, CompanyId, requestData, cancellationToken);
+			await mMapTrackService.ParseAndUpdateDeviceLocationsAsync(UserId, RequiredMobileGpsDeviceId, CompanyId, requestData, cancellationToken);
 			return Ok();
 		}
 
-		private readonly IRepository mRepository;
+
 		private readonly MobileGpsDeviceMapTrackService mMapTrackService;
 	}
 }

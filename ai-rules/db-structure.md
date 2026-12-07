@@ -82,9 +82,17 @@ permission from the user**, and only as a **separate migration step**:
 
 ## 4. Class naming
 
-1. A class name must **not** be the same as the area name. For example, area `Missions` → `Mission` is fine, and a class
-   `Missions` is not. Area `Inspection` → use `InspectionRecord` / `InspectionItem`, not `Inspection`.
-   (A class with the area's name hides the namespace segment and breaks `db_model.<Area>.X` references.)
+1. **An area name is never the same as a class name.** Name the area with the plural of its main entity, or the
+   entity plus `Management`, so the singular class names stay free:
+   - area `Missions` → class `Mission`; area `Inspections` → classes `Inspection`, `InspectionItem`, `InspectionStatus`
+   - area `UserManagement` → class `User`
+
+   Before naming an area, check that no class anywhere in `db-model`, `api-server` or the shared `exs.*` projects has
+   that name. On a clash, rename the area; never rename the class to dodge it, never alias it. (A class with the
+   area's name collides with the namespace segment: inside `api_server.<Area>` or `db_model.<Area>` the plain name
+   means the namespace, and `db_model.<Area>.X` references break.) The same rule for the `api-server` side is in
+   `controllers-business-logic.md` §2. The old `db_model.Team` namespace with its class `Team` is an existing
+   exception (§0), not a pattern.
 2. Use singular PascalCase for class names. Link tables are `<A>2<B>` (for example `User2Company`, `Role2MenuItem`).
 3. The table name is snake_case of the class name, set explicitly with `entity.ToTable("snake_case_name")`.
 4. **Table prefix per area.** Every table of an area starts with the area's prefix (existing ones: `crm_`, `gps_device_`,
@@ -278,10 +286,14 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
    `...Status` ref, for example `Archived` / `Deleted`. Document in the ref class which statuses are terminal
    (see `UserStatus.Archived`). Physical delete is only for rows with no meaning on their own (link rows, settings,
    expired keys or tokens) and for retention cleanup (§13.4).
-2. **Company scoping.** Every table whose rows belong to one company has `int CompanyId` (or `int?` when a row can
-   also be global or system-wide), with an FK to `Company` and an index. Child rows that are always reached through
-   their parent may rely on the parent's `CompanyId`. If so, say that in a comment. Never design a company-owned
-   table that services can't filter by company.
+2. **Company scoping.** Every table whose rows belong to one company has a **non-null** `int CompanyId`, with an
+   FK to `Company` (`Restrict`) and an index. A row of a user who has no real company belongs to the public company
+   (`CompanyConsts.PublicCompanyId`), never to `null`. This is how `User`, `UserSession`, `Mission`, `GpsDevice`,
+   `GpsDeviceMapState` and `MobileGpsDeviceTrackPoint` work. `int?` is only for real system-wide rows that belong
+   to no company at all, such as default rows that every company inherits (`role2menu_item` defaults). The public
+   company is a company, not "no company". Child rows that are always reached through their parent may rely on the
+   parent's `CompanyId`. If so, say that in a comment. Never design a company-owned table that services can't
+   filter by company.
 3. **Explicit delete behavior.** Set `OnDelete(...)` on every FK, choosing by ownership (as in
    `MainDatabaseContext.Companies.cs`):
    - `Cascade`: the child is owned by the parent and means nothing without it (link rows such as `User2Company`,
@@ -458,6 +470,9 @@ with `EnsureCreated`, not from migrations, and reset data between tests with Res
 2. Rows seeded with `HasData` are created by `EnsureCreated`. Their tables must be in `TablesToIgnore`, or Respawn
    empties them after the first test (§6.4).
 3. Other data a test needs is seeded by the test or by `ApiFixture.SeedAsync`, never assumed to exist.
+   `SeedAsync` inserts the public company (`CompanyConsts.PublicCompanyId`) with its fixed id and then moves the
+   `company` id sequence past it (Respawn does not reset sequences). Every FK to `company` depends on that row: tests
+   must not delete it, and must not assume that a company they create gets id 1.
 4. Every new area gets integration tests for its main write path, run against the container. They catch missing
    ref rows, FK problems and collation behavior that a mocked repository would hide.
 

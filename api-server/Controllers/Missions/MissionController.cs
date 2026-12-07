@@ -1,4 +1,4 @@
-using api_server.Controllers.Base;
+﻿using api_server.Controllers.Base;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -46,7 +46,7 @@ namespace api_server.Missions
 
 		//[HttpGet("/api/mission/{missionId}")]
 		//[ProducesResponseType(typeof(MissionDto), StatusCodes.Status200OK)]
-		//[ProducesResponseType(StatusCodes.Status404NotFound)]
+		//[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		//public async Task<IActionResult> GetMission(int missionId, CancellationToken cancellationToken)
 		//{
 		//	var mission = await mMissionService.GetMissionAsync(missionId, cancellationToken);
@@ -76,7 +76,7 @@ namespace api_server.Missions
 
 		[HttpPost("/api/mission")]
 		[ProducesResponseType(typeof(int), StatusCodes.Status201Created)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> CreateMission([FromBody] MissionCreatePatchDto body, CancellationToken cancellationToken)
 		{
 			// A new mission needs a name; on PATCH an omitted name just means "unchanged", so this is
@@ -95,7 +95,7 @@ namespace api_server.Missions
 		/// <summary>Assigns the mission's primary target user (one record per mission; an existing one is replaced).</summary>
 		[HttpPut("/api/mission/{missionId}/primary-target-user")]
 		[ProducesResponseType(typeof(MissionPrimaryTargetUserDto), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> AssignPrimaryTargetUser(int missionId, [FromBody] MissionPrimaryTargetUserAssignDto body, CancellationToken cancellationToken)
 		{
 			var result = await mMissionService.AssignPrimaryTargetUserAsync(UserId, missionId, body.TargetUserId, cancellationToken);
@@ -123,21 +123,21 @@ namespace api_server.Missions
 		/// <summary>Completes the active mission of the current user's company; 404 when there is none.</summary>
 		[HttpPost("/api/mission/complete")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> CompleteMission(CancellationToken cancellationToken)
 		{
 			var completed = await mMissionService.CompleteMissionAsync(CompanyId, cancellationToken);
-			return completed ? NoContent() : NotFound();
+			return completed ? NoContent() : Fail(StatusCodes.Status404NotFound, "NoActiveMission", "There is no active mission to complete.");
 		}
 
 		/// <summary>Removes the current user and session from their company.</summary>
 		[HttpPost("/api/mission/leave")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> LeaveMission(CancellationToken cancellationToken)
 		{
 			var left = await mMissionService.LeaveMissionAsync(UserId, SessionId, cancellationToken);
-			return left ? NoContent() : NotFound();
+			return left ? NoContent() : Fail(StatusCodes.Status404NotFound, "NoActiveMission", "You are not in a mission.");
 		}
 
 		[HttpPost("/api/mission/join")]

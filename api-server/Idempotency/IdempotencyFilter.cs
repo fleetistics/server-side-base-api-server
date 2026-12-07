@@ -1,4 +1,6 @@
+﻿using api_server.core;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Filters;
 using System.IdentityModel.Tokens.Jwt;
 
@@ -17,19 +19,28 @@ namespace api_server.Idempotency
 			mLogger = logger;
 		}
 
+		// Same ProblemDetails shape as every other error (traceId added by AddProblemDetails, code set here).
+		private static ObjectResult BadRequest(ActionExecutingContext context, string code, string detail)
+		{
+			var factory = context.HttpContext.RequestServices.GetRequiredService<ProblemDetailsFactory>();
+			var problem = factory.CreateProblemDetails(context.HttpContext, StatusCodes.Status400BadRequest, detail: detail);
+			problem.Extensions[ProblemCodes.Key] = code;
+			return new ObjectResult(problem) { StatusCode = StatusCodes.Status400BadRequest };
+		}
+
 		public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
 		{
 			if (!context.HttpContext.Request.Headers.TryGetValue(HeaderName, out var keyValues)
 				|| string.IsNullOrWhiteSpace(keyValues))
 			{
-				context.Result = new BadRequestObjectResult(new { message = $"Missing required header: {HeaderName}." });
+				context.Result = BadRequest(context, "IdempotencyKeyMissing", $"Missing required header: {HeaderName}.");
 				return;
 			}
 
 			var rawKey = keyValues.ToString().Trim();
 			if (!Guid.TryParse(rawKey, out _))
 			{
-				context.Result = new BadRequestObjectResult(new { message = $"{HeaderName} must be a valid GUID." });
+				context.Result = BadRequest(context, "IdempotencyKeyInvalid", $"{HeaderName} must be a valid GUID.");
 				return;
 			}
 

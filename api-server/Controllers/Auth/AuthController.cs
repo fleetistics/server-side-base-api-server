@@ -1,4 +1,4 @@
-using api_server.Auth;
+﻿using api_server.Auth;
 using api_server.Auth.Dto;
 using api_server.Controllers.Auth.Dto;
 using api_server.Controllers.Base;
@@ -22,9 +22,9 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("login")] // brute-force guard; policy defined in Program.cs
         [ProducesResponseType(typeof(LoginResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status409Conflict)]
-        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public Task<IActionResult> PortalLogin([FromBody] LoginRequestData request, CancellationToken cancellationToken) =>
             LoginCommon(request, UserSessionSource.Login_Portal, useCookie: true, autoLoginMode:false, cancellationToken);
 
@@ -33,9 +33,9 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("login")] // same bucket as the portal login: one budget per client IP
         [ProducesResponseType(typeof(LoginResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status409Conflict)]
-        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public Task<IActionResult> AppLogin([FromBody] LoginRequestData request, CancellationToken cancellationToken) =>
             LoginCommon(request, UserSessionSource.Login_App, useCookie: false, autoLoginMode:false, cancellationToken);
         // No cookie here: the app keeps the key in its own secure storage and gets it in the body.
@@ -43,9 +43,9 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("login")] // same bucket as the portal login: one budget per client IP
         [ProducesResponseType(typeof(LoginResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status409Conflict)]
-        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public Task<IActionResult> AppAutoLogin([FromBody] LoginRequestData request, CancellationToken cancellationToken) =>
             LoginCommon(request, UserSessionSource.Login_App, useCookie: false, autoLoginMode: true, cancellationToken);
         private async Task<IActionResult> LoginCommon(LoginRequestData request, short userSessionSourceId, bool useCookie, bool autoLoginMode, CancellationToken cancellationToken)
@@ -57,17 +57,13 @@ namespace api_server.Controllers.Auth
             {
                 // Same answer for every name typed, real or not, so this does not reveal accounts.
                 //Response.Headers.RetryAfter = ((int)Math.Ceiling(result.RetryAfter!.Value.TotalSeconds)).ToString();
-                return StatusCode(StatusCodes.Status429TooManyRequests,
-                    new { message = "Too many failed login attempts. Try again later." });
+                return Fail(StatusCodes.Status429TooManyRequests, "TooManyLoginAttempts", "Too many failed login attempts. Try again later.");
             }
             if (status == LoginStatus.GpsDeviceFromAnotherUser)
             {
                 // Only returned after the password was verified, so this does not reveal which accounts exist.
-                return Conflict(new
-                {
-                    code = "gps_device_belongs_to_another_user",
-                    message = "This device is registered to another user."
-                });
+                // The code keeps its original value: mobile builds already in use may know it.
+                return Fail(StatusCodes.Status409Conflict, "gps_device_belongs_to_another_user", "This device is registered to another user.");
             }
             if ( status == LoginStatus.Success && result != null)
             {
@@ -98,14 +94,14 @@ namespace api_server.Controllers.Auth
                 });
 
             }
-            else return Unauthorized(new { message = "Invalid username or password." });
+            else return Fail(StatusCodes.Status401Unauthorized, "InvalidCredentials", "Invalid username or password.");
         }
 
         [HttpPost("/api/auth_cookie/check-session")]
         [AllowAnonymous]
         [EnableRateLimiting("refresh")] // unauthenticated + writes to the DB every call
         [ProducesResponseType(typeof(CheckSessionResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> CheckSessionCookie([FromBody] CheckSessionRequestData requestData, CancellationToken cancellationToken)
         {
             var result = await authService.RefreshCookieTokenAsync(ReadCookieKey(), requestData.ClientSideInfo, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken);
@@ -132,7 +128,7 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("refresh")] // unauthenticated + writes to the DB every call
         [ProducesResponseType(typeof(CheckSessionResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> CheckSession([FromBody] CheckSessionRequestData requestData, CancellationToken cancellationToken)
         {
             var result = await authService.RefreshTokenAsync(requestData.SessionKey??"", requestData.RotationCounter??0, requestData.SessionSign??"", false, requestData.ClientSideInfo, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken);
@@ -160,7 +156,7 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("refresh")] // unauthenticated + writes to the DB every call
         [ProducesResponseType(typeof(CheckSessionResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> CheckAppSession([FromBody] CheckSessionRequestData requestData, CancellationToken cancellationToken)
         {
             var result = await authService.RefreshTokenAsync(requestData.SessionKey ?? "", requestData.RotationCounter ?? 0, requestData.SessionSign ?? "", true, requestData.ClientSideInfo, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken);
@@ -189,7 +185,7 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("location-refresh")] // own bucket: background refreshes must not use up the app's "refresh" budget
         [ProducesResponseType(typeof(RefreshAppLocationTokenResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         // Nullable on purpose: a missing refresh_token is just an invalid key (401 like every other refused key),
         // not a validation error ([ApiController] would answer a non-nullable one with a 400).
         public async Task<IActionResult> RefreshAppLocationToken([FromForm] string? refresh_token, CancellationToken cancellationToken)
@@ -209,7 +205,7 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("refresh")] // unauthenticated + writes to the DB every call
         [ProducesResponseType(typeof(RefreshKeyResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> RefreshSessionCookie( CancellationToken cancellationToken)
         {
             var result = await authService.RefreshCookieTokenAsync(ReadCookieKey(), null, null, cancellationToken);
@@ -233,7 +229,7 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("refresh")] // unauthenticated + writes to the DB every call
         [ProducesResponseType(typeof(RefreshKeyResponseData), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> RefreshSession([FromBody] RefreshKeyRequestData requestData, CancellationToken cancellationToken)
         {
             var result = await authService.RefreshTokenAsync(requestData.SessionKey, requestData.RotationCounter, requestData.SessionSign, false, null, null, cancellationToken);
@@ -330,7 +326,7 @@ namespace api_server.Controllers.Auth
         [EnableRateLimiting("password-reset")] // guessing guard for reset keys
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordData request, CancellationToken cancellationToken)
         {
             var result = await authService.ResetPasswordAsync(request.ResetKey, request.NewPassword, cancellationToken);
@@ -346,9 +342,9 @@ namespace api_server.Controllers.Auth
                     }
                     return ValidationProblem(ModelState);
                 case ResetPasswordStatus.IdentifierTaken:
-                    return Conflict(new { message = "This e-mail address or user name is already used by another account." });
+                    return Fail(StatusCodes.Status409Conflict, "IdentifierTaken", "This e-mail address or user name is already used by another account.");
                 default:
-                    return BadRequest(new { message = "The password reset key is invalid or has expired." });
+                    return Fail(StatusCodes.Status400BadRequest, "ResetKeyInvalid", "The password reset key is invalid or has expired.");
             }
         }
 

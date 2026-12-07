@@ -1,4 +1,4 @@
-using api_server.Controllers.Base;
+﻿using api_server.Controllers.Base;
 using api_server.Medias;
 using api_server.Idempotency;
 using Microsoft.AspNetCore.Mvc;
@@ -46,13 +46,13 @@ namespace api_server.Medias
         // cutting the connection.
         [RequestSizeLimit(32 * 1024 * 1024)]
 		[ProducesResponseType(typeof(UploadedMediaDto), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> Upload([FromForm] UploadRequest request, CancellationToken cancellationToken)
 		{
 			var result = await mStorage.SaveAsync(request, cancellationToken);
 			if (result.Error is not null)
 			{
-				return BadRequest(new { message = result.Error });
+				return Fail(StatusCodes.Status400BadRequest, "MediaRejected", result.Error);
 			}
 
 			var media = result.Media!;

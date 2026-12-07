@@ -36,14 +36,14 @@ namespace api_server.Service
 			}
 			return fileName;
 		}
-        public async Task<UploadedMedia> CreateQrCodeAsync(string content, CancellationToken cancellationToken)
-        {
-            return new UploadedMedia
-            {
-                FileName = await CreateQrCodeFileAsync(content, cancellationToken),
-                MediaType = MediaType.Image
-            };
-        }
+        //public async Task<UploadedMedia> CreateQrCodeAsync(string content, CancellationToken cancellationToken)
+        //{
+        //    return new UploadedMedia
+        //    {
+        //        FileName = await CreateQrCodeFileAsync(content, cancellationToken),
+        //        MediaType = MediaType.Image
+        //    };
+        //}
         private const string QRCodeFileExt = ".png";
 		private const int QRCodePixelsPerModule = 5;
 

@@ -14,26 +14,26 @@ namespace api_server.Users
 
 		//[HttpGet("/api/users/{userId}")]
 		//[ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
-		//[ProducesResponseType(StatusCodes.Status404NotFound)]
+		//[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		//public async Task<IActionResult> GetUser([FromRoute] int userId, CancellationToken cancellationToken)
 		//{
 		//	var user = await mUsers.GetUserAsync(userId, cancellationToken);
 		//	if (user == null)
 		//	{
-		//		return NotFound(new { message = "User not found." });
+		//		return Fail(StatusCodes.Status404NotFound, "UserNotFound", "User not found.");
 		//	}
 		//	return Ok(user);
 		//}
 
 		[HttpGet("/api/users/me")]
 		[ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetMyUser(CancellationToken cancellationToken)
 		{
 			var user = await mUsers.GetEditUserAsync(UserId, cancellationToken);
 			if (user == null)
 			{
-				return NotFound(new { message = "User not found." });
+				return Fail(StatusCodes.Status404NotFound, "UserNotFound", "User not found.");
 			}
 			return Ok(user);
 		}
@@ -47,36 +47,36 @@ namespace api_server.Users
 
 		// Full-replace update is disabled: PatchUser is the only supported way to modify a user.
 		[HttpPut("/api/users/{userId}")]
-		[ProducesResponseType(StatusCodes.Status405MethodNotAllowed)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status405MethodNotAllowed)]
 		public IActionResult UpdateUser()
 		{
-			return StatusCode(StatusCodes.Status405MethodNotAllowed, new { message = "Updating a user via PUT is not supported; use PATCH instead." });
+			return Fail(StatusCodes.Status405MethodNotAllowed, "UsePatch", "Updating a user via PUT is not supported; use PATCH instead.");
 		}
 
 		[HttpPatch("/api/users/{userId}")]
 		[ProducesResponseType(StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> PatchUser([FromRoute] int userId, [FromBody] UserPatchDto patch, CancellationToken cancellationToken)
 		{
 			if (!await mUsers.CanPatchUserAsync(UserId, CompanyId, userId, cancellationToken))
 			{
-				return Problem(detail: "You can't edit this user.", statusCode: StatusCodes.Status403Forbidden);
+				return Fail(StatusCodes.Status403Forbidden, "UserEditNotAllowed", "You can't edit this user.");
 			}
 			var found = await mUsers.PatchUserAsync(userId, patch, cancellationToken);
 			if (!found)
 			{
-				return NotFound(new { message = "User not found." });
+				return Fail(StatusCodes.Status404NotFound, "UserNotFound", "User not found.");
 			}
 			return Ok();
 		}
 
 		[Idempotent]
 		[HttpPost("/api/users")]
-        [ProducesResponseType(StatusCodes.Status405MethodNotAllowed)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status405MethodNotAllowed)]
         public IActionResult CreateUser()
         {
-            return StatusCode(StatusCodes.Status405MethodNotAllowed, new { message = "Creating a user via POST is not supported; use Register instead." });
+            return Fail(StatusCodes.Status405MethodNotAllowed, "UseRegister", "Creating a user via POST is not supported; use Register instead.");
         }
 
 		private readonly IUserService mUsers;

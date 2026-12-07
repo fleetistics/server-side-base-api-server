@@ -1,4 +1,4 @@
-using api_server.Controllers.Base;
+﻿using api_server.Controllers.Base;
 using Microsoft.AspNetCore.Mvc;
 
 namespace api_server.Messages
@@ -22,13 +22,13 @@ namespace api_server.Messages
 		/// <summary>Marks the message as read by the current user. Idempotent.</summary>
 		[HttpPost("/api/mission/messages/{messageId:int}/read")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> SetMessageReadStatus(int messageId, CancellationToken cancellationToken)
 		{
 			var found = await mMissionMessage.SetMessageReadStatusAsync(UserId, CompanyId, messageId, cancellationToken);
 			if (!found)
 			{
-				return NotFound(new { message = "Message not found." });
+				return Fail(StatusCodes.Status404NotFound, "MessageNotFound", "Message not found.");
 			}
 			return NoContent();
 		}

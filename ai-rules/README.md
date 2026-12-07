@@ -6,9 +6,11 @@ Rules for adding new code to `server-side-base-api-server`. Read the file that m
 |---|---|
 | [db-structure.md](db-structure.md) | Adding or changing DB objects: entities, refs/enums, DbContext configuration, migrations, case-insensitive text columns |
 | [controllers-business-logic.md](controllers-business-logic.md) | Adding controllers, services (area and cross-area) and DTOs; error responses (§7) |
+| [client-side-rules.md](client-side-rules.md) | Code of both apps (`client-side-base-portal`, `blt-client-side-app`) that calls the API: endpoints, requests, reading and showing errors |
 
-The error response contract (§7 of the controller rules) is shared with the portal. The client half is in
-`../client-side-base-portal/ai-rules/client-side-rules.md`. Change both together.
+The error response contract (§7 of the controller rules) is shared with both apps. The client half is
+[client-side-rules.md](client-side-rules.md). Copies of it also live in the app repos
+(`../client-side-base-portal/ai-rules/client-side-rules.md`, `../blt-client-side-app/ai-rules/client-side-rules.md`). Change the server rules and all three copies together.
 
 New work goes to the `migration` folders:
 

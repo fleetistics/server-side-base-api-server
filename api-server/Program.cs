@@ -111,8 +111,13 @@ try
     builder.Services.AddProblemDetails(options =>
     {
         options.CustomizeProblemDetails = ctx =>
+        {
             ctx.ProblemDetails.Extensions["traceId"] =
                 System.Diagnostics.Activity.Current?.TraceId.ToString() ?? ctx.HttpContext.TraceIdentifier;
+            // Every error carries a `code`: Fail/FailFields set their own (it is set after this runs, so it wins);
+            // model validation, empty NotFound()/StatusCode(410) and the rest get the generic code of their status.
+            ProblemCodes.EnsureCode(ctx.ProblemDetails);
+        };
     });
     builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
@@ -126,6 +131,19 @@ try
     builder.Services.AddRateLimiter(options =>
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        // A rejected request gets the same ProblemDetails body as every other error (with code and traceId).
+        options.OnRejected = (context, _) =>
+            context.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = context.HttpContext,
+                ProblemDetails = new ProblemDetails
+                {
+                    Status = StatusCodes.Status429TooManyRequests,
+                    Title = "Too many attempts",
+                    Detail = "Too many attempts. Please wait a minute and try again.",
+                    Extensions = { [ProblemCodes.Key] = ProblemCodes.TooManyRequests },
+                },
+            });
         options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions

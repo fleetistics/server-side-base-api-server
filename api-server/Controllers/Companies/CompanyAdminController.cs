@@ -1,4 +1,4 @@
-using api_server.Controllers.Base;
+﻿using api_server.Controllers.Base;
 using api_server.Controllers.Companies.Dto;
 using api_server.Users;
 using Microsoft.AspNetCore.Mvc;
@@ -18,19 +18,19 @@ namespace api_server.Companies
 
 		[HttpGet("/api/company-admin/company")]
 		[ProducesResponseType(typeof(CompanyDto), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetCompany(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
 			var company = await mCompanyAdmin.GetCompanyAsync(companyId, cancellationToken);
-			return company == null ? NotFound() : Ok(company);
+			return company == null ? Fail(StatusCodes.Status404NotFound, "CompanyNotFound", "There is no such company.") : Ok(company);
 		}
 
 		/// <summary>Active users of the caller's current company.</summary>
 		[HttpGet("/api/company-admin/user-management-context")]
 		[ProducesResponseType(typeof(CompanyUserManagementContextDto), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserManagementContext(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -39,7 +39,7 @@ namespace api_server.Companies
         /// <summary>Active users of the caller's current company.</summary>
         [HttpGet("/api/company-admin/active-company-users")]
         [ProducesResponseType(typeof(IReadOnlyList<UserDto>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> GetActiveCompanyUsers(CancellationToken cancellationToken)
         {
             var companyId = CompanyId;
@@ -48,7 +48,7 @@ namespace api_server.Companies
 
         [HttpGet("/api/company-admin/not-active-related-users")]
 		[ProducesResponseType(typeof(IReadOnlyList<UserDto>), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetNotActiveCompanyRelatedUsers(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -57,7 +57,7 @@ namespace api_server.Companies
 
 		[HttpGet("/api/company-admin/user2company")]
 		[ProducesResponseType(typeof(IReadOnlyList<User2CompanyDto>), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUser2Company(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -70,10 +70,10 @@ namespace api_server.Companies
 		/// </summary>
 		[HttpPatch("/api/company-admin/user2company/{userId}")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
-		[ProducesResponseType(StatusCodes.Status409Conflict)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchUser2Company(int userId, [FromBody] User2CompanyPatchDto body, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -86,9 +86,9 @@ namespace api_server.Companies
 		/// </summary>
 		[HttpPatch("/api/company-admin/user2group/{userId}")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> PatchUser2Group(int userId, [FromBody] User2GroupPatchDto body, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -97,7 +97,7 @@ namespace api_server.Companies
 
 		//[HttpGet("/api/company-admin/latest-user-sessions")]
 		//[ProducesResponseType(typeof(IReadOnlyList<LatestUserSessionDto>), StatusCodes.Status200OK)]
-		//[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		//[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		//public async Task<IActionResult> GetLatestUserSessions(CancellationToken cancellationToken)
 		//{
 		//	var companyId = CompanyId;
@@ -106,7 +106,7 @@ namespace api_server.Companies
 
 		[HttpGet("/api/company-admin/permission-roles")]
 		[ProducesResponseType(typeof(IReadOnlyList<PermissionRoleDto>), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetPermissionRoles(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -115,7 +115,7 @@ namespace api_server.Companies
 
 		[HttpGet("/api/company-admin/user-groups")]
 		[ProducesResponseType(typeof(IReadOnlyList<UserGroupDto>), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserGroups(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -128,9 +128,9 @@ namespace api_server.Companies
 		/// </summary>
 		[HttpPost("/api/company-admin/user-groups")]
 		[ProducesResponseType(typeof(UserGroupDto), StatusCodes.Status201Created)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType(StatusCodes.Status409Conflict)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> CreateUserGroup([FromBody] UserGroupCreateDto body, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -144,30 +144,30 @@ namespace api_server.Companies
 		/// </summary>
 		[HttpPatch("/api/company-admin/user-groups/{groupId}")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status400BadRequest)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
-		[ProducesResponseType(StatusCodes.Status409Conflict)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchUserGroup(int groupId, [FromBody] UserGroupPatchDto body, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			return PatchResult(await mCompanyAdmin.PatchUserGroupAsync(companyId, groupId, body, cancellationToken));
+			return GroupResult(await mCompanyAdmin.PatchUserGroupAsync(companyId, groupId, body, cancellationToken));
 		}
 
 		/// <summary>Deletes a group of the caller's current company together with its memberships. 204 on success.</summary>
 		[HttpDelete("/api/company-admin/user-groups/{groupId}")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> DeleteUserGroup(int groupId, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			return PatchResult(await mCompanyAdmin.DeleteUserGroupAsync(companyId, groupId, cancellationToken));
+			return GroupResult(await mCompanyAdmin.DeleteUserGroupAsync(companyId, groupId, cancellationToken));
 		}
 
 		[HttpGet("/api/company-admin/user2group")]
 		[ProducesResponseType(typeof(IReadOnlyList<User2GroupDto>), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUser2Groups(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -176,7 +176,7 @@ namespace api_server.Companies
 
 		[HttpGet("/api/company-admin/user-join-invitations")]
 		[ProducesResponseType(typeof(IReadOnlyList<UserJoinInvitationDto>), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserJoinInvitations(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
@@ -185,17 +185,22 @@ namespace api_server.Companies
 
 		[HttpGet("/api/company-admin/user-join-requests")]
 		[ProducesResponseType(typeof(IReadOnlyList<UserJoinRequestDto>), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetUserJoinRequests(CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
 			return Ok(await mCompanyAdmin.GetUserJoinRequestsAsync(companyId, cancellationToken));
 		}
 
+		// The group endpoints' NotFound is a missing group (in this company), not a missing member.
+		private IActionResult GroupResult(CompanyAdminPatchOutcome outcome) => outcome == CompanyAdminPatchOutcome.NotFound
+			? Fail(StatusCodes.Status404NotFound, "UserGroupNotFound", "There is no such group in this company.")
+			: PatchResult(outcome);
+
 		private IActionResult PatchResult(CompanyAdminPatchOutcome outcome) => outcome switch
 		{
 			CompanyAdminPatchOutcome.Updated => NoContent(),
-			CompanyAdminPatchOutcome.NotFound => NotFound(),
+			CompanyAdminPatchOutcome.NotFound => Fail(StatusCodes.Status404NotFound, "MemberNotFound", "This user is not a member of the company."),
 			CompanyAdminPatchOutcome.SelfNotAllowed => Problem(detail: "You can't change your own membership.", statusCode: StatusCodes.Status403Forbidden),
 			CompanyAdminPatchOutcome.StatusNotAllowed => Problem(detail: "StatusId must be Active, Suspended or Deleted.", statusCode: StatusCodes.Status400BadRequest),
 			CompanyAdminPatchOutcome.RoleNotAllowed => Problem(detail: "PermissionRoleId is not a role this company can use.", statusCode: StatusCodes.Status400BadRequest),

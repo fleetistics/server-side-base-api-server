@@ -1,4 +1,4 @@
-using api_server.Controllers.Base;
+﻿using api_server.Controllers.Base;
 using api_server.Controllers.Translations.Dto;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,13 +16,13 @@ namespace api_server.Controllers.Translations
 
 		[HttpGet("/api/translations/{lang}")]
 		[ProducesResponseType(typeof(TranslationTableDto), StatusCodes.Status200OK)]
-		[ProducesResponseType(StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetTranslations([FromRoute] string lang, [FromQuery] DateTime? since, CancellationToken cancellationToken)
 		{
 			var table = await mTranslations.GetTranslationTableAsync(lang, since, cancellationToken);
 			if (table == null)
 			{
-				return NotFound(new { message = "Unknown or disabled language." });
+				return Fail(StatusCodes.Status404NotFound, "LanguageNotFound", "Unknown or disabled language.");
 			}
 			return Ok(table);
 		}

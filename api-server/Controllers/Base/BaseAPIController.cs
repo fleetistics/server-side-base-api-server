@@ -1,6 +1,8 @@
 ﻿using api_server.Auth;
+using api_server.core;
 using db_model.Companies;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace api_server.Controllers.Base
 {
@@ -12,21 +14,31 @@ namespace api_server.Controllers.Base
 	{
 		protected BaseAPIController() { }
 
-		// The caller's current company, from the access token. Every session has one (CompanyConsts.PublicCompanyId when the
-		// user has no other), so every token carries the claim. A token without it was issued before the company became
-		// required; such tokens live at most JwtOptions.AccessTokenMinutes, and until they are gone they count as the public company.
-		protected int CompanyId
+
+
+		// Every error response is an RFC 7807 ProblemDetails (ai-rules/controllers-business-logic.md §7):
+		// status, title, detail (the sentence the user reads), code (a stable reason key the clients branch on),
+		// errors (per field, only from FailFields) and traceId (added by AddProblemDetails() in Program.cs).
+
+		/// <summary>An error answer. <paramref name="code"/> is a PascalCase reason key ("UserNotFound"), <paramref name="detail"/> is shown to the user as is.</summary>
+		protected ObjectResult Fail(int status, string code, string detail, string? title = null)
 		{
-			get
-			{
-				var value = User.FindFirst(TokenService.CompanyIdClaim)?.Value;
-				return value is null ? CompanyConsts.PublicCompanyId : int.Parse(value);
-			}
+			var problem = ProblemDetailsFactory.CreateProblemDetails(HttpContext, status, title, detail: detail);
+			problem.Extensions[ProblemCodes.Key] = code;
+			return new ObjectResult(problem) { StatusCode = status };
 		}
 
-		// RFC 7807 ProblemDetails, consistent with the global exception handler.
-		// The traceId extension is added by AddProblemDetails() in Program.cs.
-		protected ObjectResult ErrorResult() => Problem(statusCode: 500);
-		protected ObjectResult ErrorResult(string message) => Problem(detail: message, statusCode: 500);
+		/// <summary>An error answer whose messages belong to form fields, keyed by the request DTO property name (PascalCase).</summary>
+		protected ObjectResult FailFields(int status, string code, string detail, IDictionary<string, string[]> errors, string? title = null)
+		{
+			var modelState = new ModelStateDictionary();
+			foreach (var (field, messages) in errors)
+			{
+				foreach (var message in messages) modelState.AddModelError(field, message);
+			}
+			var problem = ProblemDetailsFactory.CreateValidationProblemDetails(HttpContext, modelState, status, title, detail: detail);
+			problem.Extensions[ProblemCodes.Key] = code;
+			return new ObjectResult(problem) { StatusCode = status };
+		}
 	}
 }

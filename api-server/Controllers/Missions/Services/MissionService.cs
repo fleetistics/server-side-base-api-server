@@ -148,7 +148,7 @@ namespace api_server.Missions
 		{
 			var user = await mRepository.GetQueryable<User>(e => e.Id == userId).FirstOrDefaultAsync(cancellationToken);
 			if (user == null) return false;
-			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
+			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserSessionStatus.Active).FirstOrDefaultAsync(cancellationToken);
 			if (session == null) return false;
 			var oldCompanyId = user.CompanyId;
 			// Leaving puts the user back into the public company.
@@ -303,7 +303,7 @@ namespace api_server.Missions
 			var user = await mRepository.GetQueryable<User>(e => e.Id == userId).FirstOrDefaultAsync(cancellationToken);
 			if (user == null) return new(JoinMissionOutcome.NotAllowed, "User was not found.");
 			if (user.CompanyId == mission.CompanyId) return new(JoinMissionOutcome.NotAllowed, "You have already joined this team.");
-			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
+			var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserSessionStatus.Active).FirstOrDefaultAsync(cancellationToken);
 			if (session == null) return new(JoinMissionOutcome.NotAllowed, "Your session is no longer active. Please sign in again.");
 
 			var oldCompanyId = user.CompanyId;
@@ -323,7 +323,7 @@ namespace api_server.Missions
 			if (mission.CreatorUserId != userId) throw new TNotAuthorizedException("Only the creator can start the mission");
             var user = await mRepository.GetQueryable<User>(e => e.Id == userId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
             if (user == null) throw new TUserMessageException("User is not active.");
-            var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserStatus.Active).FirstOrDefaultAsync(cancellationToken);
+            var session = await mRepository.GetQueryable<UserSession>(e => e.Id == sessionId && e.StatusId == UserSessionStatus.Active).FirstOrDefaultAsync(cancellationToken);
             if (session == null) throw new TUserMessageException("Your session is no longer active. Please sign in again.");
 
             mission.StatusId = MissionStatus.Active;

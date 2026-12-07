@@ -17,8 +17,8 @@ namespace api_server.Controllers.Base
 		protected LocationAuthAPIController(): base() { }
 		protected int UserId => int.Parse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? throw new Exception("UserId claim not found"));
 		protected int SessionId => int.Parse(User.FindFirst(JwtRegisteredClaimNames.Sid)?.Value ?? throw new Exception("SessionId claim not found"));
+        protected int CompanyId => int.Parse(User.FindFirst(TokenService.CompanyIdClaim)?.Value ?? throw new Exception("CompanyId claim not found"));
 
-		// Location-report tokens are only issued for sessions bound to a mobile GPS device, so the claim is required.
-		protected int MobileGpsDeviceId => int.Parse(User.FindFirst(TokenService.MobileGpsDeviceIdClaim)?.Value ?? throw new Exception("MobileGpsDeviceId claim not found"));
+        protected int RequiredMobileGpsDeviceId => int.Parse(User.FindFirst(TokenService.MobileGpsDeviceIdClaim)?.Value ?? throw new Exception("MobileGpsDeviceId claim not found"));
     }
 }

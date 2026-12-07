@@ -1,6 +1,7 @@
 ﻿using db_model.Media;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Text;
 
 namespace db_model.UserManagement
@@ -10,8 +11,9 @@ namespace db_model.UserManagement
         public int Id { get; set; }
         public int CompanyId { get; set; }
 
-        public string UserName { get; set; } = default!;
-        public string DisplayName { get; set; } = default!;
+        
+        public required string UserName { get; set; }
+        public required string DisplayName { get; set; }
         public string FirstName { get; set; } = default!;
         public string? LastName { get; set; }
 
