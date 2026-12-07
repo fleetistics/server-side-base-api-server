@@ -4,7 +4,6 @@ namespace api_server.Medias
 {
 	public class UploadedMediaDto
 	{
-		public UploadedMediaDto() { }
 		public UploadedMediaDto(UploadedMedia media)
 		{
             Id = media.Id;

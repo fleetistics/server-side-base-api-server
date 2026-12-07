@@ -43,7 +43,7 @@ namespace api_server.Controllers.Contacts.Services
 	public interface IActivitiesService
 	{
 		Task<ActivityLookupsDto> GetLookupsAsync(int ownerCompanyId, CancellationToken cancellationToken);
-		Task<IReadOnlyList<ActivityRowDto>> ListAsync(int ownerCompanyId, int userId, ActivityListQuery query, CancellationToken cancellationToken);
+		Task<IReadOnlyList<ActivityDto>> ListAsync(int ownerCompanyId, int userId, ActivityListQuery query, CancellationToken cancellationToken);
 		Task<ContactResult<ActivityDto>> GetAsync(int ownerCompanyId, int userId, int activityId, CancellationToken cancellationToken);
 		Task<ContactResult<ActivityDto>> CreateAsync(int ownerCompanyId, int userId, SaveActivityDto request, CancellationToken cancellationToken, bool allowMessage = false);
 		Task<ContactResult<ActivityDto>> UpdateAsync(int ownerCompanyId, int userId, int activityId, SaveActivityDto request, ActivityScope scope, CancellationToken cancellationToken);
@@ -83,7 +83,7 @@ namespace api_server.Controllers.Contacts.Services
 
 		// ---- read ----
 
-		public async Task<IReadOnlyList<ActivityRowDto>> ListAsync(int ownerCompanyId, int userId, ActivityListQuery query, CancellationToken cancellationToken)
+		public async Task<IReadOnlyList<ActivityDto>> ListAsync(int ownerCompanyId, int userId, ActivityListQuery query, CancellationToken cancellationToken)
 		{
 			var activities = VisibleActivities(ownerCompanyId, userId).AsNoTracking();
 			if (query.CompanyId is int companyId) activities = activities.Where(a => a.CompanyId == companyId);
@@ -98,7 +98,7 @@ namespace api_server.Controllers.Contacts.Services
 
 			var limit = Math.Clamp(query.Limit ?? DefaultLimit, 1, MaxLimit);
 			var list = await activities.OrderByDescending(a => a.StartAt).ThenByDescending(a => a.Id).Take(limit).ToListAsync(cancellationToken);
-			return await ToDtosAsync<ActivityRowDto>(list, cancellationToken);
+			return await ToDtosAsync(list, cancellationToken);
 		}
 
 		public async Task<ContactResult<ActivityDto>> GetAsync(int ownerCompanyId, int userId, int activityId, CancellationToken cancellationToken)
@@ -352,7 +352,7 @@ namespace api_server.Controllers.Contacts.Services
 
 		private async Task<ActivityDto> ToDtoAsync(Activity activity, CancellationToken cancellationToken)
 		{
-			var dto = (await ToDtosAsync<ActivityDto>(new List<Activity> { activity }, cancellationToken))[0];
+			var dto = (await ToDtosAsync(new List<Activity> { activity }, cancellationToken))[0];
 			if (activity.SeriesId is int sid)
 			{
 				var series = await mRepository.GetQueryable<ActivitySeries>(s => s.Id == sid).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
@@ -361,7 +361,7 @@ namespace api_server.Controllers.Contacts.Services
 			return dto;
 		}
 
-		private async Task<List<T>> ToDtosAsync<T>(List<Activity> activities, CancellationToken cancellationToken) where T : ActivityRowDto, new()
+		private async Task<List<ActivityDto>> ToDtosAsync(List<Activity> activities, CancellationToken cancellationToken) 
 		{
 			if (activities.Count == 0) return new();
 
@@ -389,7 +389,7 @@ namespace api_server.Controllers.Contacts.Services
 			return activities.Select(a =>
 			{
 				numbers.TryGetValue(a.Id, out var occurrence);
-				return new T
+				return new ActivityDto
 				{
 					Id = a.Id,
 					TypeId = a.TypeId,

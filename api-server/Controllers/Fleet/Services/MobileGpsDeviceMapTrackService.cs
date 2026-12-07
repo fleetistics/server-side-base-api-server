@@ -144,7 +144,7 @@ namespace api_server.Controllers.Fleet.Services
 
             // Oldest first (OrderBy is stable), so a later acceptable value simply follows an earlier one. Items without a time
             // sort first and are skipped below.
-            var locations = command.TrackPoints.OrderBy(l => l?.Timestamp ?? l.RecordedAt ?? DateTime.MinValue).ToList();
+            var locations = command.TrackPoints.OrderBy(l => l?.Timestamp ?? l?.RecordedAt ?? DateTime.MinValue).ToList();
 
             using var scope = mScopeFactory.CreateScope();
             var repository = scope.ServiceProvider.GetRequiredService<IRepository>();

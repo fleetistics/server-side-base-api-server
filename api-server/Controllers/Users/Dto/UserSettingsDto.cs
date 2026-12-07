@@ -4,8 +4,6 @@ namespace api_server.Users
 {
 	public class UserSettingsDto
 	{
-		public UserSettingsDto() { }
-
 		public UserSettingsDto(UserSettings model)
 		{
 			Name = model.Name;

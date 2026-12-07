@@ -31,11 +31,11 @@ namespace api_server.Controllers.Contacts.Dto
 	}
 
 	/// <summary>One activity in a list.</summary>
-	public class ActivityRowDto
+	public class ActivityDto
 	{
 		public int Id { get; set; }
 		public short TypeId { get; set; }
-		public string Subject { get; set; } = default!;
+		public required string Subject { get; set; }
 		public string? Notes { get; set; }
 		public short PriorityId { get; set; }
 		public short StatusId { get; set; }
@@ -57,11 +57,6 @@ namespace api_server.Controllers.Contacts.Dto
 		public int? OccurrenceNumber { get; set; }
 		public int? OccurrenceCount { get; set; }
 		public bool IsPrivate { get; set; }
-	}
-
-	/// <summary>One activity with the rule of its series.</summary>
-	public class ActivityDto : ActivityRowDto
-	{
 		public ActivityRecurrenceDto? Recurrence { get; set; }
 	}
 
@@ -70,7 +65,7 @@ namespace api_server.Controllers.Contacts.Dto
 	{
 		/// <summary>An ActivityType id.</summary>
 		public short TypeId { get; set; }
-		[MaxLength(200)] public string Subject { get; set; } = "";
+		[MaxLength(200)] public required string Subject { get; set; }
 		[MaxLength(8000)] public string? Notes { get; set; }
 		/// <summary>An ActivityPriority id; 2 Normal when not sent.</summary>
 		public short? PriorityId { get; set; }

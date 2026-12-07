@@ -12,14 +12,14 @@ namespace api_server.Auth.Dto
         /// 
         [Required]
         [MaxLength(256)]
-        public string Identifier { get; set; }
+        public required string Identifier { get; set; }
     }
 
     
 
     public class ResetPasswordData
     {
-        public string ResetKey { get; set; } = string.Empty;
-        public string NewPassword { get; set; } = string.Empty;
+        public required string ResetKey { get; set; }
+        public required string NewPassword { get; set; }
     }
 }

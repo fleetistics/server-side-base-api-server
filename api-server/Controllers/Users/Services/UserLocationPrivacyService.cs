@@ -39,7 +39,7 @@ namespace api_server.Users
 		{
 			var entity = await mRepository.GetQueryable<UserLocationPrivacy>(e => e.UserId == userId)
 				.FirstOrDefaultAsync(cancellationToken);
-            mLogger.LogInformation($"PatchUserLocationPrivacyAsync: userId={userId}, patch.PrivacyMode={patch.PrivacyMode} {JsonHelper.ToJsonIndentedString(entity)}");
+            mLogger.LogInformation($"PatchUserLocationPrivacyAsync: userId={userId}, patch.PrivacyMode={patch.PrivacyMode} {(entity != null ? JsonHelper.ToJsonIndentedString(entity) : "null")}");
 
 			if (entity == null)
 			{

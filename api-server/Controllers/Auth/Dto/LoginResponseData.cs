@@ -8,8 +8,8 @@ namespace api_server.Auth.Dto
         public int? RotationCounter { get; set; }
         public string? SessionKey { get; set; }
 
-        public string AccessToken { get; set; } = string.Empty;
+        public required string AccessToken { get; set; }
 
-        public UserSessionInfoDto UserSessionInfo { get; set; }
+        public UserSessionInfoDto UserSessionInfo { get; set; } = new UserSessionInfoDto();
     }
 }

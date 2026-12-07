@@ -9,9 +9,9 @@ namespace api_server.Auth.Dto
 
         public string? SessionKey { get; set; }
 
-        
 
-        public ClientSideInfo ClientSideInfo { get; set; }
+
+        public ClientSideInfo ClientSideInfo { get; set; } = new();
 
     }
 }

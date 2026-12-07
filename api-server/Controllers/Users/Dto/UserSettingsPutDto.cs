@@ -4,7 +4,7 @@ namespace api_server.Users
 {
 	public class UserSettingsPutDto
 	{
-		public string Name { get; set; }
+		public required string Name { get; set; }
 
 		/// <summary>A null Value marks this tier reset - falls through to the next broader tier.</summary>
 		[MeaningfulNull]

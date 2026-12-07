@@ -49,7 +49,7 @@ namespace api_server.Controllers.Contacts.Dto
 	public class ContactCompanyRowDto
 	{
 		public int Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required string Name { get; set; }
 		/// <summary>A CompanyType id; 5 (Internal) for the caller's own company.</summary>
 		public short TypeId { get; set; }
 		public string? Industry { get; set; }
@@ -73,7 +73,7 @@ namespace api_server.Controllers.Contacts.Dto
 	public class ContactCompanyDto
 	{
 		public int Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required string Name { get; set; }
 		public short StatusId { get; set; }
 		public short TypeId { get; set; }
 		public bool IsOwnCompany { get; set; }
@@ -105,7 +105,7 @@ namespace api_server.Controllers.Contacts.Dto
 	/// <summary>Creates a company contact, or replaces the fields of one. A field left out on update is cleared, so send the whole form.</summary>
 	public class SaveContactCompanyDto
 	{
-		[Required, MaxLength(200)] public string Name { get; set; } = default!;
+		[Required, MaxLength(200)] public required string Name { get; set; }
 		/// <summary>1 Customer, 2 Vendor, 3 Partner, 4 Affiliate. Ignored for the caller's own company.</summary>
 		public short? TypeId { get; set; }
 		/// <summary>1 Active, 13 Suspended, 14 Archived (final: an archived company cannot be changed). Ignored for the caller's own company and left as it is when not sent.</summary>
@@ -139,7 +139,7 @@ namespace api_server.Controllers.Contacts.Dto
 	public class ContactPersonRowDto
 	{
 		public int Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required string Name { get; set; }
 		/// <summary>True for a member of the caller's own company (managed in User Management, not edited here).</summary>
 		public bool IsEmployee { get; set; }
 		/// <summary>A ContactType id: 1 Contact, 2 Vendor, 3 Partner. Null for an employee.</summary>
@@ -162,7 +162,7 @@ namespace api_server.Controllers.Contacts.Dto
 	public class ContactPersonDto
 	{
 		public int Id { get; set; }
-		public string Name { get; set; } = default!;
+		public required string Name { get; set; }
 		public bool IsEmployee { get; set; }
 		public string? FirstName { get; set; }
 		public string? LastName { get; set; }

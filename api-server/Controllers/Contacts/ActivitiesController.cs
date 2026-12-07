@@ -34,7 +34,7 @@ namespace api_server.Controllers.Contacts
 		/// Unix seconds), type, priority, status and creator.
 		/// </summary>
 		[HttpGet("/api/contacts/activities")]
-		[ProducesResponseType(typeof(IReadOnlyList<ActivityRowDto>), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(IReadOnlyList<ActivityDto>), StatusCodes.Status200OK)]
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		public async Task<IActionResult> GetActivities([FromQuery] ActivityListQuery query, CancellationToken cancellationToken)
 		{
