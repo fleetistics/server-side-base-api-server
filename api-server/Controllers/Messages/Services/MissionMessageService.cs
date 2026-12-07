@@ -51,7 +51,7 @@ namespace api_server.Messages
 			mRepository.Create(entity);
 			await mRepository.SaveAsync(cancellationToken);
 
-			return new UserMessageWithReadStatusDto(entity);
+			return new UserMessageWithReadStatusDto(entity, null);
 		}
 
 		public async Task<bool> SetMessageReadStatusAsync(int userId, int? companyId, int messageId, CancellationToken cancellationToken)
@@ -77,13 +77,12 @@ namespace api_server.Messages
 					UserMessageId = messageId,
 					UserId = userId,
 					StatusId = UserMessage2UserStatus.Read,
-					LatestUpdate = now
+					IsStarred = false
 				});
 			}
 			else if (link.StatusId != UserMessage2UserStatus.Read)
 			{
 				link.StatusId = UserMessage2UserStatus.Read;
-				link.LatestUpdate = now;
 			}
 			else
 			{

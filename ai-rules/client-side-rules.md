@@ -13,6 +13,8 @@ A copy of this file is kept in the `ai-rules` folder of all three repos; keep th
 
 
 *********** new part ********************
+all logic is grouped by areas recognized 
+
 
 client side uses Redux/RTK for api
 
@@ -22,7 +24,7 @@ all dto must be taken from server side by "node --use-system-ca scripts/generate
 and referneced from src\client-side.Commons\dataLayer\open-api\models
 
 
-ui pages must be gouped by areas and placed to D:\work\clients\Fleetistics\new-gen\client-side-base-portal\src\pages\migration with areas as subfolder
+ui pages must be grouped by areas and placed to D:\work\clients\Fleetistics\new-gen\client-side-base-portal\src\pages\migration with areas as subfolder
 route must be area/page-name
 
 all components that can be reasonable reused between pages or withing a single page must be placed to D:\work\clients\Fleetistics\new-gen\client-side-base-portal\src\pages-components\migration

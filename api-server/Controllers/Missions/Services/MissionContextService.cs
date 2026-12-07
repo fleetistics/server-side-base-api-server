@@ -248,10 +248,10 @@ namespace api_server.Missions
 				.Select(m => new
 				{
 					Message = m,
-					ReadStatusId = m.UserMessage2Users.Where(r => r.UserId == currentUserId).Select(r => (short?)r.StatusId).FirstOrDefault()
+					UserMessage2User = m.UserMessage2Users.Where(r => r.UserId == currentUserId).FirstOrDefault()
 				})
 				.ToListAsync(cancellationToken);
-			return rows.Select(r => new UserMessageWithReadStatusDto(r.Message) { UserReadStatusId = r.ReadStatusId }).ToList();
+			return rows.Select(r => new UserMessageWithReadStatusDto(r.Message, r.UserMessage2User)).ToList();
 		}
 
 		/// <summary>The users with the given ids; with <paramref name="since"/>, only those changed after it.</summary>
