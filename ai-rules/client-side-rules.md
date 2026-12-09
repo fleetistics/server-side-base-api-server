@@ -10,31 +10,45 @@ pulled into both apps.
 The server half of the same contract is in `server-side-base-api-server/ai-rules/controllers-business-logic.md` §7.
 A copy of this file is kept in the `ai-rules` folder of all three repos; keep them identical.
 
+## 0. Where new code goes (portal migration)
 
+New work is grouped by **areas**.  Each `migration` folder below has an `areas/<area>/`
+subfolder for code of one area and a `common/` subfolder for code that several areas use.
 
-*********** new part ********************
-all logic is grouped by areas recognized 
+| What | Where (paths under `client-side-base-portal/src/`) |
+|---|---|
+| Pages | `pages/migration/<area>/<page-name>.tsx` |
+| Components used by one area (including the parts of a single page) | `pages-components/migration/areas/<area>/` |
+| Components used by several pages of different areas | `pages-components/migration/common/` |
+| Non-UI logic used only by the portal (services, helpers, state) | `portal.Commons/migration/areas/<area>/`, or `common/` |
+| Non-UI logic both apps need | `client-side.Commons/migration/areas/<area>/`, or `common/` |
+| Data layer: endpoints and their hooks (RTK Query) | `client-side.Commons/dataLayer/api/migration/<area>/<resource>Api.ts` (§1, §2) |
+| Generated DTOs | `client-side.Commons/dataLayer/open-api/models/` (§2.3) |
+| App types built on the DTOs (extra fields or logic, like `dataLayer/model/user/edit-user.ts`) | `client-side.Commons/dataLayer/model/<area>/` |
+| Global styling: theme tokens, global classes, Tailwind variants | `styles/globals.css` |
 
-
-client side uses Redux/RTK for api
-
-all data layer logic are in `client-side.Commons/dataLayer`
-data hooks are in api folder, custom
-all dto must be taken from server side by "node --use-system-ca scripts/generate-api-codegen.cjs" or similar and never created manually
-and referneced from src\client-side.Commons\dataLayer\open-api\models
-
-
-ui pages must be grouped by areas and placed to D:\work\clients\Fleetistics\new-gen\client-side-base-portal\src\pages\migration with areas as subfolder
-route must be area/page-name
-
-all components that can be reasonable reused between pages or withing a single page must be placed to D:\work\clients\Fleetistics\new-gen\client-side-base-portal\src\pages-components\migration
-common components that can be reused between pages/areas must be placed to common subfolder 
-in page components or components with single area must placed to areas/<areaname> subfolder
-do not create componets with a couple of lines in it just to create a name for some small section or if it is used once
-
-styling part must be placed to D:\work\clients\Fleetistics\new-gen\client-side-base-portal\src\styles
-
-*****************************************
+1. **Pages and routes.** The router makes one route per file in `src/pages`, and the URL is the file path
+   (`src/lib/page-ids.ts`, `pageIdOf`). The route of a migrated page must be `<area>/<page-name>`. Today `pageIdOf`
+   keeps the folder path, so `pages/migration/<area>/<page-name>.tsx` would open at `/migration/<area>/<page-name>`;
+   the `migration/` prefix must be dropped there before the first migrated page is added. The same path is the page
+   id that Portal Admin > Pages sends to the server registry and that menu items point to.
+2. **Data layer.** All API calls go through Redux Toolkit / RTK Query, and all data-layer code lives in
+   `client-side.Commons/dataLayer`: the endpoints and their generated hooks in `api/`, the app types in `model/`.
+   Pages and components use the hooks; they do not contain request logic.
+3. **DTOs are generated, never written by hand.** Request and response types come only from the server's OpenAPI
+   document: `pnpm generate:api:codegen` (portal: `scripts/generate-api-codegen.cjs`; BLT runs the copy in
+   `client-side.Commons/scripts/generate-api-codegen.js`). Import them from `dataLayer/open-api/models` (or the
+   `dataLayer/open-api` index). Only the models are generated; there are no generated services.
+4. **Components.** Make a component when it is reused, or when it is a real unit of a page (a dialog, a list row, a
+   panel). Do not make a component of a few lines only to give a name to a small section that is used once. Build on
+   the existing UI kit (`components/fromDesign/ui`, shadcn) and form fields (`components/form`) instead of writing new
+   base controls.
+5. **Styling.** Components are styled with Tailwind classes that use the theme tokens of `styles/globals.css`. Shared
+   styling (a new token, a global class or variant) goes into `styles/globals.css`; do not add CSS files next to
+   components or inline `style={{...}}` objects.
+6. **Existing endpoints.** An endpoint that existed when the migration started can be reused as it is. If it needs a
+   change, do not make it: explain what has to change, why, and which existing pages and code it affects, and wait for
+   the decision.
 
 ## 1. Where API code lives
 
@@ -42,31 +56,26 @@ styling part must be placed to D:\work\clients\Fleetistics\new-gen\client-side-b
 |---|---|
 | Base query, auth token, 401 refresh, retries, trace header (shared; new work does not change it, §4) | `src/client-side.Commons/dataLayer/core/apiSlice.ts` |
 | Reading errors (the only place that looks inside an error) | `src/client-side.Commons/dataLayer/core/apiError.ts` |
-| Endpoints, one file per server controller / resource | `src/client-side.Commons/dataLayer/api/<area>/<resource>Api.ts` |
-
-new endpoints are placed to `src/client-side.Commons/dataLayer/api/migration/<area>/<resource>Api.ts` |
-
+| Endpoints that existed before the migration, one file per server controller / resource | `src/client-side.Commons/dataLayer/api/<area>/<resource>Api.ts` |
+| New endpoints | `src/client-side.Commons/dataLayer/api/migration/<area>/<resource>Api.ts` |
 | Generated request and response types (do not edit) | `src/client-side.Commons/dataLayer/open-api/models/*` (`pnpm generate:api:codegen`) |
 | Narrowed app types built on the generated ones | `src/client-side.Commons/dataLayer/model/<area>/*` (`Concrete<>` / `NonNull<>` from `core/apiTypes.ts`) |
 | Showing errors to the user (shared) | `ShowApiError` / `ShowApiErrorAlert` (`client-side.Commons/lib/show-api-error.ts`), `ParseFormException` (`client-side.Commons/helpers/form-helper.ts`) |
-| How a toast / alert looks (per app) | portal: `client-side.Impl/lib/global-toast-impl.ts` (sonner), `<FormError>` (`components/form/form-error.tsx`); BLT: `app.Commons/lib/global-toast-impl.ts`, `global-alert-impl.ts` |
-
-endpoint existed on the moment of migration can be reused. any required update must be justified, analyzed how existed code is affected and be changed, 
-it should be explained-reported  and I will make decision
+| How a toast / alert looks (per app) | portal: `client-side.Impl/lib/global-toast-impl.ts` (sonner), `global-alert-impl.ts` with `global-alert-host.tsx`, `<FormError>` (`components/form/form-error.tsx`); BLT: `app.Commons/lib/global-toast-impl.ts`, `global-alert-impl.ts` |
 
 
 ## 2. Defining endpoints
 
 1. Every call goes through RTK Query: `apiSlice.injectEndpoints({ endpoints: (builder) => ({ ... }) })` in the
-   area's `*Api.ts` file. Pages use the generated hooks (`useGetXQuery`, `useXMutation`). Never call `fetch`, axios
-   or the generated `open-api/services` directly from a page or component. The existing exceptions
+   area's `*Api.ts` file. Pages use the generated hooks (`useGetXQuery`, `useXMutation`). Never call `fetch` or axios
+   directly from a page or component. The existing exceptions
    (`missionContextService`, the media uploader / outbox) keep their own handling and are not a pattern for new code.
 2. URL: `APP_CONFIG.BASE_API_URL + '<path>'` (or a constant in `APP_URLS`), matching the server route exactly.
 3. Types: request and response types come from `dataLayer/open-api/models`. After a server DTO changes, run
    `pnpm generate:api:codegen` and fix the type errors. Do not hand-write a type that the generator produces.
    Narrow fields the server always sends with `Concrete<T, K>`.
 4. Each `*Api.ts` file starts with a comment naming the server controller and route, and listing its **error
-   statuses and error codes** (as `rolesApi.ts` does). Each endpoint comment says what success returns (`200` DTO,
+   statuses and error codes** (`rolesApi.ts` lists the statuses and their reasons; add the `code` values). Each endpoint comment says what success returns (`200` DTO,
    `201` DTO, `204` nothing).
 5. Cache: every query has `providesTags` and every mutation `invalidatesTags`. New tag types must be added to
    `tagTypes` in `apiSlice.ts` (`injectEndpoints` cannot add them).
@@ -196,7 +205,9 @@ Rules:
 
 ## 8. Checklist: new API-backed page, screen or dialog (either app)
 
-- [ ] Endpoints in `client-side.Commons/dataLayer/api/<area>/<resource>Api.ts` via `apiSlice.injectEndpoints`, types from `open-api/models`
+- [ ] Files in the area folders of §0; page route `<area>/<page-name>`
+- [ ] Endpoints in `client-side.Commons/dataLayer/api/migration/<area>/<resource>Api.ts` via `apiSlice.injectEndpoints`, types from `open-api/models` (generated, never hand-written)
+- [ ] Existing endpoints reused as they are; any change to one proposed first (§0.6)
 - [ ] File header lists the controller, route, statuses and error codes; tags declared and used
 - [ ] No direct `fetch` / `error.data` in pages; errors read only through `apiError.ts`
 - [ ] Idempotent creates send one `Idempotency-Key` per user action; other POSTs document what a repeat answers

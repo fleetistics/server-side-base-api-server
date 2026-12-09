@@ -3,7 +3,7 @@
 
     public class CompanyKind
     {
-        public const short Client = 1;
+        public const short Account = 1;
         public const short ContactsEntry = 2;
         public const short SingleMissionHolder = 3;
         public const short PublicUserCompany = 4;
