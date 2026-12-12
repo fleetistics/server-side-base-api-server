@@ -63,6 +63,10 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			// Not in GpsDeviceConfiguration: the feeders' context shares that one and does not map the type table.
 			modelBuilder.Entity<GpsDevice>()
 				.HasOne<GpsDeviceType>().WithMany().HasForeignKey(e => e.TypeId).OnDelete(DeleteBehavior.Restrict);
+			// The company map context (companyMapContext_spec.md section 9): changed devices of a company, and the phones of its users.
+			// Here, not in GpsDeviceConfiguration: the feeders' context shares that one.
+			modelBuilder.Entity<GpsDevice>().HasIndex(e => new { e.CompanyId, e.LatestUpdate });
+			modelBuilder.Entity<GpsDevice>().HasIndex(e => e.UserId);
 			// The mobile_gps_device and mobile_gps_device_provider tables are no longer mapped: their rows were
 			// copied into gps_device (same ids). The tables stay in the database for one release as a safety net.
 		}

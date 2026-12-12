@@ -68,6 +68,8 @@ namespace api_server.core
 				.AddScoped<ITeamService, TeamService>()
 				.AddScoped<api_server.Missions.IMissionService, api_server.Missions.MissionService>()
 				.AddScoped<api_server.Missions.IMissionContextService, api_server.Missions.MissionContextService>()
+				.AddScoped<api_server.CompanyMap.ICompanyMapContextService, api_server.CompanyMap.CompanyMapContextService>()
+				.AddScoped<api_server.CompanyMap.ICompanyMapDetailsService, api_server.CompanyMap.CompanyMapDetailsService>()
 				.AddScoped<api_server.Missions.IUserFavoriteService, api_server.Missions.UserFavoriteService>()
 				.AddSingleton<api_server.Missions.MissionContextStore>()
 				.AddSingleton<api_server.Missions.IMissionContextStore>(sp => sp.GetRequiredService<api_server.Missions.MissionContextStore>())

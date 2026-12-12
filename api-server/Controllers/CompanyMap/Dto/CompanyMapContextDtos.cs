@@ -1,0 +1,117 @@
+using System.Diagnostics.CodeAnalysis;
+using db_model.Gps;
+using db_model.Map;
+using db_model.UserManagement;
+
+namespace api_server.CompanyMap
+{
+	/// <summary>Body of POST /api/company/map-context (see companyMapContext_spec.md). Both fields are omitted for a full reload.</summary>
+	public class CompanyMapContextRequest
+	{
+		/// <summary>The DbLastUpdate of the previous answer (unix ms).</summary>
+		public long? DbLastUpdate { get; set; }
+
+		/// <summary>The MemberSetHash of the last answer that carried one. Opaque: sent back unchanged.</summary>
+		public string? MemberSetHash { get; set; }
+	}
+
+	/// <summary>A member of the company as the map needs them: no contact data and no government id image.</summary>
+	public class MapUserDto
+	{
+		public MapUserDto() { }
+
+		[SetsRequiredMembers]
+		public MapUserDto(User user, string? avatarUrl)
+		{
+			Id = user.Id;
+			DisplayName = user.DisplayName;
+			AvatarUrl = avatarUrl;
+			StatusId = user.StatusId;
+			IconKeyOnMap = user.IconKeyOnMap;
+		}
+
+		public required int Id { get; set; }
+		public required string DisplayName { get; set; }
+		public string? AvatarUrl { get; set; }
+		/// <summary>A row that is not Active removes the user from the map.</summary>
+		public required short StatusId { get; set; }
+		public short? IconKeyOnMap { get; set; }
+	}
+
+	/// <summary>A fleet device of the company, or the phone of one of its users.</summary>
+	public class MapDeviceDto
+	{
+		public MapDeviceDto() { }
+
+		[SetsRequiredMembers]
+		public MapDeviceDto(GpsDevice device)
+		{
+			Id = device.Id;
+			Name = device.Name;
+			SerialNumber = device.SerialNumber;
+			AssetTypeId = device.AssetTypeId;
+			TypeId = device.TypeId;
+			UserId = device.UserId;
+			StatusId = device.StatusId;
+		}
+
+		public required int Id { get; set; }
+		/// <summary>Optional: the client falls back to <see cref="SerialNumber"/> for the label.</summary>
+		public string? Name { get; set; }
+		public required string SerialNumber { get; set; }
+		public int? AssetTypeId { get; set; }
+		public int? TypeId { get; set; }
+		/// <summary>Set for a phone: the user it belongs to.</summary>
+		public int? UserId { get; set; }
+		/// <summary>A row that is not Active removes the device from the map.</summary>
+		public required short StatusId { get; set; }
+	}
+
+	/// <summary>Map state of one device with privacy applied: a hidden one has no coordinates.</summary>
+	public class CompanyMapDeviceStateDto
+	{
+		public CompanyMapDeviceStateDto() { }
+
+		[SetsRequiredMembers]
+		public CompanyMapDeviceStateDto(GpsDeviceMapState state, bool isHidden)
+		{
+			GpsDeviceId = state.GpsDeviceId;
+			StatusId = state.StatusId;
+			IsHidden = isHidden;
+			LatestUpdate = state.LatestUpdate;
+			if (isHidden) return;
+			Latitude = state.Location.Y;
+			Longitude = state.Location.X;
+			ActivityStatusId = state.ActivityStatusId;
+			Speed = state.Speed;
+			Dir = state.Dir;
+		}
+
+		public required int GpsDeviceId { get; set; }
+		/// <summary>Null when <see cref="IsHidden"/>: a private position never leaves the server.</summary>
+		public double? Latitude { get; set; }
+		public double? Longitude { get; set; }
+		public short? ActivityStatusId { get; set; }
+		public float? Speed { get; set; }
+		public short? Dir { get; set; }
+		public required DateTime LatestUpdate { get; set; }
+		/// <summary>A <see cref="GpsDeviceMapStatus"/> value.</summary>
+		public required short StatusId { get; set; }
+		/// <summary>True when location privacy hides the device: the client draws no marker.</summary>
+		public required bool IsHidden { get; set; }
+	}
+
+	public class CompanyMapContextDelta
+	{
+		/// <summary>The cursor for the next request (unix ms).</summary>
+		public required long DbLastUpdate { get; set; }
+		/// <summary>True on a full reload: the client replaces all of its state.</summary>
+		public bool? DoReloadAll { get; set; }
+		public List<MapUserDto>? Users { get; set; }
+		public List<MapDeviceDto>? Devices { get; set; }
+		public List<CompanyMapDeviceStateDto>? DeviceMapStates { get; set; }
+		/// <summary>Present only when the member set differs from the client's; always together with <see cref="MemberSetHash"/>.</summary>
+		public List<int>? MemberIds { get; set; }
+		public string? MemberSetHash { get; set; }
+	}
+}

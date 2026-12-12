@@ -1342,6 +1342,10 @@ namespace main_database.Migrations
 
                     b.HasIndex("TypeId");
 
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CompanyId", "LatestUpdate");
+
                     b.HasIndex("ProviderId", "SerialNumber")
                         .IsUnique()
                         .HasFilter("\"ProviderId\" = 4");
@@ -1620,6 +1624,8 @@ namespace main_database.Migrations
                     b.HasKey("GpsDeviceId");
 
                     b.HasIndex("CompanyId");
+
+                    b.HasIndex("LatestUpdate");
 
                     b.ToTable("gps_device_map_state", (string)null);
 
@@ -2677,11 +2683,13 @@ namespace main_database.Migrations
 
                     b.HasIndex("AvatarImageId");
 
-                    b.HasIndex("CompanyId");
-
                     b.HasIndex("GovIDImageId");
 
                     b.HasIndex("UserName");
+
+                    b.HasIndex("CompanyId", "LatestUpdate");
+
+                    b.HasIndex("CompanyId", "StatusId");
 
                     b.ToTable("user", (string)null);
                 });

@@ -22,6 +22,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			// Here, not in GpsDeviceMapStateConfiguration: only this context owns the table and its constraints.
 			modelBuilder.Entity<GpsDeviceMapState>()
 				.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			// The company map context reads the states changed since the cursor (companyMapContext_spec.md section 9).
+			modelBuilder.Entity<GpsDeviceMapState>().HasIndex(e => e.LatestUpdate);
 		}
 	}
 }

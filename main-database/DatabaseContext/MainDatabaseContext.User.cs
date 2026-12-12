@@ -34,6 +34,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				}
 				// Not unique: only Active users hold a name, an Inactive account may share it with a newer one.
 				entity.HasIndex(e => e.UserName);
+				// The company map context (companyMapContext_spec.md section 9): the member list and the changed-since query.
+				entity.HasIndex(e => new { e.CompanyId, e.StatusId });
+				entity.HasIndex(e => new { e.CompanyId, e.LatestUpdate });
 
 				entity.HasOne(e => e.AvatarImage).WithMany().HasForeignKey(e => e.AvatarImageId);
                 entity.HasOne(e => e.GovIDImage).WithMany().HasForeignKey(e => e.GovIDImageId);
