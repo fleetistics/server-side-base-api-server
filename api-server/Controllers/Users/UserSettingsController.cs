@@ -14,7 +14,7 @@ namespace api_server.Users
 		[ProducesResponseType(typeof(List<UserSettingsDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetUserSettings([FromQuery] short clientApplicationId, [FromQuery] short clientDevicePlatformId, CancellationToken cancellationToken)
 		{
-			var result = await mUserSettings.GetUserSettingsAsync(UserId, clientApplicationId, clientDevicePlatformId, cancellationToken);
+			var result = await mUserSettings.GetUserSettingsAsync(UserId, CompanyId, clientApplicationId, clientDevicePlatformId, cancellationToken);
 			return Ok(result);
 		}
 

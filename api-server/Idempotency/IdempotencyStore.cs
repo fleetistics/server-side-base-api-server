@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Caching.Memory;
-using System.Collections.Concurrent;
 
 namespace api_server.Idempotency
 {
@@ -8,11 +7,18 @@ namespace api_server.Idempotency
 		private static readonly TimeSpan Ttl = TimeSpan.FromHours(24);
 
 		private readonly IMemoryCache mCache;
-		private readonly ConcurrentDictionary<string, SemaphoreSlim> mLocks = new();
+		private readonly Dictionary<string, LockEntry> mLocks = new();
 
 		public IdempotencyStore(IMemoryCache cache)
 		{
 			mCache = cache;
+		}
+
+		/// <summary>One semaphore per key plus the number of requests holding or waiting on it. The entry leaves the dictionary only when that number reaches 0.</summary>
+		public sealed class LockEntry
+		{
+			public SemaphoreSlim Semaphore { get; } = new(1, 1);
+			internal int Users;
 		}
 
 		public bool TryGetResponse(string key, out CachedResponse? response)
@@ -25,17 +31,24 @@ namespace api_server.Idempotency
 			mCache.Set(key, response, Ttl);
 		}
 
-		public SemaphoreSlim GetLock(string key)
+		/// <summary>Takes a place on the key's entry (it counts as a user until <see cref="ReleaseLock"/>). Pass the same entry back to <see cref="ReleaseLock"/>.</summary>
+		public LockEntry GetLock(string key)
 		{
-			return mLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+			lock (mLocks)
+			{
+				if (!mLocks.TryGetValue(key, out var entry)) mLocks[key] = entry = new LockEntry();
+				entry.Users++;
+				return entry;
+			}
 		}
 
-		public void ReleaseLock(string key)
+		/// <summary>Gives the place back. Pass <paramref name="held"/> true after the semaphore was acquired (it is released first), false when the wait was cancelled.</summary>
+		public void ReleaseLock(string key, LockEntry entry, bool held)
 		{
-			if (mLocks.TryGetValue(key, out var semaphore))
+			if (held) entry.Semaphore.Release();
+			lock (mLocks)
 			{
-				semaphore.Release();
-				mLocks.TryRemove(key, out _);
+				if (--entry.Users == 0) mLocks.Remove(key);
 			}
 		}
 	}

@@ -192,7 +192,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
                 DbAdapter = DbAdapter.Postgres,
                 // Model-seeded (HasData) rows that code and foreign keys depend on: wiping them would break every
                 // test that creates a device with a TypeId.
-                TablesToIgnore = [new Respawn.Graph.Table("gps_device_type"), new Respawn.Graph.Table("gps_asset_type")],
+                TablesToIgnore = [new Respawn.Graph.Table("gps_device_type"), new Respawn.Graph.Table("gps_asset_type"), new Respawn.Graph.Table("org_unit_level"), new Respawn.Graph.Table("org_role"), new Respawn.Graph.Table("asset_type"), new Respawn.Graph.Table("asset_status"), new Respawn.Graph.Table("asset_ownership"), new Respawn.Graph.Table("asset_meter_kind"), new Respawn.Graph.Table("asset_turnover_kind"), new Respawn.Graph.Table("asset_warranty_type"), new Respawn.Graph.Table("org_transfer_kind"), new Respawn.Graph.Table("cmp_kpi_goal"), new Respawn.Graph.Table("bill_product_category"), new Respawn.Graph.Table("bill_pricing_unit"), new Respawn.Graph.Table("bill_service_level"), new Respawn.Graph.Table("bill_document_type"), new Respawn.Graph.Table("bill_document_status"), new Respawn.Graph.Table("bill_document_context"), new Respawn.Graph.Table("bill_payment_term"), new Respawn.Graph.Table("bill_shipping_method"), new Respawn.Graph.Table("bill_payment_method"), new Respawn.Graph.Table("bill_document_event_type"), new Respawn.Graph.Table("sales_pipeline_stage"), new Respawn.Graph.Table("sales_temperature"), new Respawn.Graph.Table("sales_opportunity_stage")],
             });
         }
 

@@ -1,5 +1,5 @@
 -- Loads the portal's navigation tree into application_menu_item for menu 1 ("Main").
--- Source: client-side-base-portal/src/data/nav-data.ts (NAV). Generated from that file: 110 items, depth-first.
+-- Source: client-side-base-portal/src/data/nav-data.ts (NAV). Generated from that file: 111 items (Organization added in step 5), depth-first.
 --
 --   Title     NavItem.name
 --   Icon      NavItem.icon (the portal's icon name, e.g. 'Clipboard')
@@ -86,18 +86,18 @@ BEGIN
 		('add-ons/driver-manager/hiring', 'add-ons/driver-manager', 'Hiring Pipeline', 'Briefcase', 4, '/add-ons/driver-manager/hiring'),
 		('add-ons/driver-manager/background', 'add-ons/driver-manager', 'Checks', 'Shield', 5, '/add-ons/driver-manager/background'),
 		('add-ons/driver-manager/training', 'add-ons/driver-manager', 'Training', 'GraduationCap', 6, '/add-ons/driver-manager/training'),
-		('add-ons/fleet', 'add-ons', 'Fleet', 'Truck', 3, '/add-ons/fleet'),
+		('add-ons/fleet', 'add-ons', 'Fleet', 'Truck', 3, '/fleet-management/status'),
 		('add-ons/fleet/work-orders', 'add-ons/fleet', 'Maintenance Order', 'FileText', 1, '/add-ons/fleet/work-orders'),
-		('add-ons/fleet/reports', 'add-ons/fleet', 'Reports', 'FileText', 2, '/add-ons/fleet/reports'),
+		('add-ons/fleet/reports', 'add-ons/fleet', 'Reports', 'FileText', 2, '/fleet-management/reports'),
 		('add-ons/fleet/incidents', 'add-ons/fleet', 'Incident Management', 'AlertTriangle', 3, '/add-ons/fleet/incidents'),
 		('add-ons/fleet/maintenance', 'add-ons/fleet', 'Maintenance', 'Wrench', 4, '/add-ons/fleet/maintenance'),
 		('add-ons/fleet/technicians', 'add-ons/fleet', 'Technicians', 'Users', 5, '/add-ons/fleet/technicians'),
-		('add-ons/fleet/administration', 'add-ons/fleet', 'Administration', 'Settings', 6, '/add-ons/fleet/administration'),
+		('add-ons/fleet/administration', 'add-ons/fleet', 'Administration', 'Settings', 6, '/fleet-management/administration'),
 		('add-ons/fleet/groups', 'add-ons/fleet', 'Groups', 'Folder', 7, '/add-ons/fleet/groups'),
 		('add-ons/fleet/geofences', 'add-ons/fleet', 'Geofences', 'MapPin', 8, '/add-ons/fleet/geofences'),
 		('add-ons/form-builder', 'add-ons', 'Form Builder', 'Clipboard', 4, '/add-ons/form-builder'),
-		('add-ons/fuel', 'add-ons', 'Fuel', 'Fuel', 5, '/add-ons/fuel'),
-		('add-ons/fuel/dashboard', 'add-ons/fuel', 'Dashboard', 'Dashboard', 1, '/add-ons/fuel/dashboard'),
+		('add-ons/fuel', 'add-ons', 'Fuel', 'Fuel', 5, '/fleet-management/fuel'),
+		('add-ons/fuel/dashboard', 'add-ons/fuel', 'Dashboard', 'Dashboard', 1, '/fleet-management/fuel'),
 		('add-ons/fuel/transactions', 'add-ons/fuel', 'Fuel Cards', 'CreditCard', 2, '/add-ons/fuel/transactions'),
 		('add-ons/fuel/reports', 'add-ons/fuel', 'Reports', 'FileText', 3, '/add-ons/fuel/reports'),
 		('add-ons/inventory', 'add-ons', 'Inventory', 'Package', 6, '/add-ons/inventory'),
@@ -124,18 +124,19 @@ BEGIN
 		('admin/billing/statement', 'admin/billing', 'Statement', 'FileText', 7, '/admin/billing/statement'),
 		('admin/billing/payment-details', 'admin/billing', 'Payment Details', 'CreditCard', 8, '/admin/billing/payment-details'),
 		('admin/billing/e-signature', 'admin/billing', 'e-Signature', 'Edit', 9, '/admin/billing/e-signature'),
-		('admin/configuration', 'admin', 'Configuration', 'Settings', 2, '/admin/configuration'),
-		('admin/communication', 'admin', 'Communication', 'Message', 3, '/admin/communication'),
-		('admin/canned-messages', 'admin', 'Messages', 'Message', 4, '/admin/canned-messages'),
-		('admin/links', 'admin', 'Links', 'ExternalLink', 5, '/admin/links'),
-		('admin/integrations', 'admin', 'Integrations', 'Plug', 6, '/admin/integrations'),
-		('admin/kpi-standards', 'admin', 'KPIs', 'Gauge', 7, '/admin/kpi-standards'),
-		('admin/notifications', 'admin', 'Notifications', 'Bell', 8, '/admin/notifications'),
-		('admin/security', 'admin', 'Security', 'Lock', 9, NULL),
+		('org-structure/organization', 'admin', 'Organization', 'Building', 2, '/org-structure/organization'),
+		('admin/configuration', 'admin', 'Configuration', 'Settings', 3, '/admin/configuration'),
+		('admin/communication', 'admin', 'Communication', 'Message', 4, '/company-management/communication'),
+		('admin/canned-messages', 'admin', 'Messages', 'Message', 5, '/company-management/canned-messages'),
+		('admin/links', 'admin', 'Links', 'ExternalLink', 6, '/company-management/links'),
+		('admin/integrations', 'admin', 'Integrations', 'Plug', 7, '/admin/integrations'),
+		('admin/kpi-standards', 'admin', 'KPIs', 'Gauge', 8, '/company-management/kpi-standards'),
+		('admin/notifications', 'admin', 'Notifications', 'Bell', 9, '/admin/notifications'),
+		('admin/security', 'admin', 'Security', 'Lock', 10, NULL),
 		('admin/security/settings', 'admin/security', 'Settings', 'Settings', 1, '/admin/security/settings'),
 		('admin/security/role-manager', 'admin/security', 'Role Manager', 'UserCog', 2, '/admin/security/role-manager'),
 		('admin/security/audit-log', 'admin/security', 'Audit Log', 'Activity', 3, '/admin/security/audit-log'),
-		('admin/user-management', 'admin', 'User Management', 'Users', 10, '/admin/user-management'),
+		('admin/user-management', 'admin', 'User Management', 'Users', 11, '/admin/user-management'),
 		('portal-admin', NULL, 'Portal Admin', 'Shield', 12, '/portal-admin'),
 		('portal-admin/account-access', 'portal-admin', 'Account Access', 'Shield', 1, '/portal-admin/account-access'),
 		('portal-admin/roles', 'portal-admin', 'Roles', 'UserCog', 2, '/portal-admin/roles'),
@@ -167,7 +168,7 @@ BEGIN
 	RAISE NOTICE 'inserted % items into application_menu_item for menu %', (SELECT count(*) FROM nav_stage), v_menu_id;
 END $$;
 
--- Check: the tree, indented by depth (expect 110 rows, 104 with a Path).
+-- Check: the tree, indented by depth (expect 111 rows, 105 with a Path).
 -- WITH RECURSIVE t AS (
 --     SELECT "Id", "ParentId", "Title", "Path", "OrderBy", 0 AS depth, lpad("OrderBy"::text, 3, '0') AS sort
 --     FROM application_menu_item WHERE "MenuId" = 1 AND "ParentId" IS NULL

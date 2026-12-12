@@ -95,6 +95,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
                 entity.ToTable("user_settings");
                 entity.HasKey(e => new { e.Id });
                 entity.Property(e => e.Id).ValueGeneratedOnAdd();
+                // Step 4: company default rows (UserId null, CompanyId set).
+                entity.HasIndex(e => e.CompanyId);
+                entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
             });
             modelBuilder.Entity<UserEmergencyAlertStatus>(entity =>
             {

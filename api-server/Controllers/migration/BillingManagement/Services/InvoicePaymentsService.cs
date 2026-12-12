@@ -1,0 +1,130 @@
+using api_server.CompanySettings;
+using db_model.BillingManagement;
+using db_model.Companies;
+using exs.Database.Commons.Interfaces;
+using Microsoft.EntityFrameworkCore;
+
+namespace api_server.BillingManagement
+{
+	public interface IInvoicePaymentsService
+	{
+		/// <summary>NoCompany, InvoiceNotFound, Invalid, InvoiceStatusChanged or AmountExceedsBalance on failure; a failure saves nothing and burns no number.</summary>
+		Task<InvoiceResult<InvoiceDto>> RecordAsync(int companyId, int userId, int invoiceId, PaymentCreateDto request, CancellationToken cancellationToken);
+
+		/// <summary>NoCompany, InvoiceNotFound, PaymentNotFound, PaymentStatusChanged or InvoiceStatusChanged on failure.</summary>
+		Task<InvoiceResult<InvoiceDto>> VoidAsync(int companyId, int userId, int invoiceId, int paymentId, InvoiceReasonDto request, CancellationToken cancellationToken);
+	}
+
+	/// <summary>
+	/// Payments of issued invoices. <c>PaidAmount</c> is a guarded running sum: it changes only here, in the same transaction as the <c>bill_payment</c> row it counts, so it is always
+	/// the sum of the valid payments. Record is one guarded UPDATE of the invoice (it waits on the row lock, re-checks the committed balance and matches nothing when it would overpay);
+	/// void is a guarded UPDATE of the payment, then of the invoice. Lock order: invoice row then the PAY counter row; payment row then invoice row. Nothing runs outside a request.
+	/// </summary>
+	public sealed class InvoicePaymentsService : IInvoicePaymentsService
+	{
+		public InvoicePaymentsService(IRepository repository, ICompanySettingsService settings, IDocumentNumberService numbers, IInvoicesService invoices, TimeProvider time)
+		{
+			mRepository = repository;
+			mSettings = settings;
+			mNumbers = numbers;
+			mInvoices = invoices;
+			mTime = time;
+		}
+
+		public async Task<InvoiceResult<InvoiceDto>> RecordAsync(int companyId, int userId, int invoiceId, PaymentCreateDto request, CancellationToken cancellationToken)
+		{
+			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
+			var today = CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _);
+			var doc = await Invoices(companyId).Where(d => d.Id == invoiceId).AsNoTracking().Select(d => new { d.StatusId, d.BuyerCompanyId, d.IssueDate, d.Total, d.PaidAmount, d.WrittenOffAmount }).FirstOrDefaultAsync(cancellationToken);
+			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
+
+			// The 400 rules come before the 409 ones: dates and method.
+			var paymentDate = request.PaymentDate ?? today;
+			var errors = new Dictionary<string, string[]>();
+			if (paymentDate > today) errors["PaymentDate"] = ["PaymentDate must not be after today."];
+			else if (doc.StatusId == BillingDocumentStatus.Issued && paymentDate < doc.IssueDate) errors["PaymentDate"] = ["PaymentDate must not be before the invoice's issue date."];
+			if (!await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id == request.MethodId).AnyAsync(cancellationToken)) errors["MethodId"] = ["Choose a known payment method."];
+			if (errors.Count > 0) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.Invalid, errors);
+			if (doc.StatusId != BillingDocumentStatus.Issued) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceStatusChanged);
+			var amount = request.Amount;
+			if (doc.Total - doc.PaidAmount - doc.WrittenOffAmount < amount) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.AmountExceedsBalance);
+
+			var now = mTime.GetUtcNow().UtcDateTime;
+			var reference = InvoiceRules.Normalize(request.Reference);
+			var note = InvoiceRules.Normalize(request.Note);
+			var db = mRepository.DbContext;
+			var failure = InvoiceOutcome.Done;
+			await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+			{
+				db.ChangeTracker.Clear();
+				failure = InvoiceOutcome.Done;
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				// (1) The guard, one statement: still issued and the balance still covers the amount. It locks the invoice row, so a second payment waits here and is judged against the committed PaidAmount.
+				var rows = await Invoices(companyId).Where(d => d.Id == invoiceId && d.StatusId == BillingDocumentStatus.Issued && d.Total - d.PaidAmount - d.WrittenOffAmount >= amount)
+					.ExecuteUpdateAsync(s => s.SetProperty(d => d.PaidAmount, d => d.PaidAmount + amount), cancellationToken);
+				if (rows != 1)
+				{
+					var status = await Invoices(companyId).Where(d => d.Id == invoiceId).Select(d => d.StatusId).FirstAsync(cancellationToken);
+					failure = status != BillingDocumentStatus.Issued ? InvoiceOutcome.InvoiceStatusChanged : InvoiceOutcome.AmountExceedsBalance;
+					return;
+				}
+				// (2) The number, then the payment and its activity entry, in the same transaction.
+				var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Payment, today.Year, cancellationToken);
+				var payment = new BillingPayment
+				{
+					SellerCompanyId = companyId, BuyerCompanyId = doc.BuyerCompanyId, InvoiceId = invoiceId, Number = number, Amount = amount, PaymentDate = paymentDate, MethodId = request.MethodId,
+					Reference = reference, Note = note, CreatedByUserId = userId, CreationDate = now,
+				};
+				mRepository.Create(payment);
+				await mRepository.SaveAsync(cancellationToken);
+				mRepository.Create(new BillingDocumentEvent { DocumentId = invoiceId, EventTypeId = BillingDocumentEventType.PaymentRecorded, UserId = userId, CreationDate = now, PaymentId = payment.Id, Amount = amount });
+				await mRepository.SaveAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
+			});
+			db.ChangeTracker.Clear();
+			if (failure != InvoiceOutcome.Done) return InvoiceResult<InvoiceDto>.Fail(failure);
+			return await mInvoices.GetAsync(companyId, invoiceId, cancellationToken);
+		}
+
+		public async Task<InvoiceResult<InvoiceDto>> VoidAsync(int companyId, int userId, int invoiceId, int paymentId, InvoiceReasonDto request, CancellationToken cancellationToken)
+		{
+			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
+			if (!await Invoices(companyId).AnyAsync(d => d.Id == invoiceId, cancellationToken)) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
+			var payment = await mRepository.GetQueryable<BillingPayment>(p => p.Id == paymentId && p.InvoiceId == invoiceId && p.SellerCompanyId == companyId).AsNoTracking().Select(p => new { p.Amount }).FirstOrDefaultAsync(cancellationToken);
+			if (payment == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.PaymentNotFound);
+			var amount = payment.Amount;
+			var reason = InvoiceRules.Normalize(request.Reason)!;
+			var now = mTime.GetUtcNow().UtcDateTime;
+			var db = mRepository.DbContext;
+			var failure = InvoiceOutcome.Done;
+			await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+			{
+				db.ChangeTracker.Clear();
+				failure = InvoiceOutcome.Done;
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				// (1) The payment: still valid. Two voids of one payment: the second waits here and matches nothing.
+				var rows = await mRepository.GetQueryable<BillingPayment>(p => p.Id == paymentId && p.InvoiceId == invoiceId && p.SellerCompanyId == companyId && !p.IsVoid)
+					.ExecuteUpdateAsync(s => s.SetProperty(p => p.IsVoid, true).SetProperty(p => p.VoidedAt, (DateTime?)now).SetProperty(p => p.VoidedByUserId, (int?)userId).SetProperty(p => p.VoidReason, reason), cancellationToken);
+				if (rows != 1) { failure = InvoiceOutcome.PaymentStatusChanged; return; }
+				// (2) The invoice: still issued (a closed or void invoice keeps its payments). Leaving without a commit rolls the payment void back.
+				rows = await Invoices(companyId).Where(d => d.Id == invoiceId && d.StatusId == BillingDocumentStatus.Issued)
+					.ExecuteUpdateAsync(s => s.SetProperty(d => d.PaidAmount, d => d.PaidAmount - amount), cancellationToken);
+				if (rows != 1) { failure = InvoiceOutcome.InvoiceStatusChanged; return; }
+				mRepository.Create(new BillingDocumentEvent { DocumentId = invoiceId, EventTypeId = BillingDocumentEventType.PaymentVoided, UserId = userId, CreationDate = now, PaymentId = paymentId, Amount = amount, Note = reason });
+				await mRepository.SaveAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
+			});
+			db.ChangeTracker.Clear();
+			if (failure != InvoiceOutcome.Done) return InvoiceResult<InvoiceDto>.Fail(failure);
+			return await mInvoices.GetAsync(companyId, invoiceId, cancellationToken);
+		}
+
+		private IQueryable<BillingDocument> Invoices(int companyId) => mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Invoice);
+
+		private readonly IRepository mRepository;
+		private readonly ICompanySettingsService mSettings;
+		private readonly IDocumentNumberService mNumbers;
+		private readonly IInvoicesService mInvoices;
+		private readonly TimeProvider mTime;
+	}
+}
