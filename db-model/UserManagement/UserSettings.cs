@@ -9,6 +9,8 @@ namespace db_model.UserManagement
         public int Id { get; set; }
 
         public int? UserId { get; set; }
+        /// <summary>Step 4: with UserId null this row is that company's default (between the user and the global tier); user rows keep it null.</summary>
+        public int? CompanyId { get; set; }
         public required string Name { get; set; }
         public string? Value { get; set; }
 

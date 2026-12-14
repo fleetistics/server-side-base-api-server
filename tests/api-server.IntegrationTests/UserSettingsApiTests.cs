@@ -228,17 +228,95 @@ public sealed class UserSettingsApiTests : IAsyncLifetime
         settings.ShouldNotContain(s => s.Name == "theme");
     }
 
+    // ---- Step 4: the company tier (user > company > global) ----
+
+    [Fact]
+    public async Task GetUserSettings_UserBeatsCompany_CompanyBeatsGlobal()
+    {
+        var (client, companyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        await SeedSettingAsync("units", "\"global\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null);
+        await SeedSettingAsync("units", "\"company\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null, companyId: companyId);
+
+        (await GetSettingsAsync(client)).Single(s => s.Name == "units").Value.ShouldBe("\"company\"");
+
+        await SeedSettingAsync("units", "\"user\"", userId: _fixture.TestUserId, clientApplicationId: null, clientDevicePlatformId: null);
+
+        (await GetSettingsAsync(client)).Single(s => s.Name == "units").Value.ShouldBe("\"user\"");
+    }
+
+    [Fact]
+    public async Task GetUserSettings_CompanyOnly_IsReturned()
+    {
+        var (client, companyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        await SeedSettingAsync("units", "\"company\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null, companyId: companyId);
+
+        (await GetSettingsAsync(client)).Single(s => s.Name == "units").Value.ShouldBe("\"company\"");
+    }
+
+    [Fact]
+    public async Task GetUserSettings_AnotherCompanysRows_AreNeverReturned()
+    {
+        var (_, otherCompanyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        var (client, companyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        companyId.ShouldNotBe(otherCompanyId);
+        await SeedSettingAsync("units", "\"other-company\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null, companyId: otherCompanyId);
+        await SeedSettingAsync("taxRate", "7.5", userId: null, clientApplicationId: null, clientDevicePlatformId: null, companyId: otherCompanyId);
+
+        (await GetSettingsAsync(client)).ShouldNotContain(s => s.Name == "units" || s.Name == "taxRate");
+    }
+
+    [Fact]
+    public async Task GetUserSettings_UserInThePublicCompany_SeesNoRowOfAnotherCompany()
+    {
+        var (_, otherCompanyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        await SeedSettingAsync("units", "\"other-company\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null, companyId: otherCompanyId);
+        var client = await _fixture.CreateAuthenticatedClientAsync();
+
+        (await GetSettingsAsync(client)).ShouldNotContain(s => s.Name == "units");
+    }
+
+    [Fact]
+    public async Task GetUserSettings_CompanyRowWithAnApplicationId_IsIgnored()
+    {
+        var (client, companyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        await SeedSettingAsync("units", "\"company-app\"", userId: null, clientApplicationId: AppId, clientDevicePlatformId: null, companyId: companyId);
+
+        (await GetSettingsAsync(client)).ShouldNotContain(s => s.Name == "units");
+    }
+
+    [Fact]
+    public async Task GetUserSettings_NullUserValue_FallsThroughToCompanyValue()
+    {
+        var (client, companyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        await SeedSettingAsync("units", "\"global\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null);
+        await SeedSettingAsync("units", "\"company\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null, companyId: companyId);
+        await SeedSettingAsync("units", null, userId: _fixture.TestUserId, clientApplicationId: null, clientDevicePlatformId: null);
+
+        (await GetSettingsAsync(client)).Single(s => s.Name == "units").Value.ShouldBe("\"company\"");
+    }
+
+    [Fact]
+    public async Task GetUserSettings_NullCompanyValue_FallsThroughToGlobal()
+    {
+        var (client, companyId) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
+        await SeedSettingAsync("units", "\"global\"", userId: null, clientApplicationId: null, clientDevicePlatformId: null);
+        await SeedSettingAsync("units", null, userId: null, clientApplicationId: null, clientDevicePlatformId: null, companyId: companyId);
+
+        (await GetSettingsAsync(client)).Single(s => s.Name == "units").Value.ShouldBe("\"global\"");
+    }
+
     private async Task<List<SettingResponse>> GetSettingsAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<List<SettingResponse>>(
             $"/api/users/me/settings?clientApplicationId={AppId}&clientDevicePlatformId={PlatformId}"))!;
 
-    private async Task SeedSettingAsync(string name, string? value, int? userId, short? clientApplicationId, short? clientDevicePlatformId)
+    private async Task SeedSettingAsync(string name, string? value, int? userId, short? clientApplicationId, short? clientDevicePlatformId, int? companyId = null)
     {
         await _fixture.QueryDbAsync(async db =>
         {
             db.Set<UserSettings>().Add(new UserSettings
             {
                 UserId = userId,
+                CompanyId = companyId,
                 Name = name,
                 Value = value,
                 ClientApplicationId = clientApplicationId,

@@ -56,7 +56,13 @@ namespace api_server.Idempotency
 			}
 
 			var lockHandle = mStore.GetLock(cacheKey);
-			await lockHandle.WaitAsync(context.HttpContext.RequestAborted);
+			try { await lockHandle.Semaphore.WaitAsync(context.HttpContext.RequestAborted); }
+			catch
+			{
+				// Cancelled wait: give the place back without releasing a semaphore this request never took.
+				mStore.ReleaseLock(cacheKey, lockHandle, held: false);
+				throw;
+			}
 			try
 			{
 				// Re-check after acquiring lock (another request may have just completed)
@@ -80,7 +86,7 @@ namespace api_server.Idempotency
 			}
 			finally
 			{
-				mStore.ReleaseLock(cacheKey);
+				mStore.ReleaseLock(cacheKey, lockHandle, held: true);
 			}
 		}
 	}

@@ -38,6 +38,12 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createAppStructureModel(modelBuilder);
 			createMissionsModel(modelBuilder);
 			createMapIconsModel(modelBuilder);
+			createOrgStructureModel(modelBuilder);
+			createAssetsModel(modelBuilder);
+			createCompanyManagementModel(modelBuilder);
+			createAccountManagementModel(modelBuilder);
+			createBillingManagementModel(modelBuilder);
+			createSalesManagementModel(modelBuilder);
 		}
 	}
 }

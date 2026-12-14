@@ -1,0 +1,240 @@
+using api_server.CompanySettings;
+using db_model.AccountManagement;
+using db_model.BillingManagement;
+using db_model.Companies;
+using db_model.Contacts;
+using db_model.UserManagement;
+using exs.Database.Commons.Interfaces;
+using Microsoft.EntityFrameworkCore;
+
+namespace api_server.BillingManagement
+{
+	public interface IPurchasesService
+	{
+		/// <summary>Whether the caller's company is a seller, and the sellers it buys from (also when the caller's company is suspended or archived).</summary>
+		Task<PurchaseContextDto> GetContextAsync(int companyId, CancellationToken cancellationToken);
+
+		/// <summary>The caller's visible quotes, newest first, with the KPI counts. Empty for the public company.</summary>
+		Task<PurchaseQuoteListDto> ListQuotesAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken);
+
+		/// <summary>QuoteNotFound on failure (also another buyer's quote and a draft that is not the buyer's own request).</summary>
+		Task<PurchaseResult<PurchaseQuoteDto>> GetQuoteAsync(int companyId, int id, CancellationToken cancellationToken);
+
+		Task<PurchaseOrderListDto> ListOrdersAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken);
+
+		/// <summary>OrderNotFound on failure.</summary>
+		Task<PurchaseResult<PurchaseOrderDto>> GetOrderAsync(int companyId, int id, CancellationToken cancellationToken);
+	}
+
+	/// <summary>
+	/// The buyer's view of quotes and orders. Every query starts from <c>BuyerCompanyId</c> = the caller (index IX_bill_document_BuyerCompanyId) and the visibility predicate of <see cref="PurchaseRules"/>;
+	/// a document of another buyer answers as a missing one. The DTOs are the buyer's own and carry only what the print view shows. Each seller's own calendar day (its time zone) decides expiry and the year of Spend YTD.
+	/// Read only: no write, no background work.
+	/// </summary>
+	public sealed class PurchasesService : IPurchasesService
+	{
+		public PurchasesService(IRepository repository, ICompanySettingsService settings, TimeProvider time)
+		{
+			mRepository = repository;
+			mSettings = settings;
+			mTime = time;
+		}
+
+		private IQueryable<BillingDocument> Documents() => mRepository.GetQueryable<BillingDocument>().AsNoTracking();
+
+		/// <summary>The seller's today, one zone read per distinct seller.</summary>
+		private async Task<Dictionary<int, (string Zone, DateOnly Today)>> ZonesAsync(IEnumerable<int> sellerIds, CancellationToken cancellationToken)
+		{
+			var result = new Dictionary<int, (string, DateOnly)>();
+			var now = mTime.GetUtcNow();
+			foreach (var id in sellerIds.Distinct())
+			{
+				var zone = await mSettings.GetTimeZoneIdAsync(id, cancellationToken);
+				result[id] = (zone, CompanyToday.In(zone, now, out _));
+			}
+			return result;
+		}
+
+		public async Task<PurchaseContextDto> GetContextAsync(int companyId, CancellationToken cancellationToken)
+		{
+			if (companyId == CompanyConsts.PublicCompanyId) return new PurchaseContextDto { IsSeller = false, Sellers = [] };
+			// Query 1: is the company a seller. Query 2: its book rows with the seller's name.
+			var isSeller = await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+			var sellers = await (from a in mRepository.GetQueryable<CompanyAccount>(a => a.CompanyId == companyId).AsNoTracking()
+								 join s in mRepository.GetQueryable<Company>().AsNoTracking() on a.OwnerCompanyId equals s.Id
+								 orderby a.Id
+								 select new PurchaseSellerDto { CompanyId = s.Id, Name = s.Name }).ToListAsync(cancellationToken);
+			return new PurchaseContextDto { IsSeller = isSeller, Sellers = sellers };
+		}
+
+		private sealed class QuoteRow
+		{
+			public int Id { get; set; }
+			public string Number { get; set; } = default!;
+			public short StatusId { get; set; }
+			public int SellerCompanyId { get; set; }
+			public string SellerName { get; set; } = default!;
+			public DateOnly IssueDate { get; set; }
+			public DateOnly? ExpiryDate { get; set; }
+			public decimal Total { get; set; }
+			public decimal RecurringMonthly { get; set; }
+			public int? OrderId { get; set; }
+			public string? OrderNumber { get; set; }
+		}
+
+		public async Task<PurchaseQuoteListDto> ListQuotesAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)
+		{
+			if (companyId == CompanyConsts.PublicCompanyId) return new PurchaseQuoteListDto { Items = [], Summary = new PurchaseQuoteSummaryDto { AwaitingResponse = 0, Accepted = 0, Total = 0 } };
+			var quotes = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.QuoteVisible);
+			if (sellerCompanyId != null) quotes = quotes.Where(d => d.SellerCompanyId == sellerCompanyId);
+			// Query 1: the rows with the seller's name and the order made from the quote.
+			var rows = await (from d in quotes
+							  join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
+							  join o0 in Documents().Where(PurchaseRules.OrderVisible) on (int?)d.Id equals o0.SourceQuoteId into orders
+							  from o in orders.DefaultIfEmpty()
+							  orderby d.IssueDate descending, d.Id descending
+							  select new QuoteRow
+							  {
+								  Id = d.Id, Number = d.Number, StatusId = d.StatusId, SellerCompanyId = d.SellerCompanyId, SellerName = s.Name, IssueDate = d.IssueDate, ExpiryDate = d.ExpiryDate,
+								  Total = d.Total, RecurringMonthly = d.RecurringMonthly, OrderId = o == null ? null : o.Id, OrderNumber = o == null ? null : o.Number,
+							  }).ToListAsync(cancellationToken);
+			var zones = await ZonesAsync(rows.Select(r => r.SellerCompanyId), cancellationToken);
+			var items = rows.Select(r => ToItem(r, zones[r.SellerCompanyId].Today)).ToList();
+			return new PurchaseQuoteListDto
+			{
+				Items = items,
+				Summary = new PurchaseQuoteSummaryDto { AwaitingResponse = items.Count(i => i.ShownStatus == PurchaseRules.QuoteSent), Accepted = items.Count(i => i.ShownStatus == PurchaseRules.QuoteAccepted), Total = items.Count },
+			};
+		}
+
+		private static PurchaseQuoteListItemDto ToItem(QuoteRow r, DateOnly today) => new()
+		{
+			Id = r.Id, Number = r.Number, SellerCompanyId = r.SellerCompanyId, SellerName = r.SellerName, ShownStatus = PurchaseRules.QuoteShown(r.StatusId, r.ExpiryDate, today),
+			IssueDate = r.IssueDate, ExpiryDate = r.ExpiryDate ?? r.IssueDate, Total = r.Total, RecurringMonthly = r.RecurringMonthly, OrderId = r.OrderId, OrderNumber = r.OrderNumber,
+		};
+
+		private static PurchaseLineDto ToLine(BillingDocumentLine l) => new()
+		{
+			Id = l.Id, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = l.IsRecurring,
+		};
+
+		public async Task<PurchaseResult<PurchaseQuoteDto>> GetQuoteAsync(int companyId, int id, CancellationToken cancellationToken)
+		{
+			if (companyId == CompanyConsts.PublicCompanyId) return PurchaseResult<PurchaseQuoteDto>.Fail(PurchaseOutcome.QuoteNotFound);
+			// Query 1: the header, only when it is the caller's and visible.
+			var h = await (from d in Documents().Where(d => d.Id == id && d.BuyerCompanyId == companyId).Where(PurchaseRules.QuoteVisible)
+						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
+						   join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
+						   join u0 in mRepository.GetQueryable<User>().AsNoTracking() on d.BuyerContactUserId equals (int?)u0.Id into us
+						   from u in us.DefaultIfEmpty()
+						   join i0 in mRepository.GetQueryable<UserInfo>().AsNoTracking() on d.BuyerContactUserId equals (int?)i0.UserId into uis
+						   from ui in uis.DefaultIfEmpty()
+						   join o0 in Documents().Where(PurchaseRules.OrderVisible) on (int?)d.Id equals o0.SourceQuoteId into orders
+						   from o in orders.DefaultIfEmpty()
+						   select new
+						   {
+							   Doc = d, SellerName = s.Name, BuyerName = c.Name, OrderId = o == null ? (int?)null : o.Id, OrderNumber = o == null ? null : o.Number,
+							   HasContact = u != null, Display = u == null ? null : u.DisplayName, First = u == null ? null : u.FirstName, Last = u == null ? null : u.LastName, UserName = u == null ? null : u.UserName, Email = u == null ? null : u.Email,
+							   InfoFirst = ui == null ? null : ui.FirstName, InfoLast = ui == null ? null : ui.LastName,
+						   }).SingleOrDefaultAsync(cancellationToken);
+			if (h == null) return PurchaseResult<PurchaseQuoteDto>.Fail(PurchaseOutcome.QuoteNotFound);
+			// Query 2: the lines. Query 3: the seller's zone.
+			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
+			var today = (await ZonesAsync([h.Doc.SellerCompanyId], cancellationToken))[h.Doc.SellerCompanyId].Today;
+			var d0 = h.Doc;
+			return PurchaseResult<PurchaseQuoteDto>.Ok(new PurchaseQuoteDto
+			{
+				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.QuoteShown(d0.StatusId, d0.ExpiryDate, today),
+				IssueDate = d0.IssueDate, ExpiryDate = d0.ExpiryDate ?? d0.IssueDate, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, OrderId = h.OrderId, OrderNumber = h.OrderNumber,
+				BuyerCompanyName = h.BuyerName,
+				BuyerContactName = h.HasContact ? QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.Display, h.First, h.Last, h.UserName) : "", BuyerContactEmail = h.Email,
+				TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, TaxAmount = d0.TaxAmount, CustomerNotes = d0.CustomerNote, Lines = lines.Select(ToLine).ToList(),
+			});
+		}
+
+		private sealed class OrderRow
+		{
+			public int Id { get; set; }
+			public string Number { get; set; } = default!;
+			public short StatusId { get; set; }
+			public int SellerCompanyId { get; set; }
+			public string SellerName { get; set; } = default!;
+			public DateOnly IssueDate { get; set; }
+			public int SourceQuoteId { get; set; }
+			public string SourceQuoteNumber { get; set; } = default!;
+			public decimal Total { get; set; }
+			public decimal RecurringMonthly { get; set; }
+			public DateTime? ClosedAt { get; set; }
+			public int? InvoiceId { get; set; }
+			public string? InvoiceNumber { get; set; }
+		}
+
+		public async Task<PurchaseOrderListDto> ListOrdersAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)
+		{
+			if (companyId == CompanyConsts.PublicCompanyId) return new PurchaseOrderListDto { Items = [], Summary = new PurchaseOrderSummaryDto { Open = 0, Completed = 0, SpendYtd = 0m } };
+			var orders = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.OrderVisible);
+			if (sellerCompanyId != null) orders = orders.Where(d => d.SellerCompanyId == sellerCompanyId);
+			// Query 1: the orders with the seller's name, the quote number and the invoice, which counts only once it is issued.
+			var rows = await (from d in orders
+							  join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
+							  join q in Documents() on d.SourceQuoteId equals (int?)q.Id
+							  join i0 in Documents().Where(PurchaseRules.InvoiceVisible) on (int?)d.Id equals i0.SourceOrderId into invoices
+							  from i in invoices.DefaultIfEmpty()
+							  orderby d.IssueDate descending, d.Id descending
+							  select new OrderRow
+							  {
+								  Id = d.Id, Number = d.Number, StatusId = d.StatusId, SellerCompanyId = d.SellerCompanyId, SellerName = s.Name, IssueDate = d.IssueDate, SourceQuoteId = q.Id, SourceQuoteNumber = q.Number,
+								  Total = d.Total, RecurringMonthly = d.RecurringMonthly, ClosedAt = d.ClosedAt, InvoiceId = i == null ? null : i.Id, InvoiceNumber = i == null ? null : i.Number,
+							  }).ToListAsync(cancellationToken);
+			var zones = await ZonesAsync(rows.Select(r => r.SellerCompanyId), cancellationToken);
+			var spend = rows.Where(r => r.StatusId == BillingDocumentStatus.Completed && r.ClosedAt != null && CompanyToday.DateOf(zones[r.SellerCompanyId].Zone, r.ClosedAt.Value).Year == zones[r.SellerCompanyId].Today.Year).Sum(r => r.Total);
+			return new PurchaseOrderListDto
+			{
+				Items = rows.Select(r => new PurchaseOrderListItemDto
+				{
+					Id = r.Id, Number = r.Number, SellerCompanyId = r.SellerCompanyId, SellerName = r.SellerName, ShownStatus = PurchaseRules.OrderShown(r.StatusId), IssueDate = r.IssueDate,
+					SourceQuoteId = r.SourceQuoteId, SourceQuoteNumber = r.SourceQuoteNumber, Total = r.Total, RecurringMonthly = r.RecurringMonthly, InvoiceId = r.InvoiceId, InvoiceNumber = r.InvoiceNumber,
+				}).ToList(),
+				Summary = new PurchaseOrderSummaryDto { Open = rows.Count(r => r.StatusId == BillingDocumentStatus.Open), Completed = rows.Count(r => r.StatusId == BillingDocumentStatus.Completed), SpendYtd = spend },
+			};
+		}
+
+		public async Task<PurchaseResult<PurchaseOrderDto>> GetOrderAsync(int companyId, int id, CancellationToken cancellationToken)
+		{
+			if (companyId == CompanyConsts.PublicCompanyId) return PurchaseResult<PurchaseOrderDto>.Fail(PurchaseOutcome.OrderNotFound);
+			var h = await (from d in Documents().Where(d => d.Id == id && d.BuyerCompanyId == companyId).Where(PurchaseRules.OrderVisible)
+						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
+						   join q in Documents() on d.SourceQuoteId equals (int?)q.Id
+						   join t in mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking() on d.PaymentTermId equals (short?)t.Id
+						   join m0 in mRepository.GetQueryable<BillingShippingMethod>().AsNoTracking() on d.ShippingMethodId equals (short?)m0.Id into methods
+						   from m in methods.DefaultIfEmpty()
+						   join u0 in mRepository.GetQueryable<User>().AsNoTracking() on d.BuyerContactUserId equals (int?)u0.Id into us
+						   from u in us.DefaultIfEmpty()
+						   join i0 in mRepository.GetQueryable<UserInfo>().AsNoTracking() on d.BuyerContactUserId equals (int?)i0.UserId into uis
+						   from ui in uis.DefaultIfEmpty()
+						   join v0 in Documents().Where(PurchaseRules.InvoiceVisible) on (int?)d.Id equals v0.SourceOrderId into invoices
+						   from v in invoices.DefaultIfEmpty()
+						   select new
+						   {
+							   Doc = d, SellerName = s.Name, QuoteNumber = q.Number, TermName = t.Name, MethodName = m == null ? null : m.Name, InvoiceId = v == null ? (int?)null : v.Id, InvoiceNumber = v == null ? null : v.Number,
+							   HasContact = u != null, Display = u == null ? null : u.DisplayName, First = u == null ? null : u.FirstName, Last = u == null ? null : u.LastName, UserName = u == null ? null : u.UserName, Email = u == null ? null : u.Email,
+							   InfoFirst = ui == null ? null : ui.FirstName, InfoLast = ui == null ? null : ui.LastName,
+						   }).SingleOrDefaultAsync(cancellationToken);
+			if (h == null) return PurchaseResult<PurchaseOrderDto>.Fail(PurchaseOutcome.OrderNotFound);
+			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
+			var d0 = h.Doc;
+			return PurchaseResult<PurchaseOrderDto>.Ok(new PurchaseOrderDto
+			{
+				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.OrderShown(d0.StatusId), IssueDate = d0.IssueDate,
+				SourceQuoteId = d0.SourceQuoteId!.Value, SourceQuoteNumber = h.QuoteNumber, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, InvoiceId = h.InvoiceId, InvoiceNumber = h.InvoiceNumber,
+				BuyerContactName = h.HasContact ? QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.Display, h.First, h.Last, h.UserName) : null, BuyerContactEmail = h.Email,
+				TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, DiscountPercent = d0.DiscountPercent ?? 0m, DiscountAmount = d0.DiscountAmount ?? 0m, ShippingMethodName = h.MethodName, ShippingCost = d0.ShippingCost ?? 0m,
+				ShipToAddress = d0.ShipToAddress, TaxAmount = d0.TaxAmount, PaymentTermName = h.TermName, CustomerNotes = d0.CustomerNote, ClosedAt = d0.ClosedAt, Lines = lines.Select(ToLine).ToList(),
+			});
+		}
+
+		private readonly IRepository mRepository;
+		private readonly ICompanySettingsService mSettings;
+		private readonly TimeProvider mTime;
+	}
+}

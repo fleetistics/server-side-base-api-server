@@ -28,7 +28,13 @@ namespace api_server.Messages
 		Task<IReadOnlyList<MessageRecipientDto>> FindRecipientsAsync(int companyId, int userId, string? query, CancellationToken cancellationToken);
 		/// <param name="emailEveryone">True: every recipient with an address is emailed. False: only contacts are (they have no other way to read it).</param>
 		/// <param name="save">False: nothing is saved here; the caller saves (together with something else that must stand or fall with the message).</param>
-		Task<ContactResult<SentUserMessage>> SendAsync(int companyId, int userId, SendUserMessageDto request, bool emailEveryone, bool save, CancellationToken cancellationToken);
+		/// <param name="toAllEmployees">
+		/// Step 10 (company broadcast): true sends the message to every active colleague of the company except the sender, and the request must name no one else
+		/// (no person, group or address). Only the company broadcast uses it; <c>SendUserMessageDto</c> has no such field, so <c>POST /api/messages</c> cannot reach it.
+		/// </param>
+		Task<ContactResult<SentUserMessage>> SendAsync(int companyId, int userId, SendUserMessageDto request, bool emailEveryone, bool save, CancellationToken cancellationToken, bool toAllEmployees = false);
+		/// <summary>Step 10: how many people <c>SendAsync(..., toAllEmployees: true)</c> would reach (the same query as the send, so the two cannot drift).</summary>
+		Task<int> CountEmployeeRecipientsAsync(int companyId, int userId, CancellationToken cancellationToken);
 		Task<ContactResult<UserMessageRowDto>> GetAsync(int userId, int messageId, CancellationToken cancellationToken);
 		Task<ContactResult<UserMessageRowDto>> PatchAsync(int userId, int messageId, PatchUserMessageDto request, CancellationToken cancellationToken);
 	}
@@ -89,6 +95,8 @@ namespace api_server.Messages
 				string? toName = null;
 				if (m.ToUserGroupId is int gid) toName = groups.TryGetValue(gid, out var gn) ? gn : "Group";
 				else if (m.ToUserId is int uid && users.TryGetValue(uid, out var to)) toName = to.Name;
+				// Step 10: a message with no person and no group is a company-wide one (a broadcast, or a mission message to the whole company).
+				else if (m.ToUserId == null) toName = "All employees";
 				var known = users.TryGetValue(m.UserId, out var from);
 				return new UserMessageRowDto
 				{
@@ -131,16 +139,22 @@ namespace api_server.Messages
 
 		// ---- send ----
 
-		public async Task<ContactResult<SentUserMessage>> SendAsync(int companyId, int userId, SendUserMessageDto request, bool emailEveryone, bool save, CancellationToken cancellationToken)
+		public async Task<ContactResult<SentUserMessage>> SendAsync(int companyId, int userId, SendUserMessageDto request, bool emailEveryone, bool save, CancellationToken cancellationToken, bool toAllEmployees = false)
 		{
 			var text = (request.Message ?? "").Trim();
 			if (text.Length == 0) return ContactResult<SentUserMessage>.Invalid("Write the message first.");
-			if ((request.ToUserId != null ? 1 : 0) + (request.ToUserGroupId != null ? 1 : 0) + (!string.IsNullOrWhiteSpace(request.ToEmail) ? 1 : 0) != 1)
+			// Step 10: a broadcast names nobody; every other send is checked exactly as before.
+			if (toAllEmployees)
+			{
+				if (request.ToUserId != null || request.ToUserGroupId != null || !string.IsNullOrWhiteSpace(request.ToEmail))
+					return ContactResult<SentUserMessage>.Invalid("A broadcast has no single recipient.");
+			}
+			else if ((request.ToUserId != null ? 1 : 0) + (request.ToUserGroupId != null ? 1 : 0) + (!string.IsNullOrWhiteSpace(request.ToEmail) ? 1 : 0) != 1)
 				return ContactResult<SentUserMessage>.Invalid("Choose who to send it to: a person, a group or an email address.");
 			if (request.CategoryId is short cid && !await mRepository.GetQueryable<UserMessageCategory>(c => c.Id == cid).AnyAsync(cancellationToken)) return ContactResult<SentUserMessage>.Invalid("Unknown category.");
 			if (request.PriorityId is short pid && !await mRepository.GetQueryable<UserMessagePriority>(p => p.Id == pid).AnyAsync(cancellationToken)) return ContactResult<SentUserMessage>.Invalid("Unknown priority.");
 
-			var resolved = await ResolveRecipientsAsync(companyId, userId, request, cancellationToken);
+			var resolved = await ResolveRecipientsAsync(companyId, userId, request, toAllEmployees, cancellationToken);
 			if (resolved.Error != null) return ContactResult<SentUserMessage>.Invalid(resolved.Error);
 			var recipients = resolved.People;
 
@@ -174,7 +188,8 @@ namespace api_server.Messages
 			{
 				UserId = userId,
 				Date = now,
-				ToUserId = request.ToUserGroupId == null ? recipients[0].Id : null,
+				// Step 10: a broadcast has neither a person nor a group (the same marker the mission feed uses for a company-wide message).
+				ToUserId = request.ToUserGroupId == null && !toAllEmployees ? recipients[0].Id : null,
 				ToUserGroupId = request.ToUserGroupId,
 				CompanyId = companyId,
 				Message = text,
@@ -193,8 +208,28 @@ namespace api_server.Messages
 
 		private sealed record Recipient(int Id, string Name, string? Email, short KindId);
 
-		private async Task<(List<Recipient> People, string? Error)> ResolveRecipientsAsync(int companyId, int userId, SendUserMessageDto request, CancellationToken cancellationToken)
+		/// <summary>
+		/// Step 10: the users a company broadcast reaches, as a query of <see cref="User"/> rows. The group send's rule for "active members" (a membership row of the company with
+		/// status Active or WithOtherCompany, see ContactsService.MemberStatusesAsync) applied to every member, minus the sender, minus contacts (a contact never signs in and could be
+		/// emailed). Like the group send it keeps Test-kind users and does not read User.StatusId. user2company has one row per user and company, so there are no duplicates.
+		/// </summary>
+		private IQueryable<User> EmployeeRecipients(int companyId, int userId) =>
+			mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && m.UserId != userId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany))
+				.AsNoTracking()
+				.Join(mRepository.GetQueryable<User>(u => u.KindId != UserKind.Contact).AsNoTracking(), m => m.UserId, u => u.Id, (m, u) => u);
+
+		public Task<int> CountEmployeeRecipientsAsync(int companyId, int userId, CancellationToken cancellationToken) =>
+			EmployeeRecipients(companyId, userId).CountAsync(cancellationToken);
+
+		private async Task<(List<Recipient> People, string? Error)> ResolveRecipientsAsync(int companyId, int userId, SendUserMessageDto request, bool toAllEmployees, CancellationToken cancellationToken)
 		{
+			if (toAllEmployees)
+			{
+				var colleagues = await EmployeeRecipients(companyId, userId).OrderBy(u => u.Id)
+					.Select(u => new { u.Id, u.DisplayName, u.FirstName, u.LastName, u.UserName, u.Email, u.KindId }).ToListAsync(cancellationToken);
+				if (colleagues.Count == 0) return (new(), "There is no one else in your company to send it to.");
+				return (colleagues.Select(u => new Recipient(u.Id, Pick(u.DisplayName, UserNameHelper.Compose(u.FirstName, u.LastName), u.UserName), u.Email, u.KindId)).ToList(), null);
+			}
 			if (request.ToUserId is int toId)
 			{
 				if (toId == userId) return (new(), "You cannot send a message to yourself.");

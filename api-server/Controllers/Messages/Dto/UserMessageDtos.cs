@@ -24,7 +24,7 @@ namespace api_server.Messages
 		public required int SenderUserId { get; set; }
 		public required string SenderName { get; set; }
 		public string? SenderEmail { get; set; }
-		/// <summary>Who it went to: the group's name or the person's name.</summary>
+		/// <summary>Who it went to: the group's name or the person's name, or "All employees" for a company-wide message (no person and no group; step 10).</summary>
 		public string? ToName { get; set; }
 		/// <summary>Null for a message sent without one (the text stands in for it).</summary>
 		public string? Subject { get; set; }

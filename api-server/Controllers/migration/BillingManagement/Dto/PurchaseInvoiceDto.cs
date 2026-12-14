@@ -1,0 +1,24 @@
+namespace api_server.BillingManagement
+{
+	/// <summary>One invoice as the print view shows it, with its valid payments.</summary>
+	public class PurchaseInvoiceDto : PurchaseInvoiceListItemDto
+	{
+		public required string BuyerName { get; set; }
+		public string? BuyerAddress { get; set; }
+		public string? BuyerContactName { get; set; }
+		public string? BuyerContactEmail { get; set; }
+		public required string PaymentTermName { get; set; }
+		public required decimal TaxRate { get; set; }
+		public required decimal Subtotal { get; set; }
+		public required decimal DiscountPercent { get; set; }
+		public required decimal DiscountAmount { get; set; }
+		public required decimal ShippingCost { get; set; }
+		public string? ShipToAddress { get; set; }
+		public required decimal TaxAmount { get; set; }
+		public string? CustomerNotes { get; set; }
+		public required decimal PaidAmount { get; set; }
+		public required decimal WrittenOffAmount { get; set; }
+		public required List<PurchaseLineDto> Lines { get; set; }
+		public required List<PurchasePaymentDto> Payments { get; set; }
+	}
+}

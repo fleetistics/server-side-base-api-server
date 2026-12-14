@@ -1,0 +1,31 @@
+namespace api_server.BillingManagement
+{
+	/// <summary>A whole order. <c>Total = Subtotal - DiscountAmount + ShippingCost + TaxAmount</c>; recurring lines are outside all of these.</summary>
+	public class OrderDto : OrderListItemDto
+	{
+		public required string SellerName { get; set; }
+		public string? BuyerContactEmail { get; set; }
+		/// <summary>Percent copied when the order was made.</summary>
+		public required decimal TaxRate { get; set; }
+		public required decimal Subtotal { get; set; }
+		public required decimal DiscountPercent { get; set; }
+		public required decimal DiscountAmount { get; set; }
+		public short? ShippingMethodId { get; set; }
+		public string? ShippingMethodName { get; set; }
+		public required decimal ShippingCost { get; set; }
+		public string? ShipToAddress { get; set; }
+		public required decimal TaxAmount { get; set; }
+		public required short PaymentTermId { get; set; }
+		public required string PaymentTermName { get; set; }
+		public string? CustomerNotes { get; set; }
+		public string? InternalNotes { get; set; }
+		/// <summary>UTC; set when the order is Completed or Cancelled.</summary>
+		public DateTime? ClosedAt { get; set; }
+		public string? ClosedByName { get; set; }
+		public string? CancelReason { get; set; }
+		/// <summary>The invoice made from this order (item 15), null while there is none.</summary>
+		public int? InvoiceId { get; set; }
+		public string? InvoiceNumber { get; set; }
+		public required List<QuoteLineDto> Lines { get; set; }
+	}
+}
