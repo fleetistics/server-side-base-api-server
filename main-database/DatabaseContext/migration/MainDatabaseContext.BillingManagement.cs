@@ -55,7 +55,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					// Backstops for anything that writes around the service; the service's rules are the real check.
 					t.HasCheckConstraint("CK_bill_product_sku", "\"Sku\" COLLATE \"C\" ~ '^[A-Za-z0-9._-]+$'");
 					t.HasCheckConstraint("CK_bill_product_name_not_blank", "char_length(btrim(\"Name\")) > 0");
-					t.HasCheckConstraint("CK_bill_product_price_range", $"\"Price\" >= 0 AND \"Price\" <= {ProductLimits.MaxPrice:0.00}");
+					// Formatted with the invariant culture: on a machine with a comma decimal separator "{x:0.00}" wrote 1000000,00, invalid SQL (fix of 14 Dec 2026, approved).
+					t.HasCheckConstraint("CK_bill_product_price_range", FormattableString.Invariant($"\"Price\" >= 0 AND \"Price\" <= {ProductLimits.MaxPrice:0.00}"));
 					t.HasCheckConstraint("CK_bill_product_licenses", $"\"MaxLicenses\" BETWEEN 1 AND {ProductLimits.MaxLicenses} AND (\"ServiceLevelId\" <> {ProductServiceLevel.Account} OR \"MaxLicenses\" = 1)");
 				});
 				entity.HasKey(e => new { e.Id });
@@ -87,7 +88,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.ToTable("bill_price_tier", t =>
 				{
 					t.HasCheckConstraint("CK_bill_price_tier_qty", $"\"FromQty\" BETWEEN 0 AND {ProductLimits.MaxQty} AND (\"ToQty\" IS NULL OR (\"ToQty\" >= \"FromQty\" AND \"ToQty\" <= {ProductLimits.MaxQty}))");
-					t.HasCheckConstraint("CK_bill_price_tier_price", $"\"WholesalePrice\" BETWEEN 0 AND {ProductLimits.MaxPrice:0.00} AND \"RetailPrice\" BETWEEN 0 AND {ProductLimits.MaxPrice:0.00}");
+					// Formatted with the invariant culture: on a machine with a comma decimal separator "{x:0.00}" wrote 1000000,00, invalid SQL (fix of 14 Dec 2026, approved).
+					t.HasCheckConstraint("CK_bill_price_tier_price", FormattableString.Invariant($"\"WholesalePrice\" BETWEEN 0 AND {ProductLimits.MaxPrice:0.00} AND \"RetailPrice\" BETWEEN 0 AND {ProductLimits.MaxPrice:0.00}"));
 				});
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();

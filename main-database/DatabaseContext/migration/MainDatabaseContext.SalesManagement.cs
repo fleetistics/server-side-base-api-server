@@ -54,7 +54,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			{
 				entity.ToTable("sales_pipeline_entry", t =>
 				{
-					t.HasCheckConstraint("CK_sales_pipeline_entry_value", $"\"EstimatedValue\" >= 0 AND \"EstimatedValue\" <= {SalesLimits.MaxMoney:0.00}");
+					// Formatted with the invariant culture: on a machine with a comma decimal separator "{x:0.00}" wrote 1000000,00, invalid SQL (fix of 14 Dec 2026, approved).
+					t.HasCheckConstraint("CK_sales_pipeline_entry_value", FormattableString.Invariant($"\"EstimatedValue\" >= 0 AND \"EstimatedValue\" <= {SalesLimits.MaxMoney:0.00}"));
 				});
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
@@ -77,7 +78,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.ToTable("sales_opportunity", t =>
 				{
 					t.HasCheckConstraint("CK_sales_opportunity_name_not_blank", "char_length(btrim(\"Name\")) > 0");
-					t.HasCheckConstraint("CK_sales_opportunity_amount", $"\"Amount\" >= 0 AND \"Amount\" <= {SalesLimits.MaxMoney:0.00}");
+					// Formatted with the invariant culture: on a machine with a comma decimal separator "{x:0.00}" wrote 1000000,00, invalid SQL (fix of 14 Dec 2026, approved).
+					t.HasCheckConstraint("CK_sales_opportunity_amount", FormattableString.Invariant($"\"Amount\" >= 0 AND \"Amount\" <= {SalesLimits.MaxMoney:0.00}"));
 					t.HasCheckConstraint("CK_sales_opportunity_closed", $"(\"StageId\" IN ({OpportunityStage.ClosedWon}, {OpportunityStage.ClosedLost})) = (\"ClosedAt\" IS NOT NULL)");
 				});
 				entity.HasKey(e => new { e.Id });

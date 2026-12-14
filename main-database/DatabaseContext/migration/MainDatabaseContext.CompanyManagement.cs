@@ -49,7 +49,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				{
 					t.HasCheckConstraint("CK_cmp_kpi_standard_one_value", "\"NumberValue\" IS NULL OR \"TimeValue\" IS NULL");
 					// Also refuses NaN (PostgreSQL sorts NaN above every number).
-					t.HasCheckConstraint("CK_cmp_kpi_standard_number_range", $"\"NumberValue\" IS NULL OR (\"NumberValue\" >= 0 AND \"NumberValue\" <= {KpiStandardLimits.MaxNumber:0})");
+					// Formatted with the invariant culture: on a machine with a comma decimal separator "{x:0.00}" wrote 1000000,00, invalid SQL (fix of 14 Dec 2026, approved).
+					t.HasCheckConstraint("CK_cmp_kpi_standard_number_range", FormattableString.Invariant($"\"NumberValue\" IS NULL OR (\"NumberValue\" >= 0 AND \"NumberValue\" <= {KpiStandardLimits.MaxNumber:0})"));
 				});
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();

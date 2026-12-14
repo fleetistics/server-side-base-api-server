@@ -140,7 +140,16 @@ namespace api_server.core
 				.AddFeederHeartbeat(configuration)
 				.AddMemoryCache()
 				.AddSingleton<IdempotencyStore>()
+				// AI assistants, shared part (BusinessLogic/migration/AiCore): model client (Ai:Model), request log, masking, staff/administrator checks (Ai).
+				.Configure<api_server.AiCore.AiOptions>(configuration.GetSection(api_server.AiCore.AiOptions.SectionName))
+				.AddSingleton(api_server.AiCore.AiModelSettings.Load(configuration))
+				.AddSingleton<api_server.AiCore.IChatModelClient, api_server.AiCore.OpenAiCompatibleChatClient>()
+				.AddScoped<api_server.AiCore.IAiRequestLogService, api_server.AiCore.AiRequestLogService>()
+				.AddScoped<api_server.AiCore.IAiAccessService, api_server.AiCore.AiAccessService>()
+				.AddScoped<api_server.AiBart.IBartBrain, api_server.AiBart.BartBrain>()
+				.AddScoped<api_server.AiBart.IBartService, api_server.AiBart.BartService>()
 				;
+			services.AddHttpClient(api_server.AiCore.OpenAiCompatibleChatClient.HttpClientName);
 		}
 	}
 }
