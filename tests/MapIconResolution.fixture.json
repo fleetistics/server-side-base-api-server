@@ -1,0 +1,147 @@
+{
+  "description": "Cases for the map icon resolution chain (companyMapIcons_spec.md section 5). The server resolver and the client resolver must both give exactly these answers. A row is { id, companyId (null = platform), categoryId, kindId (null = any), stateId (null = any) }; the input is the company and the category, kind and state of the thing to draw (kind and state may be null); expect is { id, step } of the row chosen, or null when nothing matches. Steps 1 to 4: the company's rows (exact, kind only, state only, category only), 5 to 8 the platform's in the same order.",
+  "cases": [
+    {
+      "name": "the company's exact row beats the platform's exact row",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 1, "kindId": 4, "stateId": 2 },
+        { "id": 2, "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 2, "step": 1 }
+    },
+    {
+      "name": "a company row of any specificity beats a more specific platform row",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 1, "kindId": 4, "stateId": 2 },
+        { "id": 2, "companyId": 7, "categoryId": 1, "kindId": null, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 2, "step": 4 }
+    },
+    {
+      "name": "company kind only comes before company state only",
+      "rows": [
+        { "id": 1, "companyId": 7, "categoryId": 1, "kindId": null, "stateId": 2 },
+        { "id": 2, "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 2, "step": 2 }
+    },
+    {
+      "name": "company state only is step 3",
+      "rows": [
+        { "id": 1, "companyId": 7, "categoryId": 1, "kindId": null, "stateId": 2 },
+        { "id": 2, "companyId": 7, "categoryId": 1, "kindId": null, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 1, "step": 3 }
+    },
+    {
+      "name": "platform exact is step 5",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 1, "kindId": 4, "stateId": 2 },
+        { "id": 2, "companyId": null, "categoryId": 1, "kindId": null, "stateId": 2 }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 1, "step": 5 }
+    },
+    {
+      "name": "platform kind only is step 6",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 1, "kindId": null, "stateId": 2 },
+        { "id": 2, "companyId": null, "categoryId": 1, "kindId": 4, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 2, "step": 6 }
+    },
+    {
+      "name": "platform state only is step 7 (a kind the platform has no row for looks like its state)",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 1, "kindId": null, "stateId": 2 },
+        { "id": 2, "companyId": null, "categoryId": 1, "kindId": 5, "stateId": 2 }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 7, "stateId": 2 },
+      "expect": { "id": 1, "step": 7 }
+    },
+    {
+      "name": "platform category only is step 8",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 1, "kindId": null, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 1, "step": 8 }
+    },
+    {
+      "name": "nothing matches",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 1, "kindId": 5, "stateId": 2 }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": null
+    },
+    {
+      "name": "another company's rows are ignored",
+      "rows": [
+        { "id": 1, "companyId": 8, "categoryId": 1, "kindId": 4, "stateId": 2 },
+        { "id": 2, "companyId": null, "categoryId": 1, "kindId": null, "stateId": 2 }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 2, "step": 7 }
+    },
+    {
+      "name": "rows of another category are ignored",
+      "rows": [
+        { "id": 1, "companyId": 7, "categoryId": 2, "kindId": 4, "stateId": 2 },
+        { "id": 2, "companyId": null, "categoryId": 1, "kindId": 4, "stateId": 2 }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 2, "step": 5 }
+    },
+    {
+      "name": "a row with a kind and no state is not an exact match",
+      "rows": [
+        { "id": 1, "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 1, "step": 2 }
+    },
+    {
+      "name": "an unknown kind (null) skips the kind steps: a kind-only row does not match",
+      "rows": [
+        { "id": 1, "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": null },
+        { "id": 2, "companyId": 7, "categoryId": 1, "kindId": null, "stateId": 2 }
+      ],
+      "input": { "companyId": 7, "categoryId": 1, "kindId": null, "stateId": 2 },
+      "expect": { "id": 2, "step": 3 }
+    },
+    {
+      "name": "no state (null) skips the state steps: only kind only and category only can match",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 3, "kindId": 20, "stateId": 9 },
+        { "id": 2, "companyId": null, "categoryId": 3, "kindId": null, "stateId": 9 },
+        { "id": 3, "companyId": null, "categoryId": 3, "kindId": 20, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 3, "kindId": 20, "stateId": null },
+      "expect": { "id": 3, "step": 6 }
+    },
+    {
+      "name": "no company: only the platform's rows count and the steps keep their numbers",
+      "rows": [
+        { "id": 1, "companyId": 7, "categoryId": 1, "kindId": 4, "stateId": 2 },
+        { "id": 2, "companyId": null, "categoryId": 1, "kindId": 4, "stateId": 2 }
+      ],
+      "input": { "companyId": null, "categoryId": 1, "kindId": 4, "stateId": 2 },
+      "expect": { "id": 2, "step": 5 }
+    },
+    {
+      "name": "no kind and no state: only category only can match",
+      "rows": [
+        { "id": 1, "companyId": null, "categoryId": 2, "kindId": 101, "stateId": null },
+        { "id": 2, "companyId": null, "categoryId": 2, "kindId": null, "stateId": null }
+      ],
+      "input": { "companyId": 7, "categoryId": 2, "kindId": null, "stateId": null },
+      "expect": { "id": 2, "step": 8 }
+    }
+  ]
+}

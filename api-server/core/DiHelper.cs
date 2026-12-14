@@ -70,6 +70,21 @@ namespace api_server.core
 				.AddScoped<api_server.Missions.IMissionContextService, api_server.Missions.MissionContextService>()
 				.AddScoped<api_server.CompanyMap.ICompanyMapContextService, api_server.CompanyMap.CompanyMapContextService>()
 				.AddScoped<api_server.CompanyMap.ICompanyMapDetailsService, api_server.CompanyMap.CompanyMapDetailsService>()
+				.Configure<api_server.MapIcons.MapIconsOptions>(options =>
+				{
+					configuration.GetSection("MapIcons").Bind(options);
+					options.Folder = api_server.MapIcons.MapIconsOptions.Resolve(options.Folder, configuration["Media:UploadFolder"]);
+				})
+				.AddSingleton<api_server.MapIcons.MapIconFileUrls>()
+				.AddSingleton<api_server.MapIcons.ISvgIconSanitizer, api_server.MapIcons.SvgIconSanitizer>()
+				.AddSingleton<api_server.MapIcons.IMapIconFileStore, api_server.MapIcons.FolderMapIconFileStore>()
+				.AddScoped<api_server.MapIcons.IMapIconPackImporter, api_server.MapIcons.MapIconPackImporter>()
+				.AddSingleton<api_server.MapIcons.IMapIconPortalOwner, api_server.MapIcons.MapIconPortalOwner>()
+				.AddScoped<api_server.MapIcons.IMapIconLibraryService, api_server.MapIcons.MapIconLibraryService>()
+				.AddScoped<api_server.MapIcons.IMapIconDefaultsSeeder, api_server.MapIcons.MapIconDefaultsSeeder>()
+				.AddScoped<api_server.MapIcons.IMapIconAssignmentService, api_server.MapIcons.MapIconAssignmentService>()
+				.AddScoped<api_server.MapIcons.IMapIconConfigService, api_server.MapIcons.MapIconConfigService>()
+				.AddScoped<api_server.MapIcons.IMapIconChangeLogService, api_server.MapIcons.MapIconChangeLogService>()
 				.AddScoped<api_server.Missions.IUserFavoriteService, api_server.Missions.UserFavoriteService>()
 				.AddSingleton<api_server.Missions.MissionContextStore>()
 				.AddSingleton<api_server.Missions.IMissionContextStore>(sp => sp.GetRequiredService<api_server.Missions.MissionContextStore>())

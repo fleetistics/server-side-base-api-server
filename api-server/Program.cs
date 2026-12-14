@@ -407,7 +407,9 @@ try
 		app.UseStaticFiles(new StaticFileOptions
 		{
 			FileProvider = new PhysicalFileProvider(uploadFolder),
-			RequestPath = "/media"
+			RequestPath = "/media",
+			// The static files are served before UseCors below, so the map icons' CORS header (and their cache and safety headers) is set here.
+			OnPrepareResponse = context => api_server.MapIcons.MapIconMediaHeaders.Apply(context.Context, allowedOrigins)
 		});
 
 		app.MapOpenApi();

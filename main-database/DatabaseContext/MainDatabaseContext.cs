@@ -37,6 +37,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createAuthModel(modelBuilder);
 			createAppStructureModel(modelBuilder);
 			createMissionsModel(modelBuilder);
+			createMapIconsModel(modelBuilder);
 		}
 	}
 }

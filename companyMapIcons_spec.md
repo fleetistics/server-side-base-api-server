@@ -23,7 +23,7 @@ Read from the code and the earlier spikes. Check them again if they change.
 - **Asset alerts** for now: low battery and engine fault. They are not asset states: an asset can be driving and have a low battery. They are drawn as a badge above the pill (client spec 9.13).
 - **Spike results** (`C:\tmp\map-spike`, client spec 9.11 to 9.13): file icons rasterize at the screen's pixel ratio; the marker sits on the position (anchor = centre), the heading arrow orbits it, the pill sits above it, the alert badge above the pill. Only the icons in use are rasterized (about 36), not the library.
 - **Mobile apps** draw markers with `react-native-svg` (checked in `client-side-base-app` and `blt-client-side-app`), so SVG works there and PNG is not required now. `PreviewKey` stays nullable and PNG is decided when the mobile map work starts.
-- **Postgres:** the test fixture runs `postgis/postgis:16`. `NULLS NOT DISTINCT` unique indexes need PG 15 or later. The version of the dev and production databases was not checked; section 4.3 has a fallback that works on any version.
+- **Postgres:** the test fixture runs `postgis/postgis:16`. The dev database is older than PostgreSQL 15 (it rejected `NULLS NOT DISTINCT` on 12 Dec), so the two "one row per slot" unique indexes are expression indexes with `COALESCE`, created by hand in the migration (see 4.3 and 13.13); they work on every version.
 - **Portal owner** is `Menu:SuperUserIds` (the existing config list used by the menu editor). A customer's company admin is whoever the menu editor treats as company admin (`CompanyLevelRules`); the exact rule is open point 1.
 - **Uploads** elsewhere use `IFormFile` with `[RequestSizeLimit]` (`MediaController`, `ClientLogController`) and a configured folder (`MediaSettings:UploadFolder`).
 - Dev databases have `Database:MigrateOnStartup` false: migrations are applied by hand.
@@ -46,9 +46,11 @@ Read from the code and the earlier spikes. Check them again if they change.
 
 Names are snake_case like the existing ones. Every table has a `LatestUpdate` set by the database (`now()` default and the existing update trigger pattern).
 
+**As built** (12 Dec, `db-model/migration/MapIcons/`, `main-database/DatabaseContext/migration/MainDatabaseContext.MapIcons.cs`, migration `20261212113722_MapIcons`, not applied anywhere): the tables follow `ai-rules/db-structure.md`, so every table has the prefix `map_icon` (`map_icon_category`, `map_icon_kind`, `map_icon_state` and so on), every table has `int Id` (a `long` for the change log) and `LatestUpdate` (its trigger is added by the migration generator), and the lookups are ref tables seeded in the migration with `HasData`: `map_icon_status` (Active, Hidden), `map_icon_source` (Upload, Designed), `map_icon_section`, `map_icon_color`, `map_icon_category`, `map_icon_kind`, `map_icon_state` and `map_icon_change_action`. The column lists below are the design; where they differ (names such as `SourceId`, `EditedDate`, `CreationDate`, `UploadDate`), the entity classes are right. Kind and state ids: assets use the numbers of `GpsAssetType` for kinds (1 to 10), the alert kinds are 101 and 102, and the asset states are 1 to 4. An assignment's `(KindId, CategoryId)` and `(StateId, CategoryId)` are composite foreign keys, so a kind or state of another category is refused by the database. The unique slot index and the config version index use `NULLS NOT DISTINCT`, which needs PostgreSQL 15 or later.
+
 ### 4.1 Library
 
-**`map_icon_section`** (the library's grouping; not the assignment category): `Id`, `Key`, `Name`, `SortOrder`. Seeded with the pack's names: Weather, Assets, Alerts, "Road, HOS & other", "Map controls & app" (keys `weather`, `assets`, `alerts`, `road`, `controls`).
+**Revision 2 (13 Dec): no sections, no sources.** The library is grouped by **category** (`map_icon_category`) instead of a separate section table, and `map_icon_source` is gone (every icon is an upload; there is no icon editor that designs icons). Categories are now five: Weather (3), Assets (1), Alerts (2, key `asset_alert`, the badge category), "Road, HOS & other" (4, key `road`) and "Map controls & app" (5, key `controls`), ordered by `SortOrder` (weather, assets, alerts, road, controls). `IconSize`, `AnchorX` and `AnchorY` are **nullable**: a category with no size (`road`, `controls`) is only a group of the library, is not drawn on the map, has no kinds or states, is left out of the icon configuration, and refuses assignments (400 `Invalid`, field `Category`). The pack's `section` column is read as the category (Alerts becomes `asset_alert`); the `source` column is ignored and may be missing. The change action 5 is now "Moved to another category". Wherever this spec still says section or source below, read it so. The first-version migrations (`20261212113722_MapIcons`, `20261212145055_MapIconNameCollation`) were replaced by one, `20261213131054_MapIcons` (11 tables).
 
 **`map_icon_color`**: `Id`, `Key`, `Name`, `Hex`, `SortOrder`. Seeded: Blue `#1565c0`, Orange `#ef7d00`, Red `#d32f2f`, Black `#111111` (from the pack's README).
 
@@ -59,11 +61,11 @@ Names are snake_case like the existing ones. Every table has a `LatestUpdate` se
 | Id | int | key |
 | Code | text | **stable string id, unique**: the pack's `up-...`, `wx-...`, `cc-...`; for a new upload the server generates `up-<slug>`. The importer matches on it. |
 | Name | text | display name, required, **not unique** |
-| SectionId | int | FK `map_icon_section` |
+| CategoryId | smallint | FK `map_icon_category`: the group the icon is shown under (revision 2; was SectionId) |
 | Tags | text | space-separated search tags |
 | StatusId | int | 1 Active, 2 Hidden |
-| Source | int | 1 Upload (came from a customer upload file), 2 Designed (made by the portal team, no original file), as in the pack's `source` column |
-| EditedAt | timestamptz null | set when edited or replaced after import; drives the "Edited or replaced" counter |
+| CreationDate | timestamptz | UTC, set once on insert |
+| EditedDate | timestamptz null | set when edited or replaced after import; drives the "Edited or replaced" counter |
 | LatestUpdate | timestamptz | |
 
 Hidden icons stay available to the assignments that already use them (they keep drawing); they only disappear from the picker.
@@ -72,22 +74,24 @@ Hidden icons stay available to the assignments that already use them (they keep 
 
 | Column | Type | Notes |
 |---|---|---|
-| IconId, ColorId | int | primary key together |
+| Id | int | key |
+| IconId, ColorId | int, smallint | unique together (`UX_map_icon_file_icon_color`) |
 | FileKey | text | `<sha256 hex>.svg`, the name in the storage folder |
 | OriginalFileName | text | shown as "From your upload" |
 | PreviewKey | text null | `<sha256 hex>.png`, the 130 x 130 preview. The pack supplies one per file and the importer stores it, so the library screen can show thumbnails instead of loading 1,184 SVGs (some are 700 KB). Null after a replace until regenerated (open point 4); the screen then falls back to the SVG. |
 | Version | int | starts at 1, +1 on every replace |
-| UpdatedAt, UpdatedByUserId | | |
+| UploadDate, UploadedByUserId | | when and by whom; the user is null for an import |
+| LibraryFileKey, LibraryPreviewKey, LibraryOriginalFileName | text null | what the colour was when the library brought it in (a pack import, or the creation of the icon); **"Reset to library"** puts them back. A pack import moves them to the pack's files, since the pack is the library's source of truth. Null where unknown (a colour replaced before this was recorded), which cannot be reset. A colour is "replaced" when `LibraryFileKey` is set and differs from `FileKey`. Added by migration `MapIconFileOriginal`, which fills them from the current files of every colour with `Version` 1. |
 
 The same bytes uploaded twice share one stored file (the key is the hash). A file is deleted from the folder only by a cleanup job when no row references its key.
 
 ### 4.2 Assignment dimensions
 
-**`map_category`**: `Id`, `Key`, `Name`, `IconSize` (css px, for example 32 for Assets), `AnchorX`, `AnchorY` (default 0.5 and 0.5). Seeded: Assets, AssetAlert, Weather. Weather is a slot only; its content is a later spec.
+**`map_icon_category`**: `Id`, `Key`, `Name`, `IconSize` (css px, for example 32 for Assets), `AnchorX`, `AnchorY` (default 0.5 and 0.5). Seeded: Assets, AssetAlert, Weather. Weather is a slot only; its content is a later spec.
 
-**`map_kind`**: `Id`, `CategoryId`, `Key`, `Name`, `SortOrder`, unique (`CategoryId`, `Key`). Seeded for Assets: Phone, Car, Pickup, Truck, Van, Bus, Motorcycle, Trailer, Equipment, Other (same numbers as `GpsAssetType` in `Key`: `phone`, `car` and so on). Seeded for AssetAlert: LowBattery, EngineFault.
+**`map_icon_kind`**: `Id`, `CategoryId`, `Key`, `Name`, `SortOrder`, unique (`CategoryId`, `Key`). Seeded for Assets: Phone, Car, Pickup, Truck, Van, Bus, Motorcycle, Trailer, Equipment, Other (same numbers as `GpsAssetType` in `Key`: `phone`, `car` and so on). Seeded for AssetAlert: LowBattery, EngineFault.
 
-**`map_state`**: `Id`, `CategoryId`, `Key`, `Name`, `SortOrder`, unique (`CategoryId`, `Key`). Seeded for Assets: Moving, Idle, Parked, Offline. AssetAlert has none in version 1 (severity is optional later).
+**`map_icon_state`**: `Id`, `CategoryId`, `Key`, `Name`, `SortOrder`, unique (`CategoryId`, `Key`). Seeded for Assets: Moving, Idle, Parked, Offline. AssetAlert has none in version 1 (severity is optional later).
 
 A category's kinds and states are rows, so a new category needs rows and no migration. A kind or state that arrives from data and is not in the catalog (a weather alert with a new type) simply has no row and falls through the chain in section 5.
 
@@ -114,7 +118,7 @@ Constraints:
 
 ### 4.4 Change log and versions
 
-**`map_icon_change_log`**: `Id`, `At`, `UserId`, `CompanyId` (null for platform changes), `Action`, `IconId` null, `ColorId` null, `AssignmentId` null, `Details` jsonb. Actions: ImportPack, IconCreated, Renamed, Retagged, MovedSection, Hidden, Unhidden, FileReplaced, AssignmentSet, AssignmentReset. It feeds the "Change log" tab; it is append-only and never edited.
+**`map_icon_change_log`**: `Id` (bigint), `CreationDate`, `UserId`, `CompanyId` (null for platform changes), `ActionId` (`map_icon_change_action`), `IconId` null, `ColorId` null, `AssignmentId` null, `Details` jsonb. Actions: ImportPack, IconCreated, Renamed, Retagged, MovedSection, Hidden, Unhidden, FileReplaced, AssignmentSet, AssignmentReset. It feeds the "Change log" tab; it is append-only and never edited.
 
 **`map_icon_config_version`**: one row per scope: `CompanyId` (null = the platform row), `Version` (bigint). Every write that changes what a company would draw bumps the right row **in the same transaction**: a library or platform-assignment change bumps the platform row, a company assignment change bumps that company's row. The effective version a client sees is the pair (platform, company) as the string `"{platform}.{company}"`; a company with no row counts as 0.
 
@@ -135,7 +139,7 @@ Input: `CompanyId`, category, kind (may be unknown or null), state (may be null)
 Rules:
 - A company row of any specificity beats every platform row, because the whole company chain (1 to 4) is tried before the platform chain.
 - An archived or missing icon never matches; the chain continues. A **Hidden** icon matches (section 4.1).
-- Platform defaults are seeded as complete exact combinations (every asset kind in every asset state), so for assets steps 5 to 8 are fallbacks only for kinds and states we haven't seen.
+- Platform defaults seed 4 state rows (kind empty) and exact kind x state rows for 8 of the 10 asset kinds, so steps 5 to 8 matter for Motorcycle and Other (they use the state rows) and for kinds and states we haven't seen.
 - The chain is a **pure function** over a list of rows. It exists twice, in the server (admin preview, section 8.4) and in the client (drawing). Both must pass the same fixture file of cases (`tests/MapIconResolution.fixture.json`, section 12), so they can't drift.
 
 ## 6. Endpoints
@@ -154,7 +158,7 @@ Returns the **effective rows** for the caller's company, the files they need, an
   "Categories": [ { "Key": "assets", "IconSize": 32, "AnchorX": 0.5, "AnchorY": 0.5 }, ... ],
   "Rows": [
     { "Scope": "company",  "Category": "assets", "Kind": "truck", "State": null,
-      "IconId": 17, "ColorKey": "orange", "FileUrl": "/api/map-icons/files/ab12...e9.svg", "FileVersion": 2, "Params": null },
+      "IconId": 17, "ColorKey": "orange", "FileUrl": "https://files.example.com/media/map-icons/ab12...e9.svg", "FileVersion": 2, "Params": null },
     { "Scope": "platform", "Category": "assets", "Kind": "truck", "State": "moving", ... }
   ]
 }
@@ -163,14 +167,13 @@ Returns the **effective rows** for the caller's company, the files they need, an
 - `Rows` contains the company's rows and all platform rows. `Scope` is how the client applies rule 4 of section 3.
 - Only icons that appear in a row are in the response; nothing else of the library is sent.
 - `ETag` is `ConfigVersion`; `If-None-Match` gets 304.
-- `FileUrl` is relative to the API origin and contains the content hash, so a replaced file has a new URL.
+- `FileUrl` is an absolute URL made by the media rule (`Media:BaseUrl` + `map-icons/{key}`, `MapIconFileUrls` over `MediaUrlResolver`), so mobile apps and the portal build it like every other media URL. It contains the content hash, so a replaced file has a new URL.
 
 ### 6.2 Files
 
-`GET /api/map-icons/files/{fileKey}`
-- **Anonymous** (open point 2), `Cache-Control: public, max-age=31536000, immutable`, `Content-Type: image/svg+xml` (for `.svg`), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`.
-- Serves SVG and PNG previews. The key is validated against `^[0-9a-f]{64}\.(svg|png)$` before it touches the storage, so it can't escape the folder. A `.png` key answers with `Content-Type: image/png`.
-- 404 for an unknown key. Nothing else is served from the folder.
+There is **no files endpoint**. The icon files sit in the `map-icons` subfolder of the media folder (`Media:UploadFolder`) and are served by whatever serves the media folder at `Media:BaseUrl`: Kestrel's static files at `/media` in Development, the web server in production. They are anonymous like all media (the names are unguessable hashes and the files are not secret). The names are validated by `MapIconFileKey` before any path is built, as in 7.1.
+
+What the serving side should add for the `map-icons` path, since this repo does not control it in production: `Cache-Control: public, max-age=31536000, immutable` (a name is a content hash, so it never changes), `X-Content-Type-Options: nosniff`, and for `.svg` `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`. Without them everything still works: the files are cleaned by the sanitizer before they are stored, and the config's `ConfigVersion` drives refetching; the headers only make caching and defence in depth better. **As built (13 Dec):** the map needs one more header, `Access-Control-Allow-Origin`, because it reads every icon into a canvas and a browser allows that only for an image whose server says the page's origin may. The `/media` static files are served before `UseCors`, so they never got it, and every icon fell back to the dot (the browser showed "CORS Missing Allow Origin"). `Program.cs` now passes `OnPrepareResponse` to the media `UseStaticFiles` (Development only, where `/media` is served by Kestrel), which calls `MapIconMediaHeaders.Apply`: for a path under `/media/map-icons` it sets the three headers above and `Vary: Origin`, and echoes the request's `Origin` as `Access-Control-Allow-Origin` only when it equals one of `Cors:AllowedOrigins` (the same list as the API's CORS policy, trailing slash removed, compared exactly: no pattern, no case folding, no wildcard). Other media files and other paths are untouched. Tested without a server (`MapIconMediaHeadersTests`, 16 cases); NOT tested through the real static-file middleware, because the test host runs as `Testing` where `/media` is not served. In production whoever serves `/media` still has to send the same headers for that path.
 
 ### 6.3 Catalog (any signed-in user)
 
@@ -178,13 +181,23 @@ Returns the **effective rows** for the caller's company, the files they need, an
 
 ### 6.4 Library (portal owner only)
 
-- `GET /api/map-icons?includeHidden=true`: all icons with their four files (colour, `FileUrl`, `FileVersion`, `OriginalFileName`), `EditedAt`, `Source`. About 300 rows; the client filters and searches. Also returns the "edited or replaced" count.
+- `GET /api/map-icons?includeHidden=true`: all icons with their four files (colour, `FileUrl`, `FileVersion`, `OriginalFileName`), `EditedDate`. About 300 rows; the client filters and searches. Also returns the "edited or replaced" count.
 - `GET /api/map-icons/{id}`: one icon.
-- `POST /api/map-icons` (multipart: `Name`, `SectionId`, `Tags`, one SVG per colour `File_blue`, `File_orange`, `File_red`, `File_black`): creates an icon from an upload. **All four files are required** (open point 3).
-- `PATCH /api/map-icons/{id}`: `Name`, `SectionId`, `Tags`, `StatusId` (all optional). Renaming to an existing name in the section is 409.
-- `PUT /api/map-icons/{id}/files/{colorKey}` (multipart `File`): replaces one colour. Bumps `Version`, sets `EditedAt`, writes the change log. The old stored file stays until the cleanup job.
-- `GET /api/map-icons/{id}/files/{colorKey}/download`: the original bytes with `Content-Disposition: attachment` and the original name.
+- `POST /api/map-icons` (multipart: `Name`, `CategoryId`, `Tags`, one SVG per colour `FileBlue`, `FileOrange`, `FileRed`, `FileBlack`): creates an icon from an upload. **All four files are required** (open point 3).
+- `PATCH /api/map-icons/{id}`: `Name`, `CategoryId`, `Tags`, `StatusId` (all optional). Renaming to an existing name in the category is 409.
+- `PUT /api/map-icons/{id}/files/{colorKey}` (multipart `File`): replaces one colour. Bumps `Version`, sets `EditedDate`, writes the change log. The old stored file stays until the cleanup job.
+- `POST /api/map-icons/{id}/files/reset` (no body): **reset to library.** Puts every colour of the icon that was replaced (`ReplacedFromLibrary`) back to its `Library*` file, preview and original name, bumps `Version` (reset counts as a change), clears `EditedDate` (a rename or a tag change is not undone and keeps no mark), writes one change log entry per colour (`FilesReset`, action 11, details `{from, to}`) and bumps the configuration version once. Colours that were not replaced, or have no recorded original, are left alone. Nothing to reset is 200 with the icon unchanged. 409 (`MapIconChanged`, with its own sentence) when an original file is no longer in the icon folder: it is looked for before anything changes, so a row never points at a missing file. Each file of the icon in the list and in the icon answer carries `ReplacedFromLibrary`.
+- `GET /api/map-icons/{id}/files/{colorKey}/download`: the **stored, cleaned** SVG (the original upload is not kept) with `Content-Disposition: attachment`, named `<original name>-<colour>.svg`, plus `X-Content-Type-Options: nosniff` and a restrictive `Content-Security-Policy`.
 - `POST /api/map-icons/import` (multipart zip, `DryRun` flag): bulk import of a pack in the layout of `Map Icons.zip`: **`index.csv` is the manifest** (one row per file; `id` becomes `Code`, `name`, `section`, `source`, `original_file`, `color`, `svg` and `png` are paths inside the zip). Files not listed in the manifest are ignored and reported. An icon is created or, if its `Code` exists, its changed files are replaced (compared by cleaned-content hash). A dry run returns what would be created, replaced or rejected, and changes nothing.
+
+**As built (library endpoints).** `MapIconLibraryController`, `MapIconLibraryService`, DTOs in `Dto/`; plus `GET /api/map-icons/catalog` (any signed-in user: sections, colours with hex, categories with size and anchor, kinds, states).
+- **Multipart is a deliberate exception** to the project rule that new endpoints take JSON only: create, replace and import are multipart (an SVG could travel as text, but the pack is about 23 MB). Request limits: create 5 MiB, replace 2 MiB, import pack limit + 1 MiB.
+- **Owner:** user ids in `Menu:SuperUserIds` (`IMapIconPortalOwner`); anyone else gets 403 `NotAllowed` from every endpoint except the catalog.
+- **Errors:** 404 `MapIconNotFound` / `MapIconColorNotFound`; 400 `Invalid` with `errors` per field (`FileRed`, `CategoryId`, `Name`, ...) and `MapIconPackRefused`; 409 `NameTaken` (field `Name`) and `MapIconChanged`; 503 `MapIconStorageUnavailable`.
+- **Names:** unique within a section, compared without letter case (the `Name` column uses the `case_insensitive` collation, migration `MapIconNameCollation`); checked only when the name or section changes, because the pack itself has same-section duplicates. Codes of uploads are `up-<slug>`, with `-2`, `-3` when taken.
+- **Version bumps:** only a file replace (and the import) bumps the platform configuration version. A create, rename, retag, move or hide does not change what anyone draws.
+- **Replacing the same drawing** changes nothing. A replace clears the preview key and keeps the old stored file.
+- **Null properties** are left out of the JSON, so a missing `PreviewUrl` or `EditedDate` means null.
 
 ### 6.5 Assignments
 
@@ -193,13 +206,36 @@ Returns the **effective rows** for the caller's company, the files they need, an
 - `DELETE /api/map-icons/assignments/{id}`: company scope = "reset to default" (only the caller's own rows); platform scope = portal owner.
 - `GET /api/map-icons/resolve?category=assets&kind=truck&state=idle`: runs section 5 for the caller's company and returns the chosen row and where it came from. Used by the admin screen to show what the map will draw, and by tests.
 
+**As built (assignments).** `MapIconAssignmentController`, `MapIconAssignmentService`, the pure `MapIconResolver`, DTOs in `Dto/MapIconAssignmentDtos.cs`.
+- **Keys, not ids, in the request:** `PUT` takes `Scope` (`platform` or `company`), `Category`, `Kind`, `State` (keys from the catalog; kind and state optional), `IconId`, `ColorKey`. `ParamsJson` is not accepted yet.
+- **Set is an upsert** by slot within the caller's scope and answers 200 with the row (both for a new and a changed row). Choosing what the slot already has writes nothing: no log row, no version bump. A kind or state of another category, an unknown key, a **Hidden** icon, or an icon without a file in that colour is 400 with the field named.
+- **Scopes:** platform rows need the portal owner (403 otherwise); company rows use the caller's own `CompanyId` (the body has no company field) and an Active member of it.
+- **Delete:** a company's own row is "reset to default" (204); a platform row needs the portal owner (403 for others); **another company's row is 404 for everybody**, even the portal owner (the owner manages the platform's rows, not a company's).
+- **Versions and log:** every set or delete bumps the platform version (platform rows) or the company's version (company rows) in the same transaction as the write, and writes an `AssignmentSet` or `AssignmentReset` row with the company; a reset keeps its slot in `Details` because the row is gone.
+- **Resolve:** `GET /api/map-icons/resolve?category=&kind=&state=` for the caller's company returns `Found`, the `Step` (1 to 8) and the row; an unknown kind or state is treated as none (the map asks about things it has met), an unknown category is 400.
+- **Shared fixture:** `tests/MapIconResolution.fixture.json` holds 16 cases covering every step and the no-match case; the server resolver passes it, and the portal's resolver must too.
+
+**As built (config).** `MapIconConfigController`, `MapIconConfigService`, `Dto/MapIconConfigDto.cs`; `MapIconConfigVersions.GetAsync` reads the version pair.
+- **Version:** `"{platform}.{company}"`, a scope without a row counts as 0 (`"0.0"` before anything is configured). It is the `ETag` (quoted); the response also carries `Cache-Control: private, no-cache`, so the client always revalidates, which costs one small read.
+- **304:** `If-None-Match` equal to the current version (weak prefix and quotes ignored) answers 304 with the `ETag` and no body, before the rows are read. A list of several values is not honoured and gets the configuration.
+- **Rows:** the company's rows first, then the platform's (category, kind, state order). A row whose icon has no file in the chosen colour is left out so the client's chain falls through, and a Hidden icon is still sent (hiding only stops new choices). Another company's rows are never read into the answer.
+- **Fields:** `Categories` (key, `IconSize`, `AnchorX`, `AnchorY`) and `Rows` (`Scope`, `Category`, `Kind`, `State`, `IconId`, `ColorKey`, `FileUrl`, `FileVersion`); `Params` is not sent yet because assignments carry no `ParamsJson`.
+- **Access:** an Active user of the token's company (403 `NotAllowed` otherwise).
+
 ### 6.6 Change log (portal owner; a company admin sees only the company's own entries)
 
 `GET /api/map-icons/change-log?skip=&take=&iconId=`: newest first, with user names.
 
+**As built (change log).** `MapIconChangeLogController`, `MapIconChangeLogService`, `Dto/MapIconChangeLogDtos.cs`.
+- **Who sees what:** the portal owner sees every entry (library, platform and every company). An Active user of a company sees only the entries whose `CompanyId` is their own company, that is, their company's assignment changes and resets; the library's and the platform's entries never reach them. Anybody else is 403 `NotAllowed` (the token's company claim alone is not enough).
+- **Paging:** `skip` (0 or more, default 0), `take` (1 to 200, default 50) and `iconId`; out of range is 400 `Invalid` naming `skip` or `take`. The answer is `{ Total, Items }`: `Total` counts every entry under the same filter, so a screen can page; newest first (`CreationDate`, then `Id`, descending).
+- **Entry:** `Id`, `CreationDate` (unix seconds like every date in this API), `UserId` and `UserName` (display name now, empty if none), `CompanyId` and `CompanyName`, `ActionId` and `Action` (the catalog's readable name, for example "File replaced"), `IconId`, `IconCode`, `IconName`, `ColorKey`, `AssignmentId` (null after a reset, the slot is then in `Details`) and `Details`, the JSON the action recorded, returned as a JSON value, not an escaped string.
+
 ### 6.7 Change to the company map context
 
 Additive and optional: `CompanyMapContextRequest` gets `IconConfigVersion` (string, the version the client holds) and `CompanyMapContextDelta` gets `IconConfigVersion` (the current one). The client calls `GET /api/company/map-icons/config` only when the two differ. A missing request value counts as "different". No other map-context behaviour changes.
+
+**As built (map context).** `CompanyMapContextRequest.IconConfigVersion` and `CompanyMapContextDelta.IconConfigVersion` exist; the delta always carries the current version (read before the data, so a change landing during the call comes again next time). A client that sends a version different from the current one gets an answer even when nothing else changed (the delta then holds only `IconConfigVersion` and the cursor); a client that omits the field is never forced into an answer, so existing clients are unaffected. The client sends back the version of its last fetched configuration, and fetches `GET /api/company/map-icons/config` when the delta's differs.
 
 ## 7. Files and validation
 
@@ -214,9 +250,11 @@ interface IMapIconFileStore {
 }
 ```
 
-Version 1: `FolderMapIconFileStore`, folder from `MapIcons:Folder` (absolute path, created at start if missing; the app refuses to start the icon endpoints, not the whole API, when it is missing). The file path is built from a validated key only, then checked to stay inside the folder (the same containment check as `MediaInboundProcessor`).
+Version 1: `FolderMapIconFileStore`, folder from `MapIcons:Folder` when set, else the `map-icons` subfolder of `Media:UploadFolder` (created on first use; with neither the icon endpoints answer 503 and the rest of the API is unaffected). The file path is built from a validated key only, then checked to stay inside the folder (the same containment check as `MediaInboundProcessor`).
 
 Writes go to a temporary name and are renamed, so a crash never leaves a half-written file under a real key.
+
+**As built** (`MapIconFileStore.cs`, `api_server.MapIcons`): `IMapIconFileStore` has `PutAsync(fileKey, bytes)`, `OpenReadAsync`, `ExistsAsync` and `DeleteAsync`, and `FolderMapIconFileStore` implements it over the folder in `MapIcons:Folder` (registered in `DiHelper.cs` together with the sanitizer; `MapIconsOptions.Resolve` gives the folder: `MapIcons:Folder`, else `{Media:UploadFolder}/map-icons`; `MapIconFileUrls` makes the absolute URL by the media rule). `MapIconFileKey` is the one place that decides what a key looks like (`^[0-9a-f]{64}\.(svg|png)$`) and builds it from a content. Differences from the sketch above: `PutAsync` **checks that the key is the hash of the content** and refuses otherwise, so a key can never stand for other bytes; a bad key on read, exists or delete returns null or false without touching the disk, while on `PutAsync` it throws; a file of the wrong size under a real key is replaced, and a file of the right size is left alone; reading never blocks a replace or a delete (shared file access); with no folder configured every call throws `InvalidOperationException` (the endpoints will turn that into 503). Stale `*.tmp` files left by a crash in the middle of a write are not cleaned up yet; the cleanup job of open point 8 should also remove temporary files older than a day.
 
 ### 7.2 Upload limits
 
@@ -232,9 +270,12 @@ An SVG can carry script, external references and event handlers, so every upload
 - **Allowed elements** (allow list, written from the pack plus the common safe set): `svg g path circle ellipse rect line polyline polygon text defs linearGradient radialGradient stop clipPath mask filter feColorMatrix image title desc use` (`use` only with a `#fragment` reference).
 - **Allowed attributes**: presentation and geometry attributes only (`d fill fill-opacity fill-rule clip-rule stroke stroke-* opacity transform points cx cy r rx ry x y width height x1 y1 x2 y2 offset stop-color stop-opacity gradientUnits gradientTransform clip-path mask maskUnits filter color-interpolation-filters values id class viewBox preserveAspectRatio version zoomAndPan xmlns xmlns:xlink text-anchor font-family font-size font-weight`, and `style` limited to the same properties). `values` is accepted only on `feColorMatrix`, and `filter` only as `url(#local-id)`.
 - **`image` is allowed only with an embedded raster:** `href` or `xlink:href` must be `data:image/png;base64,...` (or `jpeg` or `webp`), the base64 must decode, and the decoded bytes must start with that format's signature. The pack's 18 raster icons need this. Any other `href` on an `image` (http, file, a relative path, `javascript:`, `data:image/svg+xml`) is rejected, because an SVG inside an SVG could carry its own content. An SVG shown through `<img>` cannot load anything external anyway, but nothing is relied on beyond the checks here.
-- Removed: `script`, `foreignObject`, `style` elements, `a`, `animate*`, `set`, all `on*` attributes, and any attribute value containing `url(` that is not `url(#local-id)`, `javascript:`, or an external `href` / `xlink:href`.
+- **Removed and listed** (the file is still accepted): `script`, `foreignObject`, `style` elements, `a`, `animate*`, `set` and a few embedding elements; elements and attributes of **another namespace** (Inkscape and similar editor markup); all `on*` attributes; and an `href` / `xlink:href` that is not `#id` (a web address, a file, `javascript:`, a data URI on anything but an `image`).
+- **Rejected:** any other element or attribute that is not on the allow list; a `url(...)` that is not `url(#id)` of this file (in an attribute or a `style`), `javascript:` or `expression(` in a value; text outside `text`, `title` and `desc`; a `values` attribute outside `feColorMatrix`; a DOCTYPE; more than 50,000 elements or 100 levels of nesting. An invalid file never produces a "fixed" version.
 - Output is re-serialized from the cleaned tree, so what is stored is what was checked. The **hash and the file key are computed from the cleaned bytes**.
 - A file that fails is rejected with a list of reasons, never "fixed" silently beyond the removals above; the removals are listed in the response and the change log.
+
+**As built** (`api-server/Controllers/migration/MapIcons/Services/SvgIconSanitizer.cs`, namespace `api_server.MapIcons`, `ISvgIconSanitizer`; not yet registered in `DiHelper.cs`, which comes with the importer): it returns the cleaned bytes, their SHA-256 file key, the errors, the removed items and a "has raster image" flag. Things the real pack showed: its generated ids often start with a digit (`url(#572b103491)`), so an id is any run of word characters, dots, colons and hyphens; path data (`d`, `points`, `values`) can exceed 2,000 characters and is bounded only by the 1 MB file limit; plain `stroke` is an attribute as well as `stroke-*`. Proof on the pack: all 1,184 SVGs are accepted with nothing removed, the 72 raster files are detected, sanitizing a cleaned file again gives identical bytes, and 36 files picked to cover raster, text, mask, gradient and filter icons render **pixel-identical** to their originals (260 px canvas, maximum channel difference 0).
 
 The file is only ever served with the headers in 6.2 and loaded by the client as an image (`<img>` or an `Image()` that is drawn to a canvas), never inlined into the page, so scripts could not run even if one slipped through.
 
@@ -246,7 +287,7 @@ The file is only ever served with the headers in 6.2 and loaded by the client as
 
 | Action | Who |
 |---|---|
-| Read own company's config, files | any active user of the company; files anonymous (open point 2) |
+| Read own company's config | any active user of the company; the files themselves are anonymous media files (open point 2) |
 | Read the catalog | any signed-in user |
 | Library read and edit, import, platform assignments, whole change log | portal owner (`Menu:SuperUserIds`) |
 | Company assignments, own change log entries | company admin (open point 1) |
@@ -255,13 +296,29 @@ The company is always the caller's own `CompanyId`; no endpoint takes a company 
 
 ## 9. Seeding and import
 
+**Importer as built** (`MapIconCsv.cs`, `MapIconPackReader.cs`, `MapIconPackImporter.cs`, `MapIconConfigVersions.cs`; registered in `DiHelper.cs`; no endpoint yet): `MapIconPackReader` reads and checks the zip without touching the database or the disk, `MapIconPackImporter` (`IMapIconPackImporter.ImportAsync(zip, dryRun, userId)`) stores the files and writes the rows.
+- **Zip guards:** the end record is read first, so more than 5,000 entries (or a central directory over 4 MiB, or zip64) is refused before any entry is read; 64 MB zip, 256 MB expanded, 4 MB manifest, 5,000 manifest rows; every entry is read with a hard byte limit whatever the zip declares; a non-seekable stream is copied with the same limit; two entries with the same name, or a damaged zip, refuse the pack. Entry names that are absolute, hold `..`, `.`, a drive colon or control characters are never used and are listed as ignored.
+- **Manifest:** `index.csv` is found at the shallowest level (two at the same level refuse the pack), read as strict UTF-8 with an optional BOM; columns `id name section source color svg` are required, `original_file` and `png` optional. Paths are relative to the manifest's folder and may not leave it. Section is accepted by display name or key (`Road, HOS & other` / `road`, `Map controls & app` / `controls`), source is `upload` or `designed`, an id is `[a-z0-9][a-z0-9_-]*` up to 100 characters.
+- **Per icon, all or nothing:** wrong or disagreeing rows, a colour missing or listed twice, a missing entry, an oversize or refused SVG reject the whole icon with the reason and the other icons carry on. An unusable PNG preview only warns and leaves `PreviewKey` null; markup the sanitizer removed warns.
+- **Existing icons:** matched by `Code`; only colour files whose cleaned hash differs (or that are missing) are replaced (`Version` + 1, `UploadDate`, `EditedDate` of the icon set); a different name or section in the pack is a warning and the library keeps its own. A preview that differs is updated without a version bump.
+- **One transaction:** files are written first (idempotent, content-named), then icons, files, one `ImportPack` change log row (counts as JSON) and the platform config version + 1; when nothing changed there is no log row and no version bump. A dry run (works without a configured folder) compares the pack with the library and writes nothing.
+- **Result:** created and replaced codes, unchanged count, rejected and warnings with codes, ignored entries (first 50 names and a count), or a single `Error` when the whole pack is refused. Not configured folder throws `MapIconStorageNotConfiguredException` for a real run.
+- **Proof on the real pack:** 296 icons (260 upload, 36 designed; 88 / 39 / 48 / 46 / 75 by section, 3 duplicate display names), 1,184 files and previews, nothing rejected or warned; the stored files are exactly the distinct SVG and PNG keys; a second run reports 296 unchanged and adds no row, no log entry and no version.
+
 1. **Migration** creates the tables and seeds the sections, colours, categories, kinds and states (section 4.2).
 2. **The icon pack** (`Map Icons.zip`) is imported once through the import endpoint (6.4) or a one-off tool using the same code. The importer reads `index.csv`, sanitizes each SVG, stores SVG and PNG under their hash keys, and creates 296 icons with 4 files each (`Source` from the pack's `source` column). Idempotent by `Code`: a second run only adds new icons or replaces changed files. A file that the sanitizer rejects fails only its icon, and the whole run reports it; an icon is never imported with fewer than its four colours.
 3. **Platform defaults** are seeded as complete exact combinations of the assets category (10 kinds x 4 states) and the two alert kinds, pointing at icons from the pack. Which icon for which cell is a content decision for the portal owner, so the seed assigns one neutral icon per state and the portal owner then adjusts it in the Map defaults tab. The pack has candidates for the assets (Car, Van, Bus, Pickup Truck, Box Truck, Bucket Truck, Semi Truck, Trailer, Forklift, Excavator, Bulldozer, Generator) and for states ("ASSET LOC, MOV", "IDLE", "Stopped Asset", "Stopped Asset, Idle", "NOT REPORTING"), plus nine "... Degrees G" direction icons that this design does not need (the heading arrow is drawn by the client).
 
+**Platform defaults as built (approved list, 38 slots).** `MapIconDefaults.cs` holds the list, `IMapIconDefaultsSeeder` seeds it, `POST /api/map-icons/defaults/seed?dryRun=` (portal owner, `MapIconDefaultsController`) runs it. Icons are named by pack code and looked up after the import, so it is a step and not a fixed-id migration.
+- **State rows** (Assets, kind empty): Moving `up-asset-loc-mov` blue, Idle `up-idle` orange, Parked `up-stopped-asset` red, Offline `up-not-reporting` black.
+- **Kind rows** (kind wins over state): the vehicle icon of each kind in all four states, coloured by state (blue, orange, red, black): Phone `up-app-general-driver`, Car `cc-car`, Pickup `cc-pickup`, Truck `cc-box-truck`, Van `cc-van`, Bus `cc-bus`, Trailer `cc-trailer`, Equipment `cc-forklift`. Motorcycle and Other have no icon and fall back to the state rows.
+- **Alert badges** (AssetAlert, state empty): Low battery `cc-low-battery` orange, Engine fault `cc-check-engine` red. Weather has no kinds yet, so nothing is seeded.
+- **Behaviour:** a slot that already has a platform row is never changed (an owner's own choice stays, a deleted default is added back); a default whose icon, or colour file, is not in the library is reported in `Problems` and skipped, so it can be run again after an import; one `AssignmentSet` log row per added slot and one platform config version bump per run that adds anything; a dry run writes nothing. Run order: import the pack, then seed.
+- **Open choices:** Parked in red may read as an alarm; Truck is Box Truck; Phone uses the Map controls "App -General- Driver" icon.
+
 ## 10. Indexes
 
-- `map_icon`: unique (`Code`); (`SectionId`); (`StatusId`).
+- `map_icon`: unique (`Code`); (`CategoryId`, `Name`); (`StatusId`).
 - `map_icon_file`: primary key (`IconId`, `ColorId`); unique-ish lookup by `FileKey`.
 - `map_icon_assignment`: the slot unique index (4.3); (`CompanyId`) for the per-company read.
 - `map_icon_change_log`: (`At` desc); (`CompanyId`, `At` desc); (`IconId`).
@@ -271,8 +328,8 @@ The company is always the caller's own `CompanyId`; no endpoint takes a company 
 
 1. Migration for the tables, with seeded catalogs (not applied to any shared database until you decide).
 2. The file store, the SVG sanitizer, the resolver and their unit tests. Nothing public yet.
-3. Library endpoints and the files endpoint, with the sanitizer tests as the gate.
-4. Import tool and the first import of your pack (a dry run first).
+3. Library endpoints (no files endpoint: the media folder serves the files), with the sanitizer tests as the gate.
+4. Import tool and the first import of your pack (a dry run first). **Importer and file store done; the endpoint (portal owner only) comes with the library endpoints.**
 5. Assignment endpoints, the platform defaults seed and the config endpoint with `ETag`.
 6. The additive `IconConfigVersion` fields on the map context.
 7. Client: resolver, rasterizer, marker layer using the config (portal spec 9.11 to 9.13). Until then the map keeps its code-drawn dot.
@@ -299,7 +356,7 @@ Integration tests use the existing Docker fixture (PostgreSQL 16, real HTTP). Un
 
 **Library and files (integration)**
 - Upload four files, get four stable `FileUrl`s; the same file uploaded twice shares one stored file.
-- Replace one colour: `Version` +1, new `FileUrl`, old file still readable until cleanup, change log row written, `EditedAt` set, counter +1.
+- Replace one colour: `Version` +1, new `FileUrl`, old file still readable until cleanup, change log row written, `EditedDate` set, counter +1.
 - Non-owner: 403 on every library, platform and import endpoint.
 - Path traversal keys (`..%2f`, absolute paths, wrong length, uppercase, `.svg.exe`) return 404 and never open a file outside the folder.
 - Zip import: a dry run changes nothing; a zip with a `../` entry, an oversize entry and too many entries is refused or skipped as specified.
@@ -314,8 +371,8 @@ Integration tests use the existing Docker fixture (PostgreSQL 16, real HTTP). Un
 
 ## 13. Open points
 
-1. **Who is a company admin** for company-scope assignments? The menu editor's company-level rule (`CompanyLevelRules`) looks like the right one to reuse; I haven't checked it fits.
-2. **Files anonymous or authenticated?** Anonymous with an unguessable hash is simple and lets `<img>` and the mobile apps load them without cookies; the files are not secret. The alternative needs the auth cookie or a token on every image request.
+1. **Who is a company admin** for company-scope assignments? **Decided (as built): any Active user of the caller's company**, because the project's company screens (menu editor, company admin) have no endpoint role check by decision. The token's company claim alone is not enough: the user must be Active with `User.CompanyId` equal to it. A role check can be added later in one place (`MayAsync`).
+2. **Files anonymous or authenticated?** Decided: anonymous, as all media files are, served from the media folder (see 6.2). The names are unguessable hashes and the files are not secret. Still open: who serves the media folder in production and whether the cache and content-security headers of 6.2 can be set there.
 3. **New icons: four files, or one file recoloured?** This spec requires all four. Recolouring one SVG (replacing its fill) is possible for single-colour icons but would need rules for multi-colour ones.
 4. **PNG previews after a replace.** The pack brings a preview per file. When the portal owner replaces a file, the preview is stale, so it is cleared. Regenerating it needs an SVG renderer on the server (a library such as Svg.Skia, not checked), or the browser can render and upload it. Until then the library falls back to the SVG.
 5. **Embedded raster icons.** 18 icons are PNGs wrapped in SVG (recoloured with a colour-matrix filter). They are accepted as they are, but they don't scale like vector icons and are the largest files (up to 741 KB). Do we keep them, or ask for vector versions? The map draws about 36 icons, so a large file only matters if an assignment uses one.
@@ -326,3 +383,4 @@ Integration tests use the existing Docker fixture (PostgreSQL 16, real HTTP). Un
 10. **Text icons.** Three icons draw text in Arial (`SOS`, stop sign, speed limit). Drawn from a file the browser uses only system fonts, so the look can differ by device; if exact lettering matters those should have the text converted to paths.
 11. **Which pack icon is the default for each kind.** The pack's truck icons (Box, Bucket, Semi) don't match `GpsAssetType` Truck 1:1, and it has no icons for Motorcycle, Equipment or Other. A content decision for the portal owner, with a neutral fallback in the seed.
 12. **Duplicate display names** ("Lightening" twice in Weather; "Hazmat" and "Road Closure" in two sections). Imported as they are; the library screen could show the section next to the name, or the names could be fixed in the pack.
+13. **PostgreSQL version. Settled (12 Dec).** The dev database is older than PostgreSQL 15: running the first migration script there failed on `NULLS NOT DISTINCT` (the script runs in one transaction, so nothing was changed). The slot and config-version unique indexes are now expression indexes, `(COALESCE("CompanyId", 0), "CategoryId", COALESCE("KindId", 0), COALESCE("StateId", 0))` and `(COALESCE("CompanyId", 0))`, written as SQL in the `MapIcons` migration because EF cannot model an expression index (ids start at 1, so 0 stands for a null). Because they are not in the EF model, `EnsureCreated` does not create them: `ApiFixture` creates the same two indexes after it, and has to stay in step with the migration. EF also now adds its ordinary `IX_map_icon_assignment_CompanyId` and `IX_map_icon_config_version_CompanyId` foreign key indexes, which the unique indexes used to cover. Verified: the generated script applies on a bare PostgreSQL 14 and the slot and version rules hold there, and all 194 tests pass on PostgreSQL 16.

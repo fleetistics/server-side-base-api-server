@@ -212,6 +212,71 @@ public sealed class CompanyMapContextApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AStateCarriesItsWarnings_AndAHiddenOneNeverDoes()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var truck = await CreateFleetDeviceAsync(companyId, "Truck");
+        var van = await CreateFleetDeviceAsync(companyId, "Van");
+        var secret = await CreateFleetDeviceAsync(companyId, "Secret");
+        await UpsertStateAsync(truck, companyId, 30.0, 50.0);
+        await UpsertStateAsync(van, companyId, 31.0, 51.0);
+        await UpsertStateAsync(secret, companyId, 32.0, 52.0);
+        var states = new Dictionary<int, GpsDeviceWarning>
+        {
+            [truck] = GpsDeviceWarning.EngineFault | GpsDeviceWarning.LowBattery,
+            [van] = GpsDeviceWarning.None,
+            [secret] = GpsDeviceWarning.LowBattery,
+        };
+        foreach (var (deviceId, warnings) in states)
+        {
+            await UpdateAsync(db => db.Set<GpsDeviceMapState>().Where(s => s.GpsDeviceId == deviceId).ExecuteUpdateAsync(s => s.SetProperty(x => x.WarningFlags, warnings)));
+        }
+        await SetDevicePrivacyAsync(secret, 1);
+        await BackdateAllAsync();
+
+        var first = await ReadDeltaAsync(await PostAsync(client));
+
+        var byId = first.DeviceMapStates.ShouldNotBeNull().ToDictionary(s => s.GpsDeviceId);
+        byId[truck].WarningFlags.ShouldBe((short)3);
+        byId[van].WarningFlags.ShouldBeNull();   // none: omitted
+        byId[secret].IsHidden.ShouldBeTrue();
+        byId[secret].WarningFlags.ShouldBeNull();   // a private device's problems are private too
+    }
+
+    [Fact]
+    public async Task AWarningThatAppearsOrClearsAloneArrivesInTheNextDelta()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var truck = await CreateFleetDeviceAsync(companyId, "Truck");
+        var other = await CreateFleetDeviceAsync(companyId, "Other");
+        await UpsertStateAsync(truck, companyId, 30.0, 50.0);
+        await UpsertStateAsync(other, companyId, 31.0, 51.0);
+        await BackdateAllAsync();
+        var first = await ReadDeltaAsync(await PostAsync(client));
+        first.DeviceMapStates.ShouldNotBeNull().Count.ShouldBe(2);
+
+        // only the flags change, not the position: the row's update trigger still moves LatestUpdate, so the delta finds it
+        await UpdateAsync(db => db.Set<GpsDeviceMapState>().Where(s => s.GpsDeviceId == truck)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WarningFlags, GpsDeviceWarning.LowBattery)));
+        var raised = await ReadDeltaAsync(await PostAsync(client, first.DbLastUpdate, first.MemberSetHash));
+
+        var raisedState = raised.DeviceMapStates.ShouldNotBeNull().ShouldHaveSingleItem();
+        raisedState.GpsDeviceId.ShouldBe(truck);
+        raisedState.WarningFlags.ShouldBe((short)1);
+        raised.Users.ShouldBeNull();
+        raised.Devices.ShouldBeNull();
+
+        await UpdateAsync(db => db.Set<GpsDeviceMapState>().Where(s => s.GpsDeviceId == truck)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WarningFlags, GpsDeviceWarning.None)));
+        var cleared = await ReadDeltaAsync(await PostAsync(client, raised.DbLastUpdate, first.MemberSetHash));
+
+        var clearedState = cleared.DeviceMapStates.ShouldNotBeNull().Single(s => s.GpsDeviceId == truck);
+        clearedState.WarningFlags.ShouldBeNull();   // a state replaces the previous one: no value means no warnings
+    }
+
+    [Fact]
     public async Task AFutureCursorGivesAFullReload_AndAWrongOrMissingHashGivesMemberIds()
     {
         var companyId = await CreateCompanyAsync();
@@ -656,5 +721,5 @@ public sealed class CompanyMapContextApiTests : IAsyncLifetime
     private sealed record UserDetails(int Id, string DisplayName, string? Phone, string? Email, List<int> DeviceIds);
     private sealed record UserRecord(int Id, string DisplayName, short StatusId);
     private sealed record DeviceRecord(int Id, string? Name, string SerialNumber, int? UserId, short StatusId);
-    private sealed record StateRecord(int GpsDeviceId, double? Latitude, double? Longitude, short StatusId, bool IsHidden);
+    private sealed record StateRecord(int GpsDeviceId, double? Latitude, double? Longitude, short StatusId, bool IsHidden, short? WarningFlags);
 }

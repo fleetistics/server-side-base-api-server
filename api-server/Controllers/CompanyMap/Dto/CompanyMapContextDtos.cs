@@ -13,6 +13,13 @@ namespace api_server.CompanyMap
 
 		/// <summary>The MemberSetHash of the last answer that carried one. Opaque: sent back unchanged.</summary>
 		public string? MemberSetHash { get; set; }
+
+		/// <summary>
+		/// The <c>IconConfigVersion</c> of the last answer, or the <c>ConfigVersion</c> of the last icon configuration the client fetched. Opaque:
+		/// sent back unchanged. When it differs from the current one the answer says so, even if nothing else changed; when it is omitted
+		/// (a client that does not draw configured icons) it never forces an answer.
+		/// </summary>
+		public string? IconConfigVersion { get; set; }
 	}
 
 	/// <summary>A member of the company as the map needs them: no contact data and no government id image.</summary>
@@ -85,6 +92,7 @@ namespace api_server.CompanyMap
 			ActivityStatusId = state.ActivityStatusId;
 			Speed = state.Speed;
 			Dir = state.Dir;
+			WarningFlags = state.WarningFlags == GpsDeviceWarning.None ? null : (short)state.WarningFlags;
 		}
 
 		public required int GpsDeviceId { get; set; }
@@ -94,6 +102,12 @@ namespace api_server.CompanyMap
 		public short? ActivityStatusId { get; set; }
 		public float? Speed { get; set; }
 		public short? Dir { get; set; }
+		/// <summary>
+		/// <see cref="GpsDeviceWarning"/> bits (1 low battery, 2 engine fault, 4 no recent position) for the alert badge. A state replaces the
+		/// previous one as a whole, so a missing value means no warnings: it is omitted when there are none, and always for a hidden device,
+		/// whose problems are as private as its position.
+		/// </summary>
+		public short? WarningFlags { get; set; }
 		public required DateTime LatestUpdate { get; set; }
 		/// <summary>A <see cref="GpsDeviceMapStatus"/> value.</summary>
 		public required short StatusId { get; set; }
@@ -113,5 +127,7 @@ namespace api_server.CompanyMap
 		/// <summary>Present only when the member set differs from the client's; always together with <see cref="MemberSetHash"/>.</summary>
 		public List<int>? MemberIds { get; set; }
 		public string? MemberSetHash { get; set; }
+		/// <summary>The current icon configuration version of the caller's company (<c>{platform}.{company}</c>). When it differs from the one the client holds, the client fetches GET /api/company/map-icons/config.</summary>
+		public string? IconConfigVersion { get; set; }
 	}
 }

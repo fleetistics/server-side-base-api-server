@@ -68,6 +68,9 @@ namespace api_server.CompanyMap
 					return new(CompanyMapContextOutcome.Forbidden, null);
 				}
 
+				// The icon configuration version, read before the data so a change that lands during this call shows up again next time.
+				var iconConfigVersion = await api_server.MapIcons.MapIconConfigVersions.GetAsync(mRepository.DbContext, companyId, cancellationToken);
+
 				// 3. Somebody is looking at this company: the feeders poll its accounts faster. Cheap, never throws.
 				mHeartbeat.CompanyWatched(companyId);
 
@@ -165,10 +168,13 @@ namespace api_server.CompanyMap
 					Devices = nullIfEmpty(deviceRows.Select(d => new MapDeviceDto(d)).ToList()),
 					DeviceMapStates = nullIfEmpty(states),
 					MemberIds = sendMembers ? memberIds : null,
-					MemberSetHash = sendMembers ? memberHash : null
+					MemberSetHash = sendMembers ? memberHash : null,
+					IconConfigVersion = iconConfigVersion
 				};
 
-				var hasChanges = full || delta.Users != null || delta.Devices != null || delta.DeviceMapStates != null || delta.MemberIds != null;
+				// A client that sends the version it holds is told when the icons changed, even if no marker did. One that omits it is not.
+				var iconsChanged = request.IconConfigVersion != null && request.IconConfigVersion != iconConfigVersion;
+				var hasChanges = full || iconsChanged || delta.Users != null || delta.Devices != null || delta.DeviceMapStates != null || delta.MemberIds != null;
 				outcome = full ? "full reload" : hasChanges ? "incremental" : "no changes";
 				return hasChanges ? new(CompanyMapContextOutcome.Delta, delta) : new(CompanyMapContextOutcome.NoChanges, null);
 			}

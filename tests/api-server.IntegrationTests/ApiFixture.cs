@@ -184,6 +184,15 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
             END $$;
             """);
 
+        // The two "one row per slot" unique indexes of the map icons are expression indexes (COALESCE, so that a null company, kind or
+        // state counts as a value and it works on PostgreSQL before 15). EF cannot model them: the MapIcons migration creates them by
+        // hand, so EnsureCreated does not, and this has to stay the same SQL as the migration.
+        await ExecuteSqlAsync(
+            """
+            CREATE UNIQUE INDEX "UX_map_icon_assignment_slot" ON map_icon_assignment (COALESCE("CompanyId", 0), "CategoryId", COALESCE("KindId", 0), COALESCE("StateId", 0));
+            CREATE UNIQUE INDEX "UX_map_icon_config_version_company" ON map_icon_config_version (COALESCE("CompanyId", 0));
+            """);
+
         await using (var connection = new NpgsqlConnection(_postgres.GetConnectionString()))
         {
             await connection.OpenAsync();
@@ -192,7 +201,8 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
                 DbAdapter = DbAdapter.Postgres,
                 // Model-seeded (HasData) rows that code and foreign keys depend on: wiping them would break every
                 // test that creates a device with a TypeId.
-                TablesToIgnore = [new Respawn.Graph.Table("gps_device_type"), new Respawn.Graph.Table("gps_asset_type")],
+                TablesToIgnore = [new Respawn.Graph.Table("gps_device_type"), new Respawn.Graph.Table("gps_asset_type"),
+                new Respawn.Graph.Table("map_icon_status"), new Respawn.Graph.Table("map_icon_source"), new Respawn.Graph.Table("map_icon_section"), new Respawn.Graph.Table("map_icon_color"), new Respawn.Graph.Table("map_icon_category"), new Respawn.Graph.Table("map_icon_kind"), new Respawn.Graph.Table("map_icon_state"), new Respawn.Graph.Table("map_icon_change_action")],
             });
         }
 

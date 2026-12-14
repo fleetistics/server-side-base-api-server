@@ -53,7 +53,7 @@ The client then drops every user not in the list, together with their phones and
 |---|---|---|
 | `Users` | `MapUserDto`: Id, name, avatar, StatusId, IconKeyOnMap. Not the full `UserDto`: no government ID image and no contact data. | `user` where `CompanyId = X` |
 | `Devices` | `MapDeviceDto`: Id, Name, SerialNumber (the client falls back to it when `Name` is empty), AssetTypeId, TypeId, UserId, StatusId | fleet devices of the company, and phones of its users |
-| `DeviceMapStates` | `GpsDeviceMapStateDto` plus `StatusId` (Visible or Invisible) and `IsHidden` (§7). Warning flags are not sent in version 1; they come with the alerts spec. | `gps_device_map_state` |
+| `DeviceMapStates` | `GpsDeviceMapStateDto` plus `StatusId` (Visible or Invisible) and `IsHidden` (§7). `WarningFlags` (added 12 Dec for the icon alert badge): `GpsDeviceWarning` bits (1 low battery, 2 engine fault, 4 no recent position), omitted when there are none and always omitted for a hidden device. A state replaces the previous one as a whole, so a missing value means no warnings. The row's update trigger moves `LatestUpdate` when only the flags change, so the delta finds a warning that appears or clears without a new position (tested). | `gps_device_map_state` |
 | `MemberIds`, `MemberSetHash` | the current member ids and their hash, only when the set differs from the client's | the member-set comparison |
 
 Not included: `GpsDeviceStateData` (diagnostics, fetch it on demand), groups, messages, missions, emergency alerts and "events".
