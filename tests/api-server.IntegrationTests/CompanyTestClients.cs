@@ -16,9 +16,7 @@ internal static class CompanyTestClients
     public static async Task<(HttpClient Client, int CompanyId)> CreateAsync(ApiFixture fixture, string roleName)
     {
         var client = fixture.CreateClient();
-        var login = await client.PostAsJsonAsync("/api/auth/login", new { UserName = ApiFixture.TestUserName, Password = ApiFixture.TestPassword });
-        login.EnsureSuccessStatusCode();
-        var session = await login.Content.ReadFromJsonAsync<ApiFixture.LoginResponse>();
+        var (_, sessionId) = await fixture.LoginAsync(client);
 
         var companyId = await fixture.QueryDbAsync(async db =>
         {
@@ -41,7 +39,7 @@ internal static class CompanyTestClients
         });
 
         var tokens = fixture.Services.GetRequiredService<api_server.Auth.TokenService>();
-        var token = tokens.CreateAccessToken(session!.UserId.ToString(), session.SessionId.ToString(), companyId);
+        var token = tokens.CreateAccessToken(fixture.TestUserId.ToString(), sessionId, companyId);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return (client, companyId);
     }

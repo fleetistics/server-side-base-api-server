@@ -240,17 +240,32 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         return await query(db);
     }
 
+    /// <summary>
+    /// Logs the client in as the seeded test user on the portal login and returns the access token and the id of the session it opened. The
+    /// answer is read as JSON, not as <see cref="LoginResponse"/>, whose shape no longer matches it; the session id is the token's "sid" claim.
+    /// </summary>
+    public async Task<(string AccessToken, string SessionId)> LoginAsync(HttpClient client)
+    {
+        var response = await client.PostAsJsonAsync("/api/auth_cookie/portal_login",
+            new { UserName = TestUserName, Password = TestPassword });
+        response.EnsureSuccessStatusCode();
+
+        var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var accessToken = body.EnumerateObject()
+            .First(p => p.Name.Equals("AccessToken", StringComparison.OrdinalIgnoreCase)).Value.GetString()!;
+        var payload = accessToken.Split('.')[1].Replace('-', '+').Replace('_', '/');
+        payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+        using var claims = System.Text.Json.JsonDocument.Parse(Convert.FromBase64String(payload));
+        return (accessToken, claims.RootElement.GetProperty("sid").GetString()!);
+    }
+
     /// <summary>Logs in as the seeded test user and returns a client with the bearer token set.</summary>
     public async Task<HttpClient> CreateAuthenticatedClientAsync()
     {
         var client = CreateClient();
-        var response = await client.PostAsJsonAsync("/api/auth/login",
-            new { UserName = TestUserName, Password = TestPassword });
-        response.EnsureSuccessStatusCode();
-
-        var session = await response.Content.ReadFromJsonAsync<LoginResponse>();
+        var (accessToken, _) = await LoginAsync(client);
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", session!.AccessToken);
+            new AuthenticationHeaderValue("Bearer", accessToken);
         return client;
     }
 
