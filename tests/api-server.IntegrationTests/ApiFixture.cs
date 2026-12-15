@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using api_server.Auth;
+using api_server.Mfa;
 using db_model.Companies;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
@@ -54,11 +55,15 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Stands in for the e-mail channel so tests can read the reset keys the API issues.</summary>
     public CapturingPasswordResetKeySender ResetKeySender { get; } = new();
 
+    /// <summary>Stands in for the MFA code email so tests can read the codes the API issues (and make sending fail).</summary>
+    public CapturingMfaCodeSender MfaCodes { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<IPasswordResetKeySender>(ResetKeySender);
+            services.AddSingleton<IMfaCodeSender>(MfaCodes);
 
             // The host starts before the schema exists (EnsureCreated below needs the host's
             // context), so hosted services that query on startup — NotificationService's sweep —
@@ -89,6 +94,8 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:Register:PermitLimit", "100000");
         builder.UseSetting("RateLimiting:PasswordResetRequest:PermitLimit", "100000");
         builder.UseSetting("RateLimiting:PasswordReset:PermitLimit", "100000");
+        // Verify and resend share one per-IP bucket; the tests make many calls from one address.
+        builder.UseSetting("RateLimiting:Mfa:PermitLimit", "100000");
         // Tests talk plain http, and the refresh cookie is otherwise always Secure. As a host setting
         // so a test can switch it off again through WithWebHostBuilder(UseSetting).
         builder.UseSetting("Jwt:AllowInsecureRefreshCookie", "true");
@@ -203,7 +210,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
                 DbAdapter = DbAdapter.Postgres,
                 // Model-seeded (HasData) rows that code and foreign keys depend on: wiping them would break every
                 // test that creates a device with a TypeId.
-                TablesToIgnore = [new Respawn.Graph.Table("gps_device_type"), new Respawn.Graph.Table("gps_asset_type"), new Respawn.Graph.Table("org_unit_level"), new Respawn.Graph.Table("org_role"), new Respawn.Graph.Table("asset_type"), new Respawn.Graph.Table("asset_status"), new Respawn.Graph.Table("asset_ownership"), new Respawn.Graph.Table("asset_meter_kind"), new Respawn.Graph.Table("asset_turnover_kind"), new Respawn.Graph.Table("asset_warranty_type"), new Respawn.Graph.Table("org_transfer_kind"), new Respawn.Graph.Table("cmp_kpi_goal"), new Respawn.Graph.Table("bill_product_category"), new Respawn.Graph.Table("bill_pricing_unit"), new Respawn.Graph.Table("bill_service_level"), new Respawn.Graph.Table("bill_document_type"), new Respawn.Graph.Table("bill_document_status"), new Respawn.Graph.Table("bill_document_context"), new Respawn.Graph.Table("bill_payment_term"), new Respawn.Graph.Table("bill_shipping_method"), new Respawn.Graph.Table("bill_payment_method"), new Respawn.Graph.Table("bill_document_event_type"), new Respawn.Graph.Table("sales_pipeline_stage"), new Respawn.Graph.Table("sales_temperature"), new Respawn.Graph.Table("sales_opportunity_stage"), new Respawn.Graph.Table("map_icon_status"), new Respawn.Graph.Table("map_icon_color"), new Respawn.Graph.Table("map_icon_category"), new Respawn.Graph.Table("map_icon_kind"), new Respawn.Graph.Table("map_icon_state"), new Respawn.Graph.Table("map_icon_change_action"), new Respawn.Graph.Table("ai_assistant"), new Respawn.Graph.Table("ai_request_outcome"), new Respawn.Graph.Table("ai_bart_entry_kind"), new Respawn.Graph.Table("ai_bart_source"), new Respawn.Graph.Table("ai_bart_rating"), new Respawn.Graph.Table("ai_agent_topic"), new Respawn.Graph.Table("ai_agent_run_status"), new Respawn.Graph.Table("ai_agent_mode")],
+                TablesToIgnore = [new Respawn.Graph.Table("gps_device_type"), new Respawn.Graph.Table("gps_asset_type"), new Respawn.Graph.Table("org_unit_level"), new Respawn.Graph.Table("org_role"), new Respawn.Graph.Table("asset_type"), new Respawn.Graph.Table("asset_status"), new Respawn.Graph.Table("asset_ownership"), new Respawn.Graph.Table("asset_meter_kind"), new Respawn.Graph.Table("asset_turnover_kind"), new Respawn.Graph.Table("asset_warranty_type"), new Respawn.Graph.Table("org_transfer_kind"), new Respawn.Graph.Table("cmp_kpi_goal"), new Respawn.Graph.Table("bill_product_category"), new Respawn.Graph.Table("bill_pricing_unit"), new Respawn.Graph.Table("bill_service_level"), new Respawn.Graph.Table("bill_document_type"), new Respawn.Graph.Table("bill_document_status"), new Respawn.Graph.Table("bill_document_context"), new Respawn.Graph.Table("bill_payment_term"), new Respawn.Graph.Table("bill_shipping_method"), new Respawn.Graph.Table("bill_payment_method"), new Respawn.Graph.Table("bill_document_event_type"), new Respawn.Graph.Table("sales_pipeline_stage"), new Respawn.Graph.Table("sales_temperature"), new Respawn.Graph.Table("sales_opportunity_stage"), new Respawn.Graph.Table("map_icon_status"), new Respawn.Graph.Table("map_icon_color"), new Respawn.Graph.Table("map_icon_category"), new Respawn.Graph.Table("map_icon_kind"), new Respawn.Graph.Table("map_icon_state"), new Respawn.Graph.Table("map_icon_change_action"), new Respawn.Graph.Table("ai_assistant"), new Respawn.Graph.Table("ai_request_outcome"), new Respawn.Graph.Table("ai_bart_entry_kind"), new Respawn.Graph.Table("ai_bart_source"), new Respawn.Graph.Table("ai_bart_rating"), new Respawn.Graph.Table("ai_agent_topic"), new Respawn.Graph.Table("ai_agent_run_status"), new Respawn.Graph.Table("ai_agent_mode"), new Respawn.Graph.Table("mfa_challenge_kind"), new Respawn.Graph.Table("mfa_method_type"), new Respawn.Graph.Table("mfa_event_type")],
             });
         }
 
@@ -231,6 +238,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         await connection.OpenAsync();
         await _respawner!.ResetAsync(connection);
         ResetKeySender.Clear();
+        MfaCodes.Clear();
         await SeedAsync();
     }
 
@@ -330,6 +338,32 @@ public sealed class CapturingPasswordResetKeySender : IPasswordResetKeySender
     public string? RecipientFor(int userId) => _recipients.GetValueOrDefault(userId);
     public bool HasKeyFor(int userId) => _keys.ContainsKey(userId);
     public void Clear() { _keys.Clear(); _recipients.Clear(); }
+}
+
+/// <summary>Takes the place of the email channel for MFA codes: keeps every code the API issued, per user, oldest first.</summary>
+public sealed class CapturingMfaCodeSender : IMfaCodeSender
+{
+    private readonly ConcurrentDictionary<int, List<string>> _codes = new();
+
+    /// <summary>What the next sends report; set to simulate a transport that is off.</summary>
+    public MfaSendResult Result { get; set; } = MfaSendResult.Queued;
+
+    public Task<MfaSendResult> QueueAsync(User user, string code, TimeSpan validFor, CancellationToken cancellationToken)
+    {
+        if (Result != MfaSendResult.Queued)
+        {
+            return Task.FromResult(Result);
+        }
+        _codes.AddOrUpdate(user.Id, _ => [code], (_, list) => { lock (list) { list.Add(code); } return list; });
+        return Task.FromResult(MfaSendResult.Queued);
+    }
+
+    public string? LatestFor(int userId) => _codes.TryGetValue(userId, out var list) ? list[^1] : null;
+
+    /// <summary>Every code sent to the user, oldest first.</summary>
+    public IReadOnlyList<string> CodesFor(int userId) => _codes.TryGetValue(userId, out var list) ? [.. list] : [];
+
+    public void Clear() { _codes.Clear(); Result = MfaSendResult.Queued; }
 }
 
 [CollectionDefinition(Name)]
