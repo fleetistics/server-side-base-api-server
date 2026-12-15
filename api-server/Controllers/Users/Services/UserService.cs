@@ -29,10 +29,28 @@ namespace api_server.Users
 		/// </summary>
 		Task<bool> CanPatchUserAsync(int callerUserId, int callerCompanyId, int targetUserId, CancellationToken cancellationToken);
 
+		/// <summary>
+		/// The two-step-verification rules of a PATCH (spec 4.8), checked before anything is changed: <c>IsMfaEnabled</c> cannot be changed here
+		/// (a value equal to the stored one is ignored), and <c>Email</c> is changed only by the user themself and not while MFA is on.
+		/// </summary>
+		Task<UserPatchMfaProblem> CheckMfaRulesAsync(int callerUserId, int targetUserId, UserPatchDto patch, CancellationToken cancellationToken);
+
 		/// <summary>Applies only the fields present in <paramref name="patch"/>. Returns false when the user does not exist.</summary>
 		Task<bool> PatchUserAsync(int userId, UserPatchDto patch, CancellationToken cancellationToken);
 
 		//Task<UserDto> CreateUserAsync(UserDto data, CancellationToken cancellationToken);
+	}
+
+	/// <summary>Why a PATCH is refused by the two-step-verification rules.</summary>
+	public enum UserPatchMfaProblem
+	{
+		None,
+		/// <summary>It would change <c>IsMfaEnabled</c>; that is done only through the user's own MFA endpoints, with a code.</summary>
+		UseProfileFlow,
+		/// <summary>It would change the email of a user who has MFA on: the email is the factor.</summary>
+		EmailLocked,
+		/// <summary>It would change someone else's email.</summary>
+		EmailSelfOnly,
 	}
 
 	/// <summary>
@@ -143,6 +161,34 @@ namespace api_server.Users
 					.AnyAsync(cancellationToken);
 		}
 
+		public async Task<UserPatchMfaProblem> CheckMfaRulesAsync(int callerUserId, int targetUserId, UserPatchDto patch, CancellationToken cancellationToken)
+		{
+			if (!patch.IsMfaEnabled.IsSet && !patch.Email.IsSet) return UserPatchMfaProblem.None;
+
+			var current = await mRepository.GetQueryable<User>(u => u.Id == targetUserId)
+				.AsNoTracking()
+				.Select(u => new { u.Email, u.IsMfaEnabled })
+				.FirstOrDefaultAsync(cancellationToken);
+			// No such user: PatchUserAsync answers 404.
+			if (current is null) return UserPatchMfaProblem.None;
+
+			// null counts as off. The client may send the stored value back (the edit dialog sends the whole form): that is not a change.
+			if (patch.IsMfaEnabled.IsSet && patch.IsMfaEnabled.Value != (current.IsMfaEnabled == true))
+			{
+				return UserPatchMfaProblem.UseProfileFlow;
+			}
+			if (patch.Email.IsSet && EmailChanged(current.Email, patch.Email.Value))
+			{
+				if (callerUserId != targetUserId) return UserPatchMfaProblem.EmailSelfOnly;
+				if (current.IsMfaEnabled == true) return UserPatchMfaProblem.EmailLocked;
+			}
+			return UserPatchMfaProblem.None;
+		}
+
+		/// <summary>Same address (ignoring case and surrounding spaces; empty is the same as none).</summary>
+		private static bool EmailChanged(string? stored, string? submitted) =>
+			!string.Equals(stored?.Trim() ?? "", submitted?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
+
 		public async Task<bool> PatchUserAsync(int userId, UserPatchDto patch, CancellationToken cancellationToken)
 		{
 			var user = await mRepository.GetQueryable<User>(u => u.Id == userId).FirstOrDefaultAsync(cancellationToken);
@@ -193,8 +239,14 @@ namespace api_server.Users
 			if (patch.FirstName.IsSet) user.FirstName = patch.FirstName.Value!.Trim();
 			if (patch.LastName.IsSet) user.LastName = string.IsNullOrWhiteSpace(patch.LastName.Value) ? null : patch.LastName.Value.Trim();
 			if (patch.Phone.IsSet) user.Phone = patch.Phone.Value;
-			if (patch.Email.IsSet) user.Email = patch.Email.Value;
-			if (patch.IsMfaEnabled.IsSet) user.IsMfaEnabled = patch.IsMfaEnabled.Value;
+			// The two-step-verification rules are enforced here too, for every caller of this method (the controller refuses with a message
+			// first, see CheckMfaRulesAsync): IsMfaEnabled is never written from a PATCH, and the address of a user with MFA on is left alone.
+			// A new address is unverified until something verifies it.
+			if (patch.Email.IsSet && EmailChanged(user.Email, patch.Email.Value) && user.IsMfaEnabled != true)
+			{
+				user.Email = patch.Email.Value;
+				user.IsEmailVerified = false;
+			}
 
 			await mRepository.SaveAsync(cancellationToken);
 			return true;

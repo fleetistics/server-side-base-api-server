@@ -57,11 +57,21 @@ namespace api_server.Users
 		[ProducesResponseType(StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchUser([FromRoute] int userId, [FromBody] UserPatchDto patch, CancellationToken cancellationToken)
 		{
 			if (!await mUsers.CanPatchUserAsync(UserId, CompanyId, userId, cancellationToken))
 			{
 				return Fail(StatusCodes.Status403Forbidden, "UserEditNotAllowed", "You can't edit this user.");
+			}
+			switch (await mUsers.CheckMfaRulesAsync(UserId, userId, patch, cancellationToken))
+			{
+				case UserPatchMfaProblem.UseProfileFlow:
+					return Fail(StatusCodes.Status409Conflict, "mfa_use_profile_flow", "Two-step verification is turned on or off in your own security settings, with a code.");
+				case UserPatchMfaProblem.EmailLocked:
+					return Fail(StatusCodes.Status409Conflict, "mfa_email_locked", "Turn off two-step verification before changing your email address.");
+				case UserPatchMfaProblem.EmailSelfOnly:
+					return Fail(StatusCodes.Status403Forbidden, "email_change_self_only", "Only the user can change their own email address.");
 			}
 			var found = await mUsers.PatchUserAsync(userId, patch, cancellationToken);
 			if (!found)
