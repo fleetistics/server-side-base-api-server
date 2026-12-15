@@ -2,11 +2,13 @@
 using api_server.Auth.Dto;
 using api_server.Controllers.Auth.Dto;
 using api_server.Controllers.Base;
+using api_server.Mfa;
 using db_model.UserManagement;
 using exs.modelCommons.UserManagement;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace api_server.Controllers.Auth
 {
@@ -15,16 +17,19 @@ namespace api_server.Controllers.Auth
     // secure-by-default posture used everywhere else in the API — a future
     // action added here without an explicit [AllowAnonymous] fails closed
     // instead of silently becoming public, same as every other controller.
-    public class AuthController(AuthService authService, TokenService tokenService) : AuthAPIController
+    public class AuthController(AuthService authService, TokenService tokenService, IOptions<MfaOptions> mfaOptions) : AuthAPIController
     {
         
         [HttpPost("/api/auth_cookie/portal_login")]
         [AllowAnonymous]
         [EnableRateLimiting("login")] // brute-force guard; policy defined in Program.cs
         [ProducesResponseType(typeof(LoginResponseData), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(MfaChallengeResponseData), StatusCodes.Status202Accepted)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
         public Task<IActionResult> PortalLogin([FromBody] LoginRequestData request, CancellationToken cancellationToken) =>
             LoginCommon(request, UserSessionSource.Login_Portal, useCookie: true, autoLoginMode:false, cancellationToken);
 
@@ -33,9 +38,12 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("login")] // same bucket as the portal login: one budget per client IP
         [ProducesResponseType(typeof(LoginResponseData), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(MfaChallengeResponseData), StatusCodes.Status202Accepted)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
         public Task<IActionResult> AppLogin([FromBody] LoginRequestData request, CancellationToken cancellationToken) =>
             LoginCommon(request, UserSessionSource.Login_App, useCookie: false, autoLoginMode:false, cancellationToken);
         // No cookie here: the app keeps the key in its own secure storage and gets it in the body.
@@ -43,16 +51,21 @@ namespace api_server.Controllers.Auth
         [AllowAnonymous]
         [EnableRateLimiting("login")] // same bucket as the portal login: one budget per client IP
         [ProducesResponseType(typeof(LoginResponseData), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(MfaChallengeResponseData), StatusCodes.Status202Accepted)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
         public Task<IActionResult> AppAutoLogin([FromBody] LoginRequestData request, CancellationToken cancellationToken) =>
             LoginCommon(request, UserSessionSource.Login_App, useCookie: false, autoLoginMode: true, cancellationToken);
         private async Task<IActionResult> LoginCommon(LoginRequestData request, short userSessionSourceId, bool useCookie, bool autoLoginMode, CancellationToken cancellationToken)
         {
-            var (status, result)  = await authService.LoginAsync(
+            // The portal's trusted-device token is a cookie; the app sends it in the body.
+            var trustedDeviceToken = useCookie ? MfaHttp.ReadTrustedDeviceCookie(Request) : request.TrustedDeviceToken;
+            var (status, result, mfa) = await authService.LoginAsync(
                 request.UserName.Trim(), request.Password.Trim(), request.RememberMe ?? false, userSessionSourceId, request.GpsDeviceSerial, request.ClientSideInfo,
-                HttpContext.Connection.RemoteIpAddress?.ToString(), autoLoginMode, cancellationToken);
+                HttpContext.Connection.RemoteIpAddress?.ToString(), autoLoginMode, cancellationToken, request.PkceChallenge, trustedDeviceToken);
             if (status == LoginStatus.TooManyAttempts)
             {
                 // Same answer for every name typed, real or not, so this does not reveal accounts.
@@ -65,11 +78,41 @@ namespace api_server.Controllers.Auth
                 // The code keeps its original value: mobile builds already in use may know it.
                 return Fail(StatusCodes.Status409Conflict, "gps_device_belongs_to_another_user", "This device is registered to another user.");
             }
+            if (status == LoginStatus.MfaRequired && mfa?.Start is { } challenge)
+            {
+                // Password right, a code is needed: no tokens and no cookies, only what the client needs to ask for the code.
+                return Accepted(new MfaChallengeResponseData
+                {
+                    ChallengeId = challenge.ChallengeId!,
+                    MaskedEmail = challenge.MaskedEmail,
+                    ExpiresInSeconds = challenge.ExpiresInSeconds,
+                    ResendAvailableInSeconds = challenge.ResendAvailableInSeconds,
+                });
+            }
+            if (status == LoginStatus.MfaChallengeInvalid)
+            {
+                // After the password was verified, so this does not reveal which accounts exist. Old app builds, which cannot send it, get this too.
+                return Fail(StatusCodes.Status400BadRequest, "mfa_pkce_required", "A valid PkceChallenge is required to sign in.");
+            }
+            if (status == LoginStatus.MfaSendLimited)
+            {
+                return Fail(StatusCodes.Status429TooManyRequests, "mfa_send_limited", "Too many codes were sent. Try again later.")
+                    .WithExtension("RetryAfterSeconds", MfaHttp.Seconds(mfa?.Start?.RetryAfter));
+            }
+            if (status == LoginStatus.MfaSendFailed)
+            {
+                return Fail(StatusCodes.Status503ServiceUnavailable, "mfa_send_failed", "The verification code could not be sent. Try again later.");
+            }
             if ( status == LoginStatus.Success && result != null)
             {
                 if (useCookie)
                 {
                     SetRefreshCookie(result);
+                    // A trusted device was used: its token was replaced, the browser keeps the new one.
+                    if (mfa?.TrustedDeviceToken is { } rotated)
+                    {
+                        MfaHttp.SetTrustedDeviceCookie(Response, Request, tokenService, mfaOptions.Value, rotated);
+                    }
                     return Ok(new LoginResponseData
                     {
                         AccessToken = result.AccessToken,
@@ -80,8 +123,9 @@ namespace api_server.Controllers.Auth
                     });
                 }
                 else 
-                return Ok(new LoginResponseData
+                return Ok(new MfaLoginResponseData
                 {
+                    TrustedDeviceToken = mfa?.TrustedDeviceToken,
                     SessionKey = result.SessionKey,
                     RotationCounter = result.RotationCounter,
                     SessionSign = result.SessionSign,

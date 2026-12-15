@@ -1,6 +1,7 @@
 using api_server.Auth.Dto;
 using api_server.Controllers.Auth.Dto;
 using api_server.core;
+using api_server.Mfa;
 using db_model.Companies;
 using db_model.Gps;
 using db_model.UserManagement;
@@ -22,7 +23,15 @@ namespace api_server.Auth
         /// <summary>The account is temporarily locked after repeated failed logins.</summary>
         TooManyAttempts,
         /// <summary>The password was right, but the mobile device serial is registered to another user.</summary>
-        GpsDeviceFromAnotherUser
+        GpsDeviceFromAnotherUser,
+        /// <summary>The password was right and the user needs a code: a challenge was created and its email queued (the answer carries it).</summary>
+        MfaRequired,
+        /// <summary>A code is needed but the client sent no usable PkceChallenge (400).</summary>
+        MfaChallengeInvalid,
+        /// <summary>A code is needed but the user's hourly send limit is reached (429).</summary>
+        MfaSendLimited,
+        /// <summary>A code is needed but the email could not be queued (503).</summary>
+        MfaSendFailed
     }
 
     /// <summary>
@@ -73,6 +82,9 @@ namespace api_server.Auth
         PasswordHasher passwordHasher,
         IPasswordResetKeySender resetKeySender,
         LoginThrottle loginThrottle,
+        IOptions<MfaOptions> mfaOptions,
+        MfaChallengeService mfaChallenges,
+        TrustedDeviceService trustedDevices,
         ILogger<AuthService> logger)
     {
         // Null when the session has no location chain to hand out: it is not bound to a mobile GPS device (the
@@ -112,10 +124,13 @@ namespace api_server.Auth
 
 
         private readonly AuthOptions _authOptions = authOptions.Value;
+        private readonly MfaOptions _mfaOptions = mfaOptions.Value;
 
         /// <param name="rememberMe">True: fixed lifetime and persistent cookie. False: idle-expiring session and session cookie.</param>
         /// <param name="clientIp">Part of the failed-login throttle key and of the log; null when unknown.</param>
-        public async Task<(LoginStatus, SessionCheckResult?)> LoginAsync(string userName, string password, bool rememberMe, short userSessionSourceId, string? gpsDeviceSerial, ClientSideInfo clientSideInfo, string? clientIp, bool autoLoginMode, CancellationToken cancellationToken)
+        /// <param name="pkceChallenge">Base64url SHA-256 of the client's secret; needed only when the user has to enter a code.</param>
+        /// <param name="trustedDeviceToken">The token of a device the user trusted earlier; when it is good the code is skipped.</param>
+        public async Task<(LoginStatus, SessionCheckResult?, MfaLoginExtra?)> LoginAsync(string userName, string password, bool rememberMe, short userSessionSourceId, string? gpsDeviceSerial, ClientSideInfo clientSideInfo, string? clientIp, bool autoLoginMode, CancellationToken cancellationToken, string? pkceChallenge = null, string? trustedDeviceToken = null)
         {
             using var activity = Telemetry.Source.StartActivity("auth.login");
 
@@ -134,7 +149,7 @@ namespace api_server.Auth
                 activity?.SetStatus(ActivityStatusCode.Error, "account locked");
                 logger.LogWarning("Login refused for {UserName} from {ClientIp}: account locked for another {RetryAfterSeconds} s",
                     ForLog(name), clientIp, (int)Math.Ceiling(retryAfter.Value.TotalSeconds));
-                return (LoginStatus.TooManyAttempts, null);
+                return (LoginStatus.TooManyAttempts, null, null);
             }
 
             // Only Active users can log in, and only Active users hold a name (an Inactive account
@@ -188,7 +203,7 @@ namespace api_server.Auth
                         logger.LogWarning("Account {UserName} locked for {LockoutMinutes} min after {FailureCount} failed login attempts (last from {ClientIp})",
                             ForLog(name), _authOptions.LoginLockout.TotalMinutes, failures, clientIp);
                     }
-                    return (LoginStatus.InvalidCredentials, null);
+                    return (LoginStatus.InvalidCredentials, null, null);
                 }
                 else if (user.CompanyId != CompanyConsts.PublicCompanyId)
                 {
@@ -207,8 +222,81 @@ namespace api_server.Auth
             activity?.SetTag("app.user.id", user.Id);
             
 
-            var now = DateTime.UtcNow;
             var isPersistent = autoLoginMode ? true : rememberMe;
+
+            // Second factor (spec 4.2 steps 3 to 5), after the password and the checks above and before any session or phone registration.
+            // Users without the flag, and everything while Mfa:Enabled is off, go straight on as before.
+            string? rotatedDeviceToken = null;
+            int? trustedDeviceId = null;
+            if (_mfaOptions.Enabled && user.IsMfaEnabled == true)
+            {
+                var used = await trustedDevices.TryUseAsync(user.Id, trustedDeviceToken, userSessionSourceId, cancellationToken);
+                if (used is not null)
+                {
+                    trustedDeviceId = used.DeviceId;
+                    rotatedDeviceToken = used.NewToken;
+                }
+                else
+                {
+                    var pkceHash = MfaCrypto.ParsePkceChallenge(pkceChallenge);
+                    if (pkceHash is null)
+                    {
+                        return (LoginStatus.MfaChallengeInvalid, null, null);
+                    }
+                    var pending = new MfaPendingLogin(userSessionSourceId, isPersistent, gpsDeviceSerial, clientSideInfo);
+                    var start = await mfaChallenges.StartLoginAsync(user, pkceHash, pending, clientIp, cancellationToken);
+                    var extra = new MfaLoginExtra(start);
+                    return start.Status switch
+                    {
+                        MfaStartStatus.Started => (LoginStatus.MfaRequired, null, extra),
+                        MfaStartStatus.SendLimited => (LoginStatus.MfaSendLimited, null, extra),
+                        _ => (LoginStatus.MfaSendFailed, null, extra),
+                    };
+                }
+            }
+
+            var (status, result, sessionId) = await createSessionAsync(user, isPersistent, userSessionSourceId, gpsDeviceSerial, clientSideInfo, clientIp, activity, cancellationToken);
+            if (status == LoginStatus.Success && trustedDeviceId is int deviceId)
+            {
+                await trustedDevices.LinkSessionAsync(sessionId, deviceId, cancellationToken);
+            }
+            return (status, result, rotatedDeviceToken is null ? null : new MfaLoginExtra(null, rotatedDeviceToken));
+        }
+
+        /// <summary>
+        /// The login after a correct code (spec 4.3 step 9): the session, and the phone registration, are created from what the first step
+        /// kept on the challenge, by the same code as a plain login. <paramref name="device"/> is the device the user just chose to trust.
+        /// </summary>
+        public async Task<(LoginStatus, SessionCheckResult?)> CompleteMfaLoginAsync(int userId, MfaPendingLogin pending, MfaIssuedDevice? device, string? clientIp, CancellationToken cancellationToken)
+        {
+            using var activity = Telemetry.Source.StartActivity("auth.login_mfa");
+            clientIp ??= "unknown";
+
+            var user = await repository
+                .GetQueryable<User>(u => u.Id == userId && u.StatusId == UserStatus.Active)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (user is null)
+            {
+                return (LoginStatus.InvalidCredentials, null);
+            }
+            activity?.SetTag("app.user.id", user.Id);
+
+            var (status, result, sessionId) = await createSessionAsync(user, pending.RememberMe, pending.UserSessionSourceId, pending.GpsDeviceSerial, pending.ClientSideInfo, clientIp, activity, cancellationToken);
+            if (status == LoginStatus.Success && device is not null)
+            {
+                await trustedDevices.LinkSessionAsync(sessionId, device.DeviceId, cancellationToken);
+            }
+            return (status, result);
+        }
+
+        /// <summary>
+        /// Creates the session (and registers the phone, if a serial came with the login) for a user who is allowed in. This is the part of the
+        /// login that used to follow the password check, moved here unchanged so that a login that needed a code can run it after the code.
+        /// Returns the session id (0 when none was created).
+        /// </summary>
+        private async Task<(LoginStatus, SessionCheckResult?, int)> createSessionAsync(User user, bool isPersistent, short userSessionSourceId, string? gpsDeviceSerial, ClientSideInfo clientSideInfo, string clientIp, Activity? activity, CancellationToken cancellationToken)
+        {
+            var now = DateTime.UtcNow;
             var session = new UserSession
             {
                 UserId = user.Id,
@@ -275,7 +363,7 @@ namespace api_server.Auth
                     {
                         activity?.SetStatus(ActivityStatusCode.Error, $"gpsDevice belongs to another user or company Id {gpsDevice.Id} UserId {gpsDevice.UserId} CompanyId {gpsDevice.CompanyId}");
                         logger.LogWarning($"Login user {user.Id} gpsDevice belongs to another user or company Id {gpsDevice.Id} UserId {gpsDevice.UserId} CompanyId {gpsDevice.CompanyId}");
-                        return (LoginStatus.GpsDeviceFromAnotherUser, null);
+                        return (LoginStatus.GpsDeviceFromAnotherUser, null, 0);
                     }
                     if (gpsDevice.StatusId == GpsDeviceStatus.MobileLogOutInactive)
                     {
@@ -305,7 +393,7 @@ namespace api_server.Auth
             logger.LogInformation("Login succeeded for {UserName} (UserId {UserId}), session {SessionId}",
                 user.UserName, user.Id, session.Id);
 
-            return (LoginStatus.Success, generateSessionCheckResult(session));
+            return (LoginStatus.Success, generateSessionCheckResult(session), session.Id);
         }
 
         public async Task<SessionCheckResult?> RefreshCookieTokenAsync(string cookieKey, ClientSideInfo? clientSideInfo, string? clientIp, CancellationToken cancellationToken)
@@ -988,6 +1076,8 @@ namespace api_server.Auth
             {
                 session.StatusId = UserSessionStatus.LoggedOutByUser;
             }
+            // Trusted devices go too: the way back in is the new password and a code. (The revoke runs at once; its audit event is saved below.)
+            await trustedDevices.RevokeAllAsync(user.Id, null, cancellationToken);
             await repository.SaveAsync(cancellationToken);
 
             // Whoever proved ownership with the key must not stay locked out by earlier failed logins.
