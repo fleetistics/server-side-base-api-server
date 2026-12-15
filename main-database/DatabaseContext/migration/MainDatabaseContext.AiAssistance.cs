@@ -127,6 +127,92 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CorrectionByUserId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CorrectionCompanyId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<AiAgentTopic>(entity =>
+			{
+				entity.ToTable("ai_agent_topic");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedNever();
+				entity.Property(e => e.Name).HasMaxLength(30);
+				entity.HasData(
+					new AiAgentTopic { Id = AiAgentTopic.Savings, Name = "Savings finder" },
+					new AiAgentTopic { Id = AiAgentTopic.Fleet, Name = "Fleet & fuel" },
+					new AiAgentTopic { Id = AiAgentTopic.Employees, Name = "Employees" },
+					new AiAgentTopic { Id = AiAgentTopic.Inventory, Name = "Inventory" },
+					new AiAgentTopic { Id = AiAgentTopic.Jobs, Name = "Jobs & revenue" },
+					new AiAgentTopic { Id = AiAgentTopic.Cases, Name = "Support cases" },
+					new AiAgentTopic { Id = AiAgentTopic.Training, Name = "Training" });
+			});
+
+			modelBuilder.Entity<AiAgentRunStatus>(entity =>
+			{
+				entity.ToTable("ai_agent_run_status");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedNever();
+				entity.Property(e => e.Name).HasMaxLength(30);
+				entity.HasData(
+					new AiAgentRunStatus { Id = AiAgentRunStatus.Held, Name = "Held" },
+					new AiAgentRunStatus { Id = AiAgentRunStatus.Done, Name = "Done" },
+					new AiAgentRunStatus { Id = AiAgentRunStatus.Released, Name = "Released" });
+			});
+
+			modelBuilder.Entity<AiAgentMode>(entity =>
+			{
+				entity.ToTable("ai_agent_mode");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedNever();
+				entity.Property(e => e.Name).HasMaxLength(30);
+				entity.HasData(
+					new AiAgentMode { Id = AiAgentMode.Model, Name = "Model" },
+					new AiAgentMode { Id = AiAgentMode.Fallback, Name = "Fallback" });
+			});
+
+			modelBuilder.Entity<AiAgentRun>(entity =>
+			{
+				entity.ToTable("ai_agent_run");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Label).HasMaxLength(AiAgentLimits.Label);
+				entity.Property(e => e.SkillKeys).HasMaxLength(AiAgentLimits.SkillKeys);
+				entity.Property(e => e.AnswerJson).HasMaxLength(AiAgentLimits.Answer);
+				// The balance of a month and the company's recent questions: company, newest first.
+				entity.HasIndex(e => new { e.CompanyId, e.CreationDate });
+				entity.HasIndex(e => e.UserId);
+				entity.HasIndex(e => e.StatusId);
+				entity.HasIndex(e => e.ModeId);
+				entity.HasIndex(e => e.AiRequestId);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<AiAgentRunStatus>().WithMany().HasForeignKey(e => e.StatusId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<AiAgentMode>().WithMany().HasForeignKey(e => e.ModeId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<AiRequest>().WithMany().HasForeignKey(e => e.AiRequestId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<AiAgentSkill>(entity =>
+			{
+				entity.ToTable("ai_agent_skill");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.SkillKey).HasMaxLength(AiAgentLimits.SkillKey);
+				entity.Property(e => e.Name).HasMaxLength(AiAgentLimits.SkillName);
+				entity.Property(e => e.Triggers).HasMaxLength(AiAgentLimits.SkillTriggers);
+				entity.Property(e => e.SkillMd).HasMaxLength(AiAgentLimits.SkillMd);
+				entity.HasIndex(e => new { e.CompanyId, e.SkillKey }).IsUnique();
+				entity.HasIndex(e => e.TopicId);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<AiAgentTopic>().WithMany().HasForeignKey(e => e.TopicId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<AiCompanySetting>(entity =>
+			{
+				entity.ToTable("ai_company_setting");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.FuelPricePerGallon).HasPrecision(8, 3);
+				entity.HasIndex(e => e.CompanyId).IsUnique();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.ToTable(t => t.HasCheckConstraint("CK_ai_company_setting_fuel_price", "\"FuelPricePerGallon\" IS NULL OR (\"FuelPricePerGallon\" > 0 AND \"FuelPricePerGallon\" < 100)"));
+			});
 		}
 	}
 }

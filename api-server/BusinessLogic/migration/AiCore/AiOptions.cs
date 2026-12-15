@@ -22,6 +22,35 @@ namespace api_server.AiCore
 
 		/// <summary>Whether names are masked before text goes to the model vendor, per assistant.</summary>
 		public AiMaskingOptions MaskEntities { get; set; } = new();
+
+		/// <summary>The AI Agent: credits, calculation defaults and the model call.</summary>
+		public AiAgentOptions Agent { get; set; } = new();
+	}
+
+	/// <summary>Section <c>Ai:Agent</c>.</summary>
+	public sealed class AiAgentOptions
+	{
+		/// <summary>Free credits a company gets each calendar month (UTC); unused ones do not carry over.</summary>
+		public int FreeCreditsPerMonth { get; set; } = 1000;
+		/// <summary>Credits one answer written by the model costs. An assumption from the prototype (about one dollar); a fallback answer is free. Set it from the measured model cost.</summary>
+		public int CreditsPerQuestion { get; set; } = 50;
+		/// <summary>Minutes after which a held (unfinished) question stops counting against the balance: its request died.</summary>
+		public int HoldMinutes { get; set; } = 5;
+		/// <summary>US dollars per US gallon when the company has not set its own price.</summary>
+		public decimal DefaultFuelPricePerGallon { get; set; } = 3.75m;
+		/// <summary>The share of the measured idle fuel that better habits can realistically save. An assumption, shown as one in the answer.</summary>
+		public double IdleReductionShare { get; set; } = 0.3;
+		/// <summary>Days of device readings behind the fuel figures.</summary>
+		public int FuelPeriodDays { get; set; } = 30;
+		/// <summary>A vehicle that has not reported for this many hours counts as offline.</summary>
+		public int OfflineAfterHours { get; set; } = 24;
+		/// <summary>A team member who has not signed in for this many days counts as inactive.</summary>
+		public int InactiveAfterDays { get; set; } = 30;
+		/// <summary>Seconds one model call may take.</summary>
+		public int ModelTimeoutSeconds { get; set; } = 30;
+		/// <summary>Model calls per question (2 = one retry after a bad reply).</summary>
+		public int ModelAttempts { get; set; } = 2;
+		public int MaxOutputTokens { get; set; } = 1200;
 	}
 
 	public sealed class AiMaskingOptions

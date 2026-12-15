@@ -148,6 +148,9 @@ namespace api_server.core
 				.AddScoped<api_server.AiCore.IAiAccessService, api_server.AiCore.AiAccessService>()
 				.AddScoped<api_server.AiBart.IBartBrain, api_server.AiBart.BartBrain>()
 				.AddScoped<api_server.AiBart.IBartService, api_server.AiBart.BartService>()
+				.AddScoped<api_server.AiAgent.IAgentLedgerService, api_server.AiAgent.AgentLedgerService>()
+				.AddScoped<api_server.AiAgent.IAgentDataService, api_server.AiAgent.AgentDataService>()
+				.AddScoped<api_server.AiAgent.IAgentService, api_server.AiAgent.AgentService>()
 				;
 			services.AddHttpClient(api_server.AiCore.OpenAiCompatibleChatClient.HttpClientName);
 		}
