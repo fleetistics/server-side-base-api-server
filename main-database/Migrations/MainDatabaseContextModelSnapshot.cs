@@ -5859,6 +5859,368 @@ namespace main_database.Migrations
                     b.ToTable("user_message_status", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.Mfa.MfaChallenge", b =>
+                {
+                    b.Property<byte[]>("ChallengeIdHash")
+                        .HasColumnType("bytea");
+
+                    b.Property<short>("Attempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0);
+
+                    b.Property<string>("ClientIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime?>("ConsumedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpirationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("InvalidatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LastSentDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("MethodId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("PendingLogin")
+                        .HasColumnType("jsonb");
+
+                    b.Property<byte[]>("PkceHash")
+                        .HasColumnType("bytea");
+
+                    b.Property<short>("ResendCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0);
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ChallengeIdHash");
+
+                    b.HasIndex("CreationDate");
+
+                    b.HasIndex("KindId");
+
+                    b.HasIndex("MethodId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "KindId")
+                        .HasDatabaseName("IX_mfa_challenge_open")
+                        .HasFilter("\"ConsumedDate\" IS NULL AND \"InvalidatedDate\" IS NULL");
+
+                    b.ToTable("mfa_challenge", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_mfa_challenge_hash_sizes", "octet_length(\"ChallengeIdHash\") = 32 AND octet_length(\"CodeHash\") = 32 AND (\"PkceHash\" IS NULL OR octet_length(\"PkceHash\") = 32)");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaChallengeKind", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("mfa_challenge_kind", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Login"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "EnableMfa"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "DisableMfa"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<byte[]>("ChallengeIdHash")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("TypeId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreationDate");
+
+                    b.HasIndex("TypeId");
+
+                    b.HasIndex("UserId", "TypeId", "CreationDate");
+
+                    b.ToTable("mfa_event", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaEventType", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("mfa_event_type", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "ChallengeIssued"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "CodeSent"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "SendFailed"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "CodeFailed"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Locked"
+                        },
+                        new
+                        {
+                            Id = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Resent"
+                        },
+                        new
+                        {
+                            Id = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Succeeded"
+                        },
+                        new
+                        {
+                            Id = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "DeviceTrusted"
+                        },
+                        new
+                        {
+                            Id = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "DeviceRevoked"
+                        },
+                        new
+                        {
+                            Id = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "MfaEnabled"
+                        },
+                        new
+                        {
+                            Id = (short)11,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "MfaDisabled"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaMethodType", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("mfa_method_type", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Email"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaSessionTrustedDevice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("MfaTrustedDeviceId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserSessionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MfaTrustedDeviceId");
+
+                    b.HasIndex("UserSessionId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_mfa_session_trusted_device_session");
+
+                    b.ToTable("mfa_session_trusted_device", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaTrustedDevice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpirationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastUsedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("RevokedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("SessionSourceId")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("UX_mfa_trusted_device_token");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("mfa_trusted_device", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_mfa_trusted_device_token_hash_size", "octet_length(\"TokenHash\") = 32");
+                        });
+                });
+
             modelBuilder.Entity("db_model.Missions.Mission", b =>
                 {
                     b.Property<int>("Id")
@@ -9011,6 +9373,65 @@ namespace main_database.Migrations
                     b.HasOne("db_model.Messages.UserMessage", null)
                         .WithMany("UserMessage2Users")
                         .HasForeignKey("UserMessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaChallenge", b =>
+                {
+                    b.HasOne("db_model.Mfa.MfaChallengeKind", null)
+                        .WithMany()
+                        .HasForeignKey("KindId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Mfa.MfaMethodType", null)
+                        .WithMany()
+                        .HasForeignKey("MethodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaEvent", b =>
+                {
+                    b.HasOne("db_model.Mfa.MfaEventType", null)
+                        .WithMany()
+                        .HasForeignKey("TypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaSessionTrustedDevice", b =>
+                {
+                    b.HasOne("db_model.Mfa.MfaTrustedDevice", null)
+                        .WithMany()
+                        .HasForeignKey("MfaTrustedDeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("exs.modelCommons.UserManagement.UserSession", null)
+                        .WithMany()
+                        .HasForeignKey("UserSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Mfa.MfaTrustedDevice", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
