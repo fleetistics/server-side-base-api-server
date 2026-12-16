@@ -7840,6 +7840,3035 @@ namespace main_database.Migrations
                     b.ToTable("user_status", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlert", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<MultiPolygon>("Area")
+                        .HasColumnType("geometry (MultiPolygon, 4326)");
+
+                    b.Property<string>("AreaDescription")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<MultiPolygon>("AreaSimplified")
+                        .HasColumnType("geometry (MultiPolygon, 4326)");
+
+                    b.Property<int>("AreaVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<double?>("BboxMaxLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("BboxMaxLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("BboxMinLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("BboxMinLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<short>("CategoryId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("CertaintyId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("CreationDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CurrentProviderMessageId")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<string>("DescriptionFr")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<DateTime?>("EffectiveDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("EndReasonId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("EndedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("EventKindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("EventTypeId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ExpirationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FirstProviderMessageId")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<DateTime>("FirstSentDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Headline")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("HeadlineFr")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Point>("IconPoint")
+                        .HasColumnType("geometry (Point, 4326)");
+
+                    b.Property<string>("Instructions")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("InstructionsFr")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<bool>("IsMarine")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime>("LastSentDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("LevelId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("OnsetDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProviderColour")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<short>("ProviderId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short?>("ResponseId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("SeverityId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("StatusId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1);
+
+                    b.Property<short>("UrgencyId")
+                        .HasColumnType("smallint");
+
+                    b.PrimitiveCollection<string[]>("ZoneCodes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Area");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Area"), "gist");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("CertaintyId");
+
+                    b.HasIndex("EndReasonId");
+
+                    b.HasIndex("EndedDate");
+
+                    b.HasIndex("EventKindId");
+
+                    b.HasIndex("EventTypeId");
+
+                    b.HasIndex("IconPoint");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("IconPoint"), "gist");
+
+                    b.HasIndex("LevelId");
+
+                    b.HasIndex("ResponseId");
+
+                    b.HasIndex("SeverityId");
+
+                    b.HasIndex("StatusId");
+
+                    b.HasIndex("UrgencyId");
+
+                    b.HasIndex("ProviderId", "IsMarine")
+                        .HasDatabaseName("IX_weather_alert_active")
+                        .HasFilter("\"EndedDate\" IS NULL");
+
+                    b.ToTable("weather_alert", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertAreaPart", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Geometry>("Part")
+                        .IsRequired()
+                        .HasColumnType("geometry (Geometry, 4326)");
+
+                    b.Property<int>("WeatherAlertId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Part");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Part"), "gist");
+
+                    b.HasIndex("WeatherAlertId");
+
+                    b.ToTable("weather_alert_area_part", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertCategory", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_category", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Geo"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Met"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Safety"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Security"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Rescue"
+                        },
+                        new
+                        {
+                            Id = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fire"
+                        },
+                        new
+                        {
+                            Id = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Health"
+                        },
+                        new
+                        {
+                            Id = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Env"
+                        },
+                        new
+                        {
+                            Id = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Transport"
+                        },
+                        new
+                        {
+                            Id = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Infra"
+                        },
+                        new
+                        {
+                            Id = (short)11,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "CBRNE"
+                        },
+                        new
+                        {
+                            Id = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Other"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertCertainty", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_certainty", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Observed"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Likely"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Possible"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Unlikely"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Unknown"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertDevice", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EnteredDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Point>("EnteredLocation")
+                        .IsRequired()
+                        .HasColumnType("geometry (Point, 4326)");
+
+                    b.Property<int>("GpsDeviceId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LastSeenInsideDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("LeftDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("LeftReasonId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("WeatherAlertId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GpsDeviceId");
+
+                    b.HasIndex("LeftDate");
+
+                    b.HasIndex("LeftReasonId");
+
+                    b.HasIndex("CompanyId", "WeatherAlertId")
+                        .HasDatabaseName("IX_weather_alert_device_company_open")
+                        .HasFilter("\"LeftDate\" IS NULL");
+
+                    b.HasIndex("WeatherAlertId", "GpsDeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_device_open")
+                        .HasFilter("\"LeftDate\" IS NULL");
+
+                    b.ToTable("weather_alert_device", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertDeviceLeftReason", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_device_left_reason", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "DroveOut"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "AlertEnded"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "AreaChanged"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hidden"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertEndReason", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_end_reason", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Expired"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Cancelled"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Vanished"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Ended"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Replaced"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertEventKind", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short?>("MapIconKindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<short>("StatusId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1);
+
+                    b.Property<string>("ToolTip")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StatusId");
+
+                    b.ToTable("weather_alert_event_kind", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tornado",
+                            StatusId = (short)1,
+                            ToolTip = "Tornado warnings and watches"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Severe Thunderstorm",
+                            StatusId = (short)1,
+                            ToolTip = "Severe thunderstorms: hail, damaging wind"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lightning",
+                            StatusId = (short)1,
+                            ToolTip = "Lightning"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Rain",
+                            StatusId = (short)1,
+                            ToolTip = "Heavy rain"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flood",
+                            StatusId = (short)1,
+                            ToolTip = "Flash, river, coastal and lakeshore flooding"
+                        },
+                        new
+                        {
+                            Id = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Winter Storm / Snow & Ice",
+                            StatusId = (short)1,
+                            ToolTip = "Snow, blizzard, ice storm, freezing rain, snow squall"
+                        },
+                        new
+                        {
+                            Id = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Freeze / Frost",
+                            StatusId = (short)1,
+                            ToolTip = "Freeze and frost"
+                        },
+                        new
+                        {
+                            Id = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Cold",
+                            StatusId = (short)1,
+                            ToolTip = "Extreme cold"
+                        },
+                        new
+                        {
+                            Id = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Heat",
+                            StatusId = (short)1,
+                            ToolTip = "Extreme heat"
+                        },
+                        new
+                        {
+                            Id = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Wind",
+                            StatusId = (short)1,
+                            ToolTip = "High wind"
+                        },
+                        new
+                        {
+                            Id = (short)11,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fog",
+                            StatusId = (short)1,
+                            ToolTip = "Dense and freezing fog"
+                        },
+                        new
+                        {
+                            Id = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Dust",
+                            StatusId = (short)1,
+                            ToolTip = "Blowing dust, dust storms, ashfall"
+                        },
+                        new
+                        {
+                            Id = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Smoke / Air Quality",
+                            StatusId = (short)1,
+                            ToolTip = "Smoke, air quality and air stagnation"
+                        },
+                        new
+                        {
+                            Id = (short)14,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fire",
+                            StatusId = (short)1,
+                            ToolTip = "Fire weather and fires"
+                        },
+                        new
+                        {
+                            Id = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hurricane / Tropical",
+                            StatusId = (short)1,
+                            ToolTip = "Hurricanes, typhoons and tropical storms"
+                        },
+                        new
+                        {
+                            Id = (short)16,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Storm Surge",
+                            StatusId = (short)1,
+                            ToolTip = "Storm surge"
+                        },
+                        new
+                        {
+                            Id = (short)17,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tsunami",
+                            StatusId = (short)1,
+                            ToolTip = "Tsunami"
+                        },
+                        new
+                        {
+                            Id = (short)18,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "High Surf / Rip Current",
+                            StatusId = (short)1,
+                            ToolTip = "High surf, rip currents, beach hazards"
+                        },
+                        new
+                        {
+                            Id = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Marine",
+                            StatusId = (short)1,
+                            ToolTip = "Marine products: gale, storm, small craft, hazardous seas"
+                        },
+                        new
+                        {
+                            Id = (short)20,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Avalanche",
+                            StatusId = (short)1,
+                            ToolTip = "Avalanche"
+                        },
+                        new
+                        {
+                            Id = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Civil Emergency",
+                            StatusId = (short)1,
+                            ToolTip = "Civil emergencies, evacuations, missing children, hazardous materials"
+                        },
+                        new
+                        {
+                            Id = (short)22,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Test",
+                            StatusId = (short)1,
+                            ToolTip = "Test messages"
+                        },
+                        new
+                        {
+                            Id = (short)23,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "General",
+                            StatusId = (short)1,
+                            ToolTip = "Everything not mapped to a hazard yet"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertEventKindStatus", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_event_kind_status", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Active"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Archived"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertEventType", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("DefaultLevelId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)6);
+
+                    b.Property<short>("EventKindId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)23);
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .UseCollation("case_insensitive");
+
+                    b.Property<short>("ProviderId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DefaultLevelId");
+
+                    b.HasIndex("EventKindId");
+
+                    b.HasIndex("ProviderId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_event_type_name");
+
+                    b.ToTable("weather_alert_event_type", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "911 Telephone Outage",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 2,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Administrative Message",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 3,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Air Quality Alert",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 4,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Air Stagnation Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 5,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Ashfall Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 6,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Ashfall Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 7,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)20,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Avalanche Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 8,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)20,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Avalanche Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 9,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)20,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Avalanche Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 10,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)18,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Beach Hazards Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 11,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Blizzard Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 12,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Blowing Dust Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 13,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Blowing Dust Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 14,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Blue Alert",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 15,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Brisk Wind Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 16,
+                            DefaultLevelId = (short)1,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Child Abduction Emergency",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 17,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Civil Danger Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 18,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Civil Emergency Message",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 19,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Coastal Flood Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 20,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Coastal Flood Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 21,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Coastal Flood Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 22,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Coastal Flood Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 23,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Cold Weather Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 24,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)11,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Dense Fog Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 25,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Dense Smoke Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 26,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Dust Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 27,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Dust Storm Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 28,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Earthquake Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 29,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Evacuation Immediate",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 30,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Extreme Heat Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 31,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Extreme Heat Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 32,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Extreme Cold Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 33,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Extreme Cold Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 34,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)14,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Extreme Fire Danger",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 35,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Extreme Wind Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 36,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)14,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fire Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 37,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)14,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fire Weather Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 38,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flash Flood Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 39,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flash Flood Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 40,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flash Flood Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 41,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flood Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 42,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flood Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 43,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flood Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 44,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flood Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 45,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Freeze Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 46,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Freeze Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 47,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)11,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Freezing Fog Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 48,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Freezing Spray Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 49,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Frost Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 50,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Gale Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 51,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Gale Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 52,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hazardous Materials Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 53,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hazardous Seas Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 54,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hazardous Seas Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 55,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)23,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hazardous Weather Outlook",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 56,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Heat Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 57,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Heavy Freezing Spray Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 58,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Heavy Freezing Spray Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 59,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)18,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "High Surf Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 60,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)18,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "High Surf Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 61,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "High Wind Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 62,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "High Wind Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 63,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hurricane Force Wind Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 64,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hurricane Force Wind Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 65,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hurricane Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 66,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hurricane Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 67,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hydrologic Outlook",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 68,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Ice Storm Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 69,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lake Effect Snow Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 70,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lake Wind Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 71,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lakeshore Flood Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 72,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lakeshore Flood Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 73,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lakeshore Flood Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 74,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lakeshore Flood Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 75,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Law Enforcement Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 76,
+                            DefaultLevelId = (short)1,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Local Area Emergency",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 77,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Low Water Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 78,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Marine Weather Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 79,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Nuclear Power Plant Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 80,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Radiological Hazard Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 81,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)14,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Red Flag Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 82,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)18,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Rip Current Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 83,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Severe Thunderstorm Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 84,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Severe Thunderstorm Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 85,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Severe Weather Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 86,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)21,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Shelter In Place Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 87,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)23,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Short Term Forecast",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 88,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Small Craft Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 89,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Snow Squall Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 90,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Special Marine Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 91,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)23,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Special Weather Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 92,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)16,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Storm Surge Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 93,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)16,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Storm Surge Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 94,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Storm Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 95,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Storm Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 96,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)22,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Test",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 97,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tornado Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 98,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tornado Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 99,
+                            DefaultLevelId = (short)5,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tropical Cyclone Local Statement",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 100,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tropical Storm Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 101,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tropical Storm Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 102,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)17,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tsunami Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 103,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)17,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tsunami Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 104,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)17,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tsunami Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 105,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Typhoon Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 106,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Typhoon Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 107,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)23,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Volcano Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 108,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Wind Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 109,
+                            DefaultLevelId = (short)2,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Winter Storm Warning",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 110,
+                            DefaultLevelId = (short)3,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Winter Storm Watch",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 111,
+                            DefaultLevelId = (short)4,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Winter Weather Advisory",
+                            ProviderId = (short)1
+                        },
+                        new
+                        {
+                            Id = 112,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)23,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "weather",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 113,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)23,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "météo",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 114,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "wind",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 115,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "vent",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 116,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "snowfall",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 117,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "neige",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 118,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "winter storm",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 119,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "tempête hivernale",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 120,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "freezing rain",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 121,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "pluie verglaçante",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 122,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "blizzard",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 123,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "snow squall",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 124,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "bourrasques de neige",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 125,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "blowing snow",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 126,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "poudrerie",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 127,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "rainfall",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 128,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "pluie",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 129,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "thunderstorm",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 130,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "orage",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 131,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "tornado",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 132,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "tornade",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 133,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "waterspout",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 134,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "trombe marine",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 135,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)11,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "fog",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 136,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)11,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "brouillard",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 137,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "frost",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 138,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "gel",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 139,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "flash freeze",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 140,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "gel soudain",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 141,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "extreme cold",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 142,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "froid extrême",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 143,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "arctic outflow",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 144,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "heat",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 145,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "chaleur",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 146,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "flooding",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 147,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "inondation",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 148,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)16,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "storm surge",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 149,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)16,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "onde de tempête",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 150,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)17,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "tsunami",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 151,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "hurricane",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 152,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "ouragan",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 153,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "tropical storm",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 154,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "tempête tropicale",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 155,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "dust storm",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 156,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "tempête de poussière",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 157,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "air quality",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 158,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "qualité de l'air",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 159,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "smoke",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 160,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)13,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "fumée",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 161,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "marine",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 162,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)19,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "marine gale",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 163,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)20,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "avalanche",
+                            ProviderId = (short)4
+                        },
+                        new
+                        {
+                            Id = 164,
+                            DefaultLevelId = (short)6,
+                            EventKindId = (short)22,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "test",
+                            ProviderId = (short)4
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertFeedState", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ConsecutiveFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Job")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("LastAttemptDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("LastSuccessDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Job")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_feed_state_job");
+
+                    b.ToTable("weather_alert_feed_state", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertInbox", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("ProcessedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ReceivedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("SourceId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Id")
+                        .HasDatabaseName("IX_weather_alert_inbox_pending")
+                        .HasFilter("\"ProcessedDate\" IS NULL");
+
+                    b.HasIndex("ReceivedDate");
+
+                    b.HasIndex("SourceId");
+
+                    b.ToTable("weather_alert_inbox", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertInboxSource", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_inbox_source", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Relay"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Direct"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertLevel", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_level", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Emergency"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Warning"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Watch"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Advisory"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Statement"
+                        },
+                        new
+                        {
+                            Id = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Other"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("MessageTypeId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<short>("ProviderId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ProviderMessageId")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<DateTime>("ReceivedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("References")
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.Property<DateTime>("SentDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int?>("WeatherAlertId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageTypeId");
+
+                    b.HasIndex("ReceivedDate");
+
+                    b.HasIndex("StatusId");
+
+                    b.HasIndex("WeatherAlertId");
+
+                    b.HasIndex("ProviderId", "ProviderMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_message_provider_id");
+
+                    b.ToTable("weather_alert_message", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertMessageType", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_message_type", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Alert"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Update"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Cancel"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Ack"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Error"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertProvider", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_provider", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "NWS"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "FEMA (IPAWS)"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "OpenWeather"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "ECCC"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertResponse", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_response", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Shelter"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Evacuate"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Prepare"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Execute"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Avoid"
+                        },
+                        new
+                        {
+                            Id = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Monitor"
+                        },
+                        new
+                        {
+                            Id = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Assess"
+                        },
+                        new
+                        {
+                            Id = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "AllClear"
+                        },
+                        new
+                        {
+                            Id = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "None"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertSeenFile", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("SeenDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_seen_file_name");
+
+                    b.HasIndex("SeenDate");
+
+                    b.ToTable("weather_alert_seen_file", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertSeverity", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Color")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_severity", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            Color = "#D50000",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Extreme"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            Color = "#FF6D00",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Severe"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            Color = "#FFC400",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Moderate"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            Color = "#00B0FF",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Minor"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            Color = "#9E9E9E",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Unknown"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertStatus", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_status", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Actual"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Exercise"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "System"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Test"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Draft"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertUrgency", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_urgency", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Immediate"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Expected"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Future"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Past"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Unknown"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertZone", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<MultiPolygon>("Area")
+                        .HasColumnType("geometry (MultiPolygon, 4326)");
+
+                    b.Property<MultiPolygon>("AreaSimplified")
+                        .HasColumnType("geometry (MultiPolygon, 4326)");
+
+                    b.Property<double?>("BboxMaxLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("BboxMaxLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("BboxMinLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("BboxMinLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("FetchedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Area");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Area"), "gist");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_zone_code");
+
+                    b.HasIndex("KindId");
+
+                    b.ToTable("weather_alert_zone", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertZoneKind", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_zone_kind", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "county"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "forecast"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "fire"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "marine"
+                        });
+                });
+
             modelBuilder.Entity("exs.modelCommons.AppStructure.ClientApplication", b =>
                 {
                     b.Property<short>("Id")
@@ -9737,6 +12766,182 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlert", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertCertainty", null)
+                        .WithMany()
+                        .HasForeignKey("CertaintyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertEndReason", null)
+                        .WithMany()
+                        .HasForeignKey("EndReasonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertEventKind", null)
+                        .WithMany()
+                        .HasForeignKey("EventKindId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertEventType", null)
+                        .WithMany()
+                        .HasForeignKey("EventTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertLevel", null)
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ProviderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertResponse", null)
+                        .WithMany()
+                        .HasForeignKey("ResponseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertSeverity", null)
+                        .WithMany()
+                        .HasForeignKey("SeverityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertStatus", null)
+                        .WithMany()
+                        .HasForeignKey("StatusId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertUrgency", null)
+                        .WithMany()
+                        .HasForeignKey("UrgencyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertAreaPart", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlert", null)
+                        .WithMany()
+                        .HasForeignKey("WeatherAlertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertDevice", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Gps.GpsDevice", null)
+                        .WithMany()
+                        .HasForeignKey("GpsDeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertDeviceLeftReason", null)
+                        .WithMany()
+                        .HasForeignKey("LeftReasonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlert", null)
+                        .WithMany()
+                        .HasForeignKey("WeatherAlertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertEventKind", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertEventKindStatus", null)
+                        .WithMany()
+                        .HasForeignKey("StatusId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertEventType", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertLevel", null)
+                        .WithMany()
+                        .HasForeignKey("DefaultLevelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertEventKind", null)
+                        .WithMany()
+                        .HasForeignKey("EventKindId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ProviderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertInbox", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertInboxSource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertMessage", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertMessageType", null)
+                        .WithMany()
+                        .HasForeignKey("MessageTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ProviderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertStatus", null)
+                        .WithMany()
+                        .HasForeignKey("StatusId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlert", null)
+                        .WithMany()
+                        .HasForeignKey("WeatherAlertId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertZone", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertZoneKind", null)
+                        .WithMany()
+                        .HasForeignKey("KindId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("exs.modelCommons.UserManagement.UserSession", b =>
