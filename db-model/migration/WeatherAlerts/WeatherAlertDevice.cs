@@ -22,6 +22,8 @@ namespace db_model.WeatherAlerts
         public required Point EnteredLocation { get; set; }
         /// <summary>The time of the newest position found inside (moves forward every run).</summary>
         public DateTime LastSeenInsideDate { get; set; }
+        /// <summary>The alert's <see cref="WeatherAlert.AreaVersion"/> at the last run that found the vehicle inside; a stay that ends under a newer version ended because the area changed.</summary>
+        public int AreaVersion { get; set; }
         /// <summary><see cref="WeatherAlertDeviceLeftReason"/> value; set together with <see cref="LeftDate"/>.</summary>
         public short? LeftReasonId { get; set; }
         public DateTime LatestUpdate { get; set; }

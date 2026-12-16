@@ -16,6 +16,19 @@ namespace main_database.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
+                name: "weather_alert_area_source",
+                columns: table => new
+                {
+                    Id = table.Column<short>(type: "smallint", nullable: false),
+                    Name = table.Column<string>(type: "text", nullable: false),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_weather_alert_area_source", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "weather_alert_category",
                 columns: table => new
                 {
@@ -376,6 +389,7 @@ namespace main_database.Migrations
                     ExpirationDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     EndedDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     EndReasonId = table.Column<short>(type: "smallint", nullable: true),
+                    AreaSourceId = table.Column<short>(type: "smallint", nullable: true),
                     Area = table.Column<MultiPolygon>(type: "geometry (MultiPolygon, 4326)", nullable: true),
                     AreaSimplified = table.Column<MultiPolygon>(type: "geometry (MultiPolygon, 4326)", nullable: true),
                     IconPoint = table.Column<Point>(type: "geometry (Point, 4326)", nullable: true),
@@ -391,6 +405,12 @@ namespace main_database.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_weather_alert", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_weather_alert_weather_alert_area_source_AreaSourceId",
+                        column: x => x.AreaSourceId,
+                        principalTable: "weather_alert_area_source",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_weather_alert_weather_alert_category_CategoryId",
                         column: x => x.CategoryId,
@@ -493,6 +513,7 @@ namespace main_database.Migrations
                     LeftDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     EnteredLocation = table.Column<Point>(type: "geometry (Point, 4326)", nullable: false),
                     LastSeenInsideDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    AreaVersion = table.Column<int>(type: "integer", nullable: false),
                     LeftReasonId = table.Column<short>(type: "smallint", nullable: true),
                     LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
@@ -569,6 +590,15 @@ namespace main_database.Migrations
                         principalTable: "weather_alert_status",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.InsertData(
+                table: "weather_alert_area_source",
+                columns: new[] { "Id", "Name" },
+                values: new object[,]
+                {
+                    { (short)1, "Polygons" },
+                    { (short)2, "Zones" }
                 });
 
             migrationBuilder.InsertData(
@@ -948,6 +978,11 @@ namespace main_database.Migrations
                 table: "weather_alert",
                 column: "Area")
                 .Annotation("Npgsql:IndexMethod", "gist");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_weather_alert_AreaSourceId",
+                table: "weather_alert",
+                column: "AreaSourceId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_weather_alert_CategoryId",

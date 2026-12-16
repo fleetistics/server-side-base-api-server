@@ -59,6 +59,8 @@ namespace db_model.WeatherAlerts
         /// <summary><see cref="WeatherAlertEndReason"/> value; set together with <see cref="EndedDate"/>.</summary>
         public short? EndReasonId { get; set; }
 
+        /// <summary><see cref="WeatherAlertAreaSource"/> value; null while there is no area. Decides whether a zone refresh may rebuild the area.</summary>
+        public short? AreaSourceId { get; set; }
         /// <summary>The resolved area (WGS84, longitude/latitude). Null for an alert without usable geometry: it is stored but never matches a vehicle.</summary>
         public MultiPolygon? Area { get; set; }
         /// <summary><c>ST_SimplifyPreserveTopology(Area, 0.01)</c>, for drawing: about 25 times smaller than the area.</summary>

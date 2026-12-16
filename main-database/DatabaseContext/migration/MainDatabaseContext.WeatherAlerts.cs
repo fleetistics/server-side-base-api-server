@@ -60,6 +60,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<WeatherAlertResponse>().WithMany().HasForeignKey(e => e.ResponseId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<WeatherAlertStatus>().WithMany().HasForeignKey(e => e.StatusId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<WeatherAlertEndReason>().WithMany().HasForeignKey(e => e.EndReasonId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<WeatherAlertAreaSource>().WithMany().HasForeignKey(e => e.AreaSourceId).OnDelete(DeleteBehavior.Restrict);
 			});
 
 			modelBuilder.Entity<WeatherAlertMessage>(entity =>
@@ -325,6 +326,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				new WeatherAlertZoneKind { Id = WeatherAlertZoneKind.Forecast, Name = "forecast" },
 				new WeatherAlertZoneKind { Id = WeatherAlertZoneKind.Fire, Name = "fire" },
 				new WeatherAlertZoneKind { Id = WeatherAlertZoneKind.Marine, Name = "marine" });
+			refTable(modelBuilder, "weather_alert_area_source",
+				new WeatherAlertAreaSource { Id = WeatherAlertAreaSource.Polygons, Name = "Polygons" },
+				new WeatherAlertAreaSource { Id = WeatherAlertAreaSource.Zones, Name = "Zones" });
 			refTable(modelBuilder, "weather_alert_inbox_source",
 				new WeatherAlertInboxSource { Id = WeatherAlertInboxSource.Relay, Name = "Relay" },
 				new WeatherAlertInboxSource { Id = WeatherAlertInboxSource.Direct, Name = "Direct" });

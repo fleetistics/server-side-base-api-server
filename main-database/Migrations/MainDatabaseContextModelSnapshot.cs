@@ -7858,6 +7858,9 @@ namespace main_database.Migrations
                     b.Property<MultiPolygon>("AreaSimplified")
                         .HasColumnType("geometry (MultiPolygon, 4326)");
 
+                    b.Property<short?>("AreaSourceId")
+                        .HasColumnType("smallint");
+
                     b.Property<int>("AreaVersion")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -7998,6 +8001,8 @@ namespace main_database.Migrations
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Area"), "gist");
 
+                    b.HasIndex("AreaSourceId");
+
                     b.HasIndex("CategoryId");
 
                     b.HasIndex("CertaintyId");
@@ -8061,6 +8066,40 @@ namespace main_database.Migrations
                     b.HasIndex("WeatherAlertId");
 
                     b.ToTable("weather_alert_area_part", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertAreaSource", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_area_source", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Polygons"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Zones"
+                        });
                 });
 
             modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertCategory", b =>
@@ -8216,6 +8255,9 @@ namespace main_database.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AreaVersion")
+                        .HasColumnType("integer");
 
                     b.Property<int>("CompanyId")
                         .HasColumnType("integer");
@@ -12770,6 +12812,11 @@ namespace main_database.Migrations
 
             modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlert", b =>
                 {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertAreaSource", null)
+                        .WithMany()
+                        .HasForeignKey("AreaSourceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("db_model.WeatherAlerts.WeatherAlertCategory", null)
                         .WithMany()
                         .HasForeignKey("CategoryId")
