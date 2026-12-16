@@ -20,5 +20,14 @@ namespace api_server.Auth.Dto
 		[MaxLength(128)]
         public string? GpsDeviceSerial { get; set; }
 
+        // Base64url SHA-256 of a secret the client keeps until the code is verified (43 chars). Needed only when the user turns out to need
+        // a code; ignored otherwise. A malformed value is refused (400) in that case.
+        [MaxLength(64)]
+        public string? PkceChallenge { get; set; }
+
+        // The app's trusted-device token (the portal sends it as a cookie instead). Optional.
+        [MaxLength(64)]
+        public string? TrustedDeviceToken { get; set; }
+
     }
 }

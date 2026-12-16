@@ -45,6 +45,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createBillingManagementModel(modelBuilder);
 			createSalesManagementModel(modelBuilder);
 			createAiAssistanceModel(modelBuilder);
+			createMfaModel(modelBuilder);
 		}
 	}
 }

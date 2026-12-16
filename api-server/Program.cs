@@ -167,6 +167,8 @@ try
         AddPerIpPolicy("register", "RateLimiting:Register:PermitLimit", 5);
         AddPerIpPolicy("password-reset-request", "RateLimiting:PasswordResetRequest:PermitLimit", 5);
         AddPerIpPolicy("password-reset", "RateLimiting:PasswordReset:PermitLimit", 10);
+        // Verifying and resending MFA codes: separate from "login", so a wrong-code storm does not use up the login budget (and the other way round).
+        AddPerIpPolicy("mfa", "RateLimiting:Mfa:PermitLimit", 10);
         // The refresh endpoints are [AllowAnonymous] and write to the DB on every call, so unbounded they would be an
         // easy DB-write-amplification target even though the rotation keys are not guessable. The limit is per IP,
         // and many legitimate phones can share one (a fleet depot's Wi-Fi, carrier NAT) and refresh together at shift
