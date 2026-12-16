@@ -129,6 +129,7 @@ namespace api_server.core
 				.AddScoped<api_server.CompanyManagement.IKpiStandardsService, api_server.CompanyManagement.KpiStandardsService>()
 				.AddScoped<api_server.CompanyBroadcasts.IBroadcastsService, api_server.CompanyBroadcasts.BroadcastsService>()
 				.AddScoped<api_server.AccountManagement.ICompanyAccountsService, api_server.AccountManagement.CompanyAccountsService>()
+				.AddScoped<api_server.PortalAdminDocumentation.IPortalAdminDocumentationService, api_server.PortalAdminDocumentation.PortalAdminDocumentationService>()
 				.AddSingleton<MediaUrlResolver>()
 				.AddSingleton<MediaPreviewService>()
 				.AddSingleton<IMediaPreviewQueue>(sp => sp.GetRequiredService<MediaPreviewService>())

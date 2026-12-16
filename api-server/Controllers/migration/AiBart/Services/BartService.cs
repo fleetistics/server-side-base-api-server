@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using api_server.AiCore;
 using api_server.Controllers.Menu.Services;
+using api_server.PortalAdminDocumentation;
 using db_model.AiAssistance;
 using db_model.Companies;
 using db_model.UserManagement;
@@ -35,8 +36,9 @@ namespace api_server.AiBart
 		/// <summary>The most corrections Bart loads for one question (newest first); the similar ones are picked from these.</summary>
 		public const int MaxTraining = 500;
 
-		public BartService(IRepository repository, IBartBrain brain, IMenuService menu, IAiRequestLogService requestLog, TimeProvider clock)
+		public BartService(IRepository repository, IBartBrain brain, IMenuService menu, IAiRequestLogService requestLog, TimeProvider clock, IPortalAdminDocumentationService docs)
 		{
+			mDocs = docs;
 			mRepository = repository;
 			mBrain = brain;
 			mMenu = menu;
@@ -53,6 +55,9 @@ namespace api_server.AiBart
 
 			var watch = Stopwatch.StartNew();
 			var screens = BartScreens.Flatten(await mMenu.GetMyMenuAsync(userId, companyId, cancellationToken));
+			// Authored guidance, only for screens of this caller's menu (the service also withholds Portal Admin guidance from other companies).
+			var guidance = await mDocs.GetBartGuidanceAsync(companyId, screens.Where(s => s.Path != null).Select(s => s.Path!).ToList(), cancellationToken);
+			screens = screens.Select(s => s.Path != null && guidance.TryGetValue(s.Path, out var g) && (!string.IsNullOrWhiteSpace(g.Overview) || g.Steps.Count > 0) ? s with { Doc = new BartScreenDoc(g.Overview, g.Steps) } : s).ToList();
 			var history = (request.History ?? []).Select(t => new BartTurn(t.From, t.Text)).ToList();
 			var training = await LoadTrainingAsync(cancellationToken);
 			var answer = await mBrain.AnswerAsync(new BartAskContext(question, history, screens, training, companyId), cancellationToken);
@@ -82,7 +87,7 @@ namespace api_server.AiBart
 			mRepository.Create(entry);
 			await mRepository.SaveAsync(cancellationToken);
 
-			return new(BartOutcome.Done, new BartAskResultDto { EntryId = entry.Id, ConversationId = conversationId, Answer = ToDto(answer) });
+			return new(BartOutcome.Done, new BartAskResultDto { EntryId = entry.Id, ConversationId = conversationId, Answer = ToDto(answer, answer.ScreenRoute != null && guidance.TryGetValue(answer.ScreenRoute, out var docGuidance) ? docGuidance.DocRoute : null) });
 		}
 
 		public async Task<BartResult<BartRatingDto>> RateAsync(int userId, long entryId, string value, CancellationToken cancellationToken)
@@ -229,7 +234,7 @@ namespace api_server.AiBart
 			}).ToList();
 		}
 
-		private static BartAnswerDto ToDto(BartAnswer a) => new() { Text = a.Text, ScreenPath = a.ScreenPath, ScreenRoute = a.ScreenRoute, Target = a.Target, Capture = a.Capture, Escalate = a.Escalate, Source = SourceName(a.SourceId) };
+		private static BartAnswerDto ToDto(BartAnswer a, string? docRoute) => new() { DocRoute = docRoute, Text = a.Text, ScreenPath = a.ScreenPath, ScreenRoute = a.ScreenRoute, Target = a.Target, Capture = a.Capture, Escalate = a.Escalate, Source = SourceName(a.SourceId) };
 
 		public static string SourceName(short sourceId) => sourceId == AiBartSource.Verified ? "verified" : sourceId == AiBartSource.Model ? "ai" : "kb";
 
@@ -242,5 +247,6 @@ namespace api_server.AiBart
 		private readonly IMenuService mMenu;
 		private readonly IAiRequestLogService mRequestLog;
 		private readonly TimeProvider mClock;
+		private readonly IPortalAdminDocumentationService mDocs;
 	}
 }

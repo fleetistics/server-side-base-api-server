@@ -6861,6 +6861,46 @@ namespace main_database.Migrations
                     b.ToTable("org_user2org_unit", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.PortalAdminDocumentation.ApplicationPageDoc", b =>
+                {
+                    b.Property<int>("ApplicationPageId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CapabilitiesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Overview")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateOnly?>("ReviewedAt")
+                        .HasColumnType("date");
+
+                    b.Property<string>("StepsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<int?>("UpdatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ApplicationPageId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.ToTable("application_page_doc", (string)null);
+                });
+
             modelBuilder.Entity("db_model.SalesManagement.Opportunity", b =>
                 {
                     b.Property<int>("Id")
@@ -9574,6 +9614,20 @@ namespace main_database.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.PortalAdminDocumentation.ApplicationPageDoc", b =>
+                {
+                    b.HasOne("db_model.AppStructure.ApplicationPage", null)
+                        .WithOne()
+                        .HasForeignKey("db_model.PortalAdminDocumentation.ApplicationPageDoc", "ApplicationPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("db_model.SalesManagement.Opportunity", b =>

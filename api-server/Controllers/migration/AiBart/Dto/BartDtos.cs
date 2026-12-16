@@ -35,6 +35,8 @@ namespace api_server.AiBart
 		/// <summary>True when the chat should offer the buttons that bring in a person.</summary>
 		public required bool Escalate { get; set; }
 		public required string Source { get; set; }
+		/// <summary>Portal Admin documentation of the answer's screen; only for SiteOwner callers and Portal Admin screens, otherwise null.</summary>
+		public string? DocRoute { get; set; }
 	}
 
 	public class BartAskResultDto
