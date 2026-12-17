@@ -39,6 +39,8 @@ namespace api_server.core
 				.AddScoped<api_server.Mfa.MfaEventLog>()
 				.AddScoped<api_server.Mfa.TrustedDeviceService>()
 				.AddScoped<api_server.Mfa.MfaChallengeService>()
+				.Configure<api_server.WeatherAlerts.WeatherAlertsOptions>(configuration.GetSection("WeatherAlerts"))
+				.AddScoped<api_server.WeatherAlerts.IWeatherAlertInboxService, api_server.WeatherAlerts.WeatherAlertInboxService>()
 				.Configure<api_server.Controllers.Fleet.Services.FuelEconomyOptions>(configuration.GetSection("FuelEconomy"))
 				.AddScoped<api_server.Controllers.Fleet.Services.IFuelEconomyService, api_server.Controllers.Fleet.Services.FuelEconomyService>()
 				.AddSingleton<PasswordHasher>()
