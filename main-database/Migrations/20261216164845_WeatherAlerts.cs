@@ -1189,7 +1189,10 @@ namespace main_database.Migrations
 
             // The seeded event types carry explicit ids, which does not move the identity sequence: move it past them, so the feeder's
             // first new type does not collide. The migration runs once (the history table), and the sequence only moves forward here.
-            migrationBuilder.Sql(@"SELECT setval(pg_get_serial_sequence('weather_alert_event_type', 'Id'), (SELECT MAX(""Id"") FROM weather_alert_event_type));");
+            // Not a bare SELECT: EF's idempotent script wraps this in a PL/pgSQL DO block, where a SELECT with no
+            // destination fails ("query has no destination for result data"). This form works in both contexts
+            // and updates no rows because setval() never returns NULL.
+            migrationBuilder.Sql(@"UPDATE weather_alert_event_type SET ""Id"" = ""Id"" WHERE (SELECT setval(pg_get_serial_sequence('weather_alert_event_type', 'Id'), (SELECT MAX(""Id"") FROM weather_alert_event_type))) IS NULL;");
         }
 
         /// <inheritdoc />

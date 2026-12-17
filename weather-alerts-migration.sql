@@ -1392,7 +1392,7 @@ END $EF$;
 DO $EF$
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261216164845_WeatherAlerts') THEN
-    SELECT setval(pg_get_serial_sequence('weather_alert_event_type', 'Id'), (SELECT MAX("Id") FROM weather_alert_event_type));
+    UPDATE weather_alert_event_type SET "Id" = "Id" WHERE (SELECT setval(pg_get_serial_sequence('weather_alert_event_type', 'Id'), (SELECT MAX("Id") FROM weather_alert_event_type))) IS NULL;
     END IF;
 END $EF$;
 
