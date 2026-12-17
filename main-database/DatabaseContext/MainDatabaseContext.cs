@@ -47,6 +47,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createAiAssistanceModel(modelBuilder);
 			createMfaModel(modelBuilder);
 			createPortalAdminDocumentationModel(modelBuilder);
+			createTrainingModel(modelBuilder);
 		}
 	}
 }

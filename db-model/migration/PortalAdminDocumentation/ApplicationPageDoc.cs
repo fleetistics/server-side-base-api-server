@@ -21,6 +21,9 @@ namespace db_model.PortalAdminDocumentation
         /// <summary>JSON list of strings: the numbered "how to" steps, in display order. Display only, never filtered on (see <see cref="CapabilitiesJson"/>).</summary>
         public string StepsJson { get; set; } = "[]";
 
+        /// <summary>A short tip shown under the steps (Support &amp; Training &gt; Documentation, customer guidance). Null when there is none; Portal Admin pages do not use it.</summary>
+        public string? Tips { get; set; }
+
         /// <summary>The day the guidance was last reviewed (a calendar date, not a moment).</summary>
         public DateOnly? ReviewedAt { get; set; }
 

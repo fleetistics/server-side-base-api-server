@@ -1,4 +1,5 @@
 using db_model.AppStructure;
+using db_model.CustomerDocumentation;
 using db_model.PortalAdminDocumentation;
 using db_model.UserManagement;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				// Ordered display lists, never filtered on: jsonb strings.
 				entity.Property(e => e.CapabilitiesJson).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
 				entity.Property(e => e.StepsJson).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
+				entity.Property(e => e.Tips).HasMaxLength(CustomerDocumentationLimits.TipsMax);
 				entity.Property(e => e.ReviewedAt).HasColumnType("date");
 				entity.HasIndex(e => e.UpdatedByUserId);   // FK index
 				// Cascade: guidance means nothing without its page.

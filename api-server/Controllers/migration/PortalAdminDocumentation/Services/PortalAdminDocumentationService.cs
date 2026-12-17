@@ -47,7 +47,8 @@ namespace api_server.PortalAdminDocumentation
 		/// <summary>
 		/// The guidance Ask Bart may use, keyed by route, for the screens in <paramref name="visibleRoutes"/> (the caller's own menu). Never throws for an empty list: it answers an empty dictionary.
 		/// Access rule: a Portal Admin page (SiteOwner level, or path under <c>portal-admin/</c>) is included only when the caller's company is a SiteOwner, with its documentation link even when
-		/// it has no guidance yet; any other page is included only when it has a guidance row, without a link. Routes not starting with "/" are ignored.
+		/// it has no guidance yet. Any other page is included when it has a guidance row, or when <c>/support-training/documentation</c> is among the visible routes (then with a link to that page, except
+		/// for the documentation page itself); its overview and steps are filled only when it has guidance. Routes not starting with "/" are ignored.
 		/// </summary>
 		Task<IReadOnlyDictionary<string, BartPageGuidance>> GetBartGuidanceAsync(int callerCompanyId, IReadOnlyCollection<string> visibleRoutes, CancellationToken cancellationToken);
 	}
@@ -174,6 +175,8 @@ namespace api_server.PortalAdminDocumentation
 		{
 			var empty = new Dictionary<string, BartPageGuidance>();
 			var routes = new HashSet<string>(visibleRoutes.Where(r => r.StartsWith('/')));
+			// A caller who can open the customer documentation page gets a link to it for their other screens.
+			var customerDocs = routes.Contains("/support-training/documentation");
 			if (routes.Count == 0) return empty;
 			// "/" is the index page; "/x/y" is the page x/y or x/y/index.
 			var candidates = new HashSet<string>();
@@ -199,8 +202,11 @@ namespace api_server.PortalAdminDocumentation
 				if (!routes.Contains(route)) continue;
 				var portalAdmin = r.CompanyPermissionLevelId == CompanyPermissionLevel.SiteOwner || r.Path.StartsWith("portal-admin/", StringComparison.Ordinal);
 				if (portalAdmin && !isSiteOwner) continue;
-				if (!portalAdmin && !r.HasDoc) continue;
-				result[route] = new BartPageGuidance(r.HasDoc ? r.Overview : null, r.HasDoc ? ReadList(r.StepsJson) : [], portalAdmin ? "/portal-admin/documentation?page=" + Uri.EscapeDataString(r.Path) : null);
+				var docRoute = portalAdmin ? "/portal-admin/documentation?page=" + Uri.EscapeDataString(r.Path)
+					: customerDocs && r.Path != "support-training/documentation" ? "/support-training/documentation?page=" + Uri.EscapeDataString(r.Path)
+					: null;
+				if (!portalAdmin && !r.HasDoc && docRoute == null) continue;
+				result[route] = new BartPageGuidance(r.HasDoc ? r.Overview : null, r.HasDoc ? ReadList(r.StepsJson) : [], docRoute);
 			}
 			return result;
 		}
