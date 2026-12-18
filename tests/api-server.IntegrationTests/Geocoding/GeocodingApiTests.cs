@@ -282,6 +282,30 @@ public sealed class GeocodingApiTests : IAsyncLifetime
         provider.Calls.ShouldBe(1);
     }
 
+    [Fact]
+    public void OpenWeatherUsesTheMapWeatherKey_WhenGeocodingHasNoneOfItsOwn_AndItsOwnKeyWins()
+    {
+        Environment.SetEnvironmentVariable("OPENWEATHER_MAPS_API_KEY", null);
+        using (var host = GeocodingTestKit.Host(_fixture).WithWebHostBuilder(b => b.UseSetting("MapWeather:OpenWeather:MapsApiKey", "MAPKEY-test-1")))
+        {
+            var openWeather = host.Services.GetRequiredService<GeocodingConfiguration>().Providers["openweather"];
+            openWeather.Configured.ShouldBeTrue();
+            openWeather.KeySource.ShouldBe("setting");
+        }
+        using (var host = GeocodingTestKit.Host(_fixture).WithWebHostBuilder(b =>
+               {
+                   b.UseSetting("MapWeather:OpenWeather:MapsApiKey", "MAPKEY-test-1");
+                   b.UseSetting("Geocoding:Providers:openweather:ApiKey", "OWNKEY-test-2");
+               }))
+        {
+            host.Services.GetRequiredService<GeocodingConfiguration>().Providers["openweather"].KeySource.ShouldBe("setting");
+        }
+        using (var host = GeocodingTestKit.Host(_fixture))
+        {
+            host.Services.GetRequiredService<GeocodingConfiguration>().Providers["openweather"].Configured.ShouldBeFalse("no key anywhere");
+        }
+    }
+
     private static async Task ShouldBeValidationFailureAsync(HttpResponseMessage response, string field)
     {
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);

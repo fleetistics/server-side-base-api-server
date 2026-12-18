@@ -181,13 +181,30 @@ namespace api_server.core
 				// Address lookup (geocoding_spec.md): the library (exs.geocoding) from the "Geocoding" section. The Postgres store is registered first, so the library keeps it
 				// instead of its memory store (TryAdd); the cleanup deletes expired rows daily. Off unless Geocoding:Enabled is true.
 				.AddSingleton<exs.Geocoding.IGeocodeCacheStore, api_server.Geocoding.PostgresGeocodeCacheStore>()
-				.AddGeocoding(configuration)
+				// OpenWeather: Geocoding:Providers:openweather:ApiKey, then its environment variable, then the map weather Maps key (same account).
+				.AddGeocoding(GeocodingOptionsWithMapWeatherKey(configuration))
 				.AddHostedService<api_server.Geocoding.GeocodeCacheCleanup>()
 				.AddScoped<api_server.Geocoding.IGeocodingService, api_server.Geocoding.GeocodingService>()
 				;
 			services.AddHttpClient(api_server.AiCore.OpenAiCompatibleChatClient.HttpClientName);
 			// No request logging for the weather providers: their URLs carry the API key in the query string.
 			services.AddHttpClient(api_server.MapWeather.OpenWeatherFieldSource.HttpClientName).RemoveAllLoggers();
+		}
+
+		/// <summary>The "Geocoding" section, with the OpenWeather provider's key taken from the map weather Maps key when geocoding has none of its own.</summary>
+		private static GeocodingOptions GeocodingOptionsWithMapWeatherKey(IConfiguration configuration)
+		{
+			var options = new GeocodingOptions();
+			configuration.GetSection(GeocodingOptions.SectionName).Bind(options);
+			foreach (var provider in options.Providers.Values.Where(p => string.Equals(p.Type, "OpenWeather", StringComparison.OrdinalIgnoreCase)))
+			{
+				var ownEnvironmentKey = string.IsNullOrWhiteSpace(provider.ApiKeyEnvironmentVariable) ? null : Environment.GetEnvironmentVariable(provider.ApiKeyEnvironmentVariable);
+				if (string.IsNullOrWhiteSpace(provider.ApiKey) && string.IsNullOrWhiteSpace(ownEnvironmentKey))
+				{
+					provider.ApiKey = api_server.MapWeather.MapWeatherOptions.Load(configuration).ResolveMapsApiKey();
+				}
+			}
+			return options;
 		}
 	}
 }
