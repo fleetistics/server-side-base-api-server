@@ -11,6 +11,7 @@ using api_server.Idempotency;
 using api_server.Service;
 using api_server.Services.Feeders;
 using exs.dbContextCommons;
+using exs.Geocoding;
 using mf.aiApi.mainDatabase.DatabaseContext;
 using exs.notifications_service;
 using exs.notifications_service.Sender;
@@ -177,6 +178,12 @@ namespace api_server.core
 				.AddSingleton<api_server.MapWeather.IRoadConditionSource, api_server.MapWeather.OpenWeatherRoadRiskSource>()
 				.AddSingleton<api_server.MapWeather.RoadConditionCache>()
 				.AddScoped<api_server.MapWeather.IRoadConditionService, api_server.MapWeather.RoadConditionService>()
+				// Address lookup (geocoding_spec.md): the library (exs.geocoding) from the "Geocoding" section. The Postgres store is registered first, so the library keeps it
+				// instead of its memory store (TryAdd); the cleanup deletes expired rows daily. Off unless Geocoding:Enabled is true.
+				.AddSingleton<exs.Geocoding.IGeocodeCacheStore, api_server.Geocoding.PostgresGeocodeCacheStore>()
+				.AddGeocoding(configuration)
+				.AddHostedService<api_server.Geocoding.GeocodeCacheCleanup>()
+				.AddScoped<api_server.Geocoding.IGeocodingService, api_server.Geocoding.GeocodingService>()
 				;
 			services.AddHttpClient(api_server.AiCore.OpenAiCompatibleChatClient.HttpClientName);
 			// No request logging for the weather providers: their URLs carry the API key in the query string.

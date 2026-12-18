@@ -15,6 +15,7 @@
   <Project Path="../server-side-commons/exs.commons/exs.commons.csproj" />
   <Project Path="../server-side-commons/exs.databaseCommons/exs.databaseCommons.csproj" />
   <Project Path="../server-side-commons/exs.dbContextCommons/exs.dbContextCommons.csproj" />
+  <Project Path="../server-side-commons/exs.geocoding/exs.geocoding.csproj" />
   <Project Path="../server-side-commons/exs.modelCommons/exs.modelCommons.csproj" />
   <Project Path="../server-side-commons/exs.webCommons/exs.webCommons.csproj" />
   <Project Path="../server-side-notifications/exs.notifications-contracts/exs.notifications-contracts.csproj" />
