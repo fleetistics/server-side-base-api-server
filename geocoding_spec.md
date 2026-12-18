@@ -190,7 +190,7 @@ Each adapter maps its provider's fields to `GeoAddress` and `GeoPrecision` with 
 
 Routing only needs to know whether a point is where our Nominatim has data, so the locator knows **only the covered countries** (version 1: the USA), not the world. `ICoverageLocator` answers, for a point, one of:
 
-- **Inside** a covered country (with its code, `US`), and farther than `BorderBandMeters` (default 1000) from its land borders;
+- **Inside** a covered country (with its code, `US`), and farther than `BorderBandMeters` (default 2000, raised from 1000 on 18 Dec because Natural Earth's border is up to 1.2 km off) from its land borders;
 - **Border band**: within `BorderBandMeters` of a covered country's **land** border with another country (US–Canada, US–Mexico), on either side. The boundary data is generalised, and a wrong answer here gives a Canadian truck a Detroit address. The band is measured to the land-border lines, **not** to the outline: the coastline is not a border, so coastal cities stay Inside;
 - **Outside**: anywhere else (another country, the sea).
 
@@ -339,7 +339,7 @@ GeoSearchDto
     "Autocomplete": ["maptiler"],
     "Bulk": ["maptiler", "nominatim-us"]
   },
-  "BorderBandMeters": 1000,
+  "BorderBandMeters": 2000,
   "Breaker": { "Failures": 5, "OpenSeconds": 60 },
   "DeadlineSeconds": 8,
   "Bulk": { "MaxRequestsPerDay": 5000 },
@@ -409,7 +409,7 @@ Manual, opt-in (needs keys and network): one live call per provider and directio
 
 Version 1 as built on branch `geocoding` in both worktrees (commons phases 1 to 4, API phase 5). Sections 1 to 13 above are unchanged; this section says where the code differs from them or adds to them. The full list, with the open items, is in `GEOCODING_REPORT.md` next to the worktrees.
 
-**Decisions of 18 Dec 2026 that are now in the code:** MapTiler is first in every chain; the self-hosted Nominatim covers the USA only and takes only points that the coverage extract says are inside the USA (a 1 km band at the Canada and Mexico land borders is "border band", see below); OpenWeather is the last, city-level, reverse-only fallback; the answer language is the site language when the place has a name in it, otherwise the original name (the adapters ask the provider for the site language, and the provider is expected to fall back to the original name; that fallback is not verified against live MapTiler, see the report); `exs.geocoding` is a new library in `server-side-commons` (D1); `Program.cs` is not changed and there is no endpoint rate limit (D2, not now).
+**Decisions of 18 Dec 2026 that are now in the code:** MapTiler is first in every chain; the self-hosted Nominatim covers the USA only and takes only points that the coverage extract says are inside the USA (a 2 km band at the Canada and Mexico land borders is "border band", see below); OpenWeather is the last, city-level, reverse-only fallback; the answer language is the site language when the place has a name in it, otherwise the original name (the adapters ask the provider for the site language, and the provider is expected to fall back to the original name; that fallback is not verified against live MapTiler, see the report); `exs.geocoding` is a new library in `server-side-commons` (D1); `Program.cs` is not changed and there is no endpoint rate limit (D2, not now).
 
 **Library (`server-side-commons/exs.geocoding`):**
 
@@ -418,7 +418,7 @@ Version 1 as built on branch `geocoding` in both worktrees (commons phases 1 to 
 - Requests carry `GeoUsage` (Interactive or Bulk); bulk uses the `Bulk` chain and the daily `Bulk:MaxRequestsPerDay` budget, counted per UTC day.
 - A provider whose `MaxPrecision` is not finer than the best answer already kept is skipped (OpenWeather is not called when a street answer is in hand).
 - `GeocodingProviderOptions.QueueSeconds` (default 1) is new: how long a call may wait for a token of the provider's rate limiter before the provider counts as busy. Not in the section 8 JSON.
-- Coverage (section 5.1): `Inside`, `BorderBand`, `Outside`. There is no coast tolerance (the sea is `Outside`). The extract is `Data/coverage.geojson.gz` (266 KB): the US outline of Natural Earth 1:10m admin-0 (the source file is 12.7 MB, not 24 MB) plus the border lines with Canada (4 lines) and Mexico (1 line), cut by `tools/coverage-extract`. Natural Earth is displaced by 1 km or more in places (Detroit River, Semiahmoo Bay), so `BorderBandMeters` 1000 may be too small: see the report.
+- Coverage (section 5.1): `Inside`, `BorderBand`, `Outside`. There is no coast tolerance (the sea is `Outside`). The extract is `Data/coverage.geojson.gz` (266 KB): the US outline of Natural Earth 1:10m admin-0 (the source file is 12.7 MB, not 24 MB) plus the border lines with Canada (4 lines) and Mexico (1 line), cut by `tools/coverage-extract`. Natural Earth is displaced by 1 km or more in places (Detroit River, Semiahmoo Bay), so `BorderBandMeters` was raised from 1000 to 2000 on 18 Dec (user decision); it costs little, because MapTiler answers first and the band only decides whether Nominatim may be the fallback.
 - A point inside the USA but within the border band goes to the global provider only; a point outside the USA never goes to Nominatim.
 - Adapters never log a URL or a key (only the exception type); every URL value is escaped with `Uri.EscapeDataString`; coordinates are `double`, formatted with the invariant culture (MF5 defects M1 to M6 are fixed, with tests).
 - `AddGeocoding(IConfiguration)` and `AddGeocoding(GeocodingOptions, env)`; one named `HttpClient` per provider (`geocoding:<name>`, no request logging); `TryAddSingleton` for the memory `IGeocodeCacheStore` so a host's store wins; a startup log that lists the providers and where each key comes from, never the key.
