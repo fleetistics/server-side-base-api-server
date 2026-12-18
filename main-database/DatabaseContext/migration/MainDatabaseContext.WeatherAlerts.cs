@@ -94,6 +94,30 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<WeatherAlert>().WithMany().HasForeignKey(e => e.WeatherAlertId).OnDelete(DeleteBehavior.Cascade);
 			});
 
+			modelBuilder.Entity<WeatherAlertNearbyPart>(entity =>
+			{
+				entity.ToTable("weather_alert_nearby_part");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Part).HasColumnType("geometry (Geometry, 4326)");
+				entity.HasIndex(e => e.WeatherAlertId);   // FK index; the rebuild deletes a chain's parts
+				entity.HasIndex(e => e.Part).HasMethod("gist");
+				entity.HasOne<WeatherAlert>().WithMany().HasForeignKey(e => e.WeatherAlertId).OnDelete(DeleteBehavior.Cascade);
+			});
+
+			modelBuilder.Entity<WeatherAlertNearbyRule>(entity =>
+			{
+				entity.ToTable("weather_alert_nearby_rule");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				// One rule per (kind, level); the level may be null ("any level"), which a plain unique index would allow twice, hence two partial indexes.
+				entity.HasIndex(e => new { e.EventKindId, e.LevelId }).IsUnique().HasFilter("\"LevelId\" IS NOT NULL").HasDatabaseName("UX_weather_alert_nearby_rule_level");
+				entity.HasIndex(e => e.EventKindId).IsUnique().HasFilter("\"LevelId\" IS NULL").HasDatabaseName("UX_weather_alert_nearby_rule_anylevel");
+				entity.HasOne<WeatherAlertEventKind>().WithMany().HasForeignKey(e => e.EventKindId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<WeatherAlertLevel>().WithMany().HasForeignKey(e => e.LevelId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasData(WeatherAlertNearbyRuleSeed.Rows.Select(r => new WeatherAlertNearbyRule { Id = r.Id, EventKindId = r.EventKindId, LevelId = r.LevelId, DistanceM = r.DistanceM }));
+			});
+
 			modelBuilder.Entity<WeatherAlertZone>(entity =>
 			{
 				entity.ToTable("weather_alert_zone");
@@ -115,6 +139,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				entity.Property(e => e.EnteredLocation).HasColumnType("geometry (Point, 4326)");
+				entity.Property(e => e.ProximityId).HasDefaultValue(WeatherAlertProximity.Inside).HasSentinel(WeatherAlertProximity.Inside);
+				entity.Property(e => e.IsApproaching).HasDefaultValue(false);
 				// The rule the matching relies on: a vehicle has at most ONE open stay per alert. Filtered, because a vehicle that leaves and
 				// comes back has several (closed) stays.
 				entity.HasIndex(e => new { e.WeatherAlertId, e.GpsDeviceId }).IsUnique().HasFilter("\"LeftDate\" IS NULL").HasDatabaseName("UX_weather_alert_device_open");
@@ -127,6 +153,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<GpsDevice>().WithMany().HasForeignKey(e => e.GpsDeviceId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<WeatherAlertDeviceLeftReason>().WithMany().HasForeignKey(e => e.LeftReasonId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<WeatherAlertProximity>().WithMany().HasForeignKey(e => e.ProximityId).OnDelete(DeleteBehavior.Restrict);
 			});
 
 			modelBuilder.Entity<WeatherAlertInbox>(entity =>
@@ -321,6 +348,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				new WeatherAlertDeviceLeftReason { Id = WeatherAlertDeviceLeftReason.AlertEnded, Name = "AlertEnded" },
 				new WeatherAlertDeviceLeftReason { Id = WeatherAlertDeviceLeftReason.AreaChanged, Name = "AreaChanged" },
 				new WeatherAlertDeviceLeftReason { Id = WeatherAlertDeviceLeftReason.Hidden, Name = "Hidden" });
+			refTable(modelBuilder, "weather_alert_proximity",
+				new WeatherAlertProximity { Id = WeatherAlertProximity.Inside, Name = "Inside" },
+				new WeatherAlertProximity { Id = WeatherAlertProximity.Nearby, Name = "Nearby" });
 			refTable(modelBuilder, "weather_alert_zone_kind",
 				new WeatherAlertZoneKind { Id = WeatherAlertZoneKind.County, Name = "county" },
 				new WeatherAlertZoneKind { Id = WeatherAlertZoneKind.Forecast, Name = "forecast" },
