@@ -9,7 +9,7 @@ namespace api_server.WeatherAlerts
 		List<WeatherAlertMapDto> Alerts, List<int> RemovedAlertIds, List<WeatherAlertDeviceMapDto> Devices, List<long> RemovedDeviceIds);
 
 	/// <summary>
-	/// The active alerts and the company's vehicles inside them, by the map context's cursor protocol: the caller reads the database time first and passes the cursor minus its overlap.
+	/// The active alerts and the company's vehicles in reach of them (inside, or nearby for alerts with a nearby zone), by the map context's cursor protocol: the caller reads the database time first and passes the cursor minus its overlap.
 	/// The feeder is the only writer; nothing here changes a table. Geometry is never loaded (only <c>IS NOT NULL</c> and the icon point), so a full reload stays light.
 	/// <para>
 	/// Indexes: the active alerts are the filtered index <c>IX_weather_alert_active</c>, ended ones <c>EndedDate</c>; the company's open stays <c>IX_weather_alert_device_company_open</c>,
@@ -58,7 +58,7 @@ namespace api_server.WeatherAlerts
 			var removedAlertIds = since == null ? [] : await repository.GetQueryable<WeatherAlert>(a => a.EndedDate != null && a.EndedDate > since.Value)
 				.AsNoTracking().OrderBy(a => a.Id).Select(a => a.Id).ToListAsync(cancellationToken);
 
-			// The company's open stays inside alerts that are still active (and, with the marine switch off, not marine).
+			// The company's open stays (inside or nearby) of alerts that are still active (and, with the marine switch off, not marine).
 			var openQuery = from d in repository.GetQueryable<WeatherAlertDevice>(d => d.CompanyId == companyId && d.LeftDate == null)
 							join a in repository.GetQueryable<WeatherAlert>(a => a.EndedDate == null && (includeMarine || !a.IsMarine)) on d.WeatherAlertId equals a.Id
 							select d;
@@ -68,7 +68,7 @@ namespace api_server.WeatherAlerts
 				openQuery = openQuery.Where(d => d.LatestUpdate > since.Value || changed.Contains(d.GpsDeviceId));
 			}
 			var open = await openQuery.AsNoTracking().OrderBy(d => d.Id)
-				.Select(d => new { d.Id, d.WeatherAlertId, d.GpsDeviceId, d.EnteredDate })
+				.Select(d => new { d.Id, d.WeatherAlertId, d.GpsDeviceId, d.EnteredDate, d.ProximityId, d.InsideEnteredDate, d.DistanceM, d.IsApproaching })
 				.ToListAsync(cancellationToken);
 			var active = activeDeviceIds as IReadOnlySet<int> ?? activeDeviceIds.ToHashSet();
 			var devices = new List<WeatherAlertDeviceMapDto>();
@@ -78,7 +78,12 @@ namespace api_server.WeatherAlerts
 				// A stay of a hidden or no longer active device is not sent, and an earlier one is withdrawn: membership would reveal where the vehicle is.
 				if (active.Contains(stay.GpsDeviceId) && !hiddenDeviceIds.Contains(stay.GpsDeviceId))
 				{
-					devices.Add(new WeatherAlertDeviceMapDto { Id = stay.Id, WeatherAlertId = stay.WeatherAlertId, GpsDeviceId = stay.GpsDeviceId, EnteredDate = stay.EnteredDate });
+					// Nearby stays are kept (the portal shows "N km away"); the client tells them apart by ProximityId.
+					devices.Add(new WeatherAlertDeviceMapDto
+					{
+						Id = stay.Id, WeatherAlertId = stay.WeatherAlertId, GpsDeviceId = stay.GpsDeviceId, EnteredDate = stay.EnteredDate,
+						ProximityId = stay.ProximityId, InsideEnteredDate = stay.InsideEnteredDate, DistanceM = stay.DistanceM, IsApproaching = stay.IsApproaching,
+					});
 				}
 				else if (since != null)
 				{

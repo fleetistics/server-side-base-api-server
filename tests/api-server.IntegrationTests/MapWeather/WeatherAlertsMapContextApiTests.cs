@@ -214,13 +214,113 @@ public sealed class WeatherAlertsMapContextApiTests : IAsyncLifetime
         body.Length.ShouldBeLessThan(450 * 1024);
     }
 
+    [Fact]
+    public async Task InsideAndNearbyStays_BothArrive_WithProximityDistanceAndTheApproachingFlag()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var alert = await AddAlertAsync("Blizzard Warning");
+        var inside = await AddDeviceAsync(companyId, -87.5, 41.5);
+        var nearby = await AddDeviceAsync(companyId, -87.4, 41.5);
+        var closing = await AddDeviceAsync(companyId, -87.3, 41.5);
+        var stayInside = await AddStayAsync(alert, inside, companyId);
+        var stayNearby = await AddStayAsync(alert, nearby, companyId, WeatherAlertProximity.Nearby, distanceM: 12_000);
+        var stayClosing = await AddStayAsync(alert, closing, companyId, WeatherAlertProximity.Nearby, distanceM: 4_000, approaching: true);
+        await BackdateAsync();
+
+        var delta = await ReadAsync(await PostAsync(client));
+
+        delta.WeatherAlertDevices!.Count.ShouldBe(3);   // nearby rows are kept, not filtered out and not reported as inside
+        var a = delta.WeatherAlertDevices.Single(d => d.Id == stayInside);
+        a.ProximityId.ShouldBe(WeatherAlertProximity.Inside);
+        a.InsideEnteredDate.ShouldNotBeNull();
+        a.DistanceM.ShouldBeNull();
+        a.IsApproaching.ShouldBeFalse();
+        var b = delta.WeatherAlertDevices.Single(d => d.Id == stayNearby);
+        b.ProximityId.ShouldBe(WeatherAlertProximity.Nearby);
+        b.InsideEnteredDate.ShouldBeNull();   // it was never inside
+        b.DistanceM.ShouldBe(12_000);
+        b.IsApproaching.ShouldBeFalse();
+        var c = delta.WeatherAlertDevices.Single(d => d.Id == stayClosing);
+        c.ProximityId.ShouldBe(WeatherAlertProximity.Nearby);
+        c.DistanceM.ShouldBe(4_000);
+        c.IsApproaching.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AVehicleThatDrivesFromNearbyToInside_ComesAgainAsTheSameStay_WithInsideValues()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var alert = await AddAlertAsync("Blizzard Warning");
+        var truck = await AddDeviceAsync(companyId, -87.5, 41.5);
+        var stay = await AddStayAsync(alert, truck, companyId, WeatherAlertProximity.Nearby, distanceM: 3_000, approaching: true);
+        await BackdateAsync();
+        var first = await ReadAsync(await PostAsync(client));
+        first.WeatherAlertDevices!.ShouldHaveSingleItem().ProximityId.ShouldBe(WeatherAlertProximity.Nearby);
+        await BackdateAsync();
+
+        // The feeder changes the row; it does not start a new stay.
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlertDevice>().Where(d => d.Id == stay).ExecuteUpdateAsync(s => s
+            .SetProperty(d => d.ProximityId, WeatherAlertProximity.Inside).SetProperty(d => d.InsideEnteredDate, DateTime.UtcNow)
+            .SetProperty(d => d.DistanceM, (int?)null).SetProperty(d => d.IsApproaching, false)));
+        var delta = await ReadAsync(await PostAsync(client, first.DbLastUpdate, first.MemberSetHash));
+
+        var row = delta.WeatherAlertDevices!.ShouldHaveSingleItem();
+        row.Id.ShouldBe(stay);
+        row.ProximityId.ShouldBe(WeatherAlertProximity.Inside);
+        row.InsideEnteredDate.ShouldNotBeNull();
+        row.DistanceM.ShouldBeNull();
+        row.IsApproaching.ShouldBeFalse();
+        delta.RemovedWeatherAlertDeviceIds.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ANearbyHiddenVehicleNeverAppears_AndANearbyStayOfAVehicleThatTurnsPrivateIsRemoved()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var alert = await AddAlertAsync("Blizzard Warning");
+        var secret = await AddDeviceAsync(companyId, -87.5, 41.5);
+        var visible = await AddDeviceAsync(companyId, -87.4, 41.5);
+        var turnsPrivate = await AddDeviceAsync(companyId, -87.3, 41.5);
+        await SetDevicePrivacyAsync(secret, 1);
+        await AddStayAsync(alert, secret, companyId, WeatherAlertProximity.Nearby, distanceM: 5_000);
+        await AddStayAsync(alert, visible, companyId, WeatherAlertProximity.Nearby, distanceM: 6_000);
+        var stayPrivate = await AddStayAsync(alert, turnsPrivate, companyId, WeatherAlertProximity.Nearby, distanceM: 7_000);
+        await BackdateAsync();
+
+        var first = await ReadAsync(await PostAsync(client));
+        first.WeatherAlertDevices!.Select(d => d.GpsDeviceId).ShouldBe(new[] { visible, turnsPrivate }, ignoreOrder: true);
+        await BackdateAsync();
+        await SetDevicePrivacyAsync(turnsPrivate, 1);
+        var delta = await ReadAsync(await PostAsync(client, first.DbLastUpdate, first.MemberSetHash));
+
+        delta.RemovedWeatherAlertDeviceIds.ShouldBe([stayPrivate]);
+        delta.WeatherAlertDevices.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TheMarineFlagLeavesNearbyStaysOfMarineAlertsOutToo()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var sea = await AddAlertAsync("Sea", marine: true);
+        var truck = await AddDeviceAsync(companyId, -87.5, 41.5);
+        await AddStayAsync(sea, truck, companyId, WeatherAlertProximity.Nearby, distanceM: 9_000);
+        await BackdateAsync();
+
+        (await ReadAsync(await PostAsync(client, includeMarine: false))).WeatherAlertDevices.ShouldBeNull();
+        (await ReadAsync(await PostAsync(client))).WeatherAlertDevices!.ShouldHaveSingleItem().ProximityId.ShouldBe(WeatherAlertProximity.Nearby);
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────────────────────
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     private sealed record AlertRow(int Id, short ProviderId, short EventKindId, short LevelId, short SeverityId, bool IsMarine, string? Headline, string? AreaDescription,
         double? IconLat, double? IconLon, double? BboxMinLon, double? BboxMinLat, double? BboxMaxLon, double? BboxMaxLat, int AreaVersion, bool HasArea);
-    private sealed record StayRow(long Id, int WeatherAlertId, int GpsDeviceId, long EnteredDate);
+    private sealed record StayRow(long Id, int WeatherAlertId, int GpsDeviceId, long EnteredDate, short ProximityId, long? InsideEnteredDate, int? DistanceM, bool IsApproaching);
     private sealed record WeatherDelta(long DbLastUpdate, bool? DoReloadAll, string? MemberSetHash, List<AlertRow>? WeatherAlerts, List<int>? RemovedWeatherAlertIds,
         List<StayRow>? WeatherAlertDevices, List<long>? RemovedWeatherAlertDeviceIds);
 
@@ -297,13 +397,16 @@ public sealed class WeatherAlertsMapContextApiTests : IAsyncLifetime
             return alert.Id;
         });
 
-    private Task<long> AddStayAsync(int alertId, int deviceId, int companyId) =>
+    private Task<long> AddStayAsync(int alertId, int deviceId, int companyId, short proximity = WeatherAlertProximity.Inside, int? distanceM = null, bool approaching = false) =>
         _fixture.QueryDbAsync(async db =>
         {
+            var entered = DateTime.UtcNow.AddMinutes(-10);
+            var inside = proximity == WeatherAlertProximity.Inside;
             var stay = new WeatherAlertDevice
             {
-                WeatherAlertId = alertId, GpsDeviceId = deviceId, CompanyId = companyId, EnteredDate = DateTime.UtcNow.AddMinutes(-10),
+                WeatherAlertId = alertId, GpsDeviceId = deviceId, CompanyId = companyId, EnteredDate = entered,
                 EnteredLocation = new Point(-87.5, 41.5) { SRID = 4326 }, LastSeenInsideDate = DateTime.UtcNow, AreaVersion = 3,
+                ProximityId = proximity, InsideEnteredDate = inside ? entered : null, DistanceM = inside ? null : distanceM, IsApproaching = !inside && approaching,
             };
             db.Add(stay);
             await db.SaveChangesAsync();

@@ -277,13 +277,44 @@ public sealed class WeatherAlertsApiTests : IAsyncLifetime
         return new LinearRing(points.ToArray());
     }
 
+    [Fact]
+    public async Task Details_ListNearbyVehiclesToo_WithTheirDistance_AndNeverAHiddenOne()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var alert = await AddAlertAsync("Blizzard Warning");
+        var inside = await AddDeviceAsync(companyId, -87.5, 41.5);
+        var nearby = await AddDeviceAsync(companyId, -87.4, 41.5);
+        var hiddenNearby = await AddDeviceAsync(companyId, -87.3, 41.5);
+        await SetDevicePrivacyAsync(hiddenNearby, 1);
+        await AddStayAsync(alert, inside, companyId);
+        await AddStayAsync(alert, nearby, companyId, WeatherAlertProximity.Nearby, distanceM: 8_500, approaching: true);
+        await AddStayAsync(alert, hiddenNearby, companyId, WeatherAlertProximity.Nearby, distanceM: 2_000);
+
+        var response = await client.GetAsync($"/api/weather-alerts/{alert}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var devices = json.RootElement.GetProperty("Devices").EnumerateArray().ToList();
+        devices.Select(d => d.GetProperty("GpsDeviceId").GetInt32()).ShouldBe(new[] { inside, nearby }, ignoreOrder: true);
+        var near = devices.Single(d => d.GetProperty("GpsDeviceId").GetInt32() == nearby);
+        near.GetProperty("ProximityId").GetInt16().ShouldBe(WeatherAlertProximity.Nearby);
+        near.GetProperty("DistanceM").GetInt32().ShouldBe(8_500);
+        near.GetProperty("IsApproaching").GetBoolean().ShouldBeTrue();
+        near.TryGetProperty("InsideEnteredDate", out _).ShouldBeFalse();
+        var inn = devices.Single(d => d.GetProperty("GpsDeviceId").GetInt32() == inside);
+        inn.GetProperty("ProximityId").GetInt16().ShouldBe(WeatherAlertProximity.Inside);
+        inn.TryGetProperty("DistanceM", out _).ShouldBeFalse();
+        inn.TryGetProperty("InsideEnteredDate", out _).ShouldBeTrue();
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────────────────────
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     private sealed record AlertRow(int Id, short ProviderId, short EventKindId, short LevelId, short SeverityId, bool IsMarine, string? Headline, string? AreaDescription,
         double? IconLat, double? IconLon, double? BboxMinLon, double? BboxMinLat, double? BboxMaxLon, double? BboxMaxLat, int AreaVersion, bool HasArea);
-    private sealed record StayRow(long Id, int WeatherAlertId, int GpsDeviceId, long EnteredDate);
+    private sealed record StayRow(long Id, int WeatherAlertId, int GpsDeviceId, long EnteredDate, short ProximityId, long? InsideEnteredDate, int? DistanceM, bool IsApproaching);
     private sealed record WeatherDelta(long DbLastUpdate, bool? DoReloadAll, string? MemberSetHash, List<AlertRow>? WeatherAlerts, List<int>? RemovedWeatherAlertIds,
         List<StayRow>? WeatherAlertDevices, List<long>? RemovedWeatherAlertDeviceIds);
 
@@ -366,13 +397,16 @@ public sealed class WeatherAlertsApiTests : IAsyncLifetime
             return alert.Id;
         });
 
-    private Task<long> AddStayAsync(int alertId, int deviceId, int companyId) =>
+    private Task<long> AddStayAsync(int alertId, int deviceId, int companyId, short proximity = WeatherAlertProximity.Inside, int? distanceM = null, bool approaching = false) =>
         _fixture.QueryDbAsync(async db =>
         {
+            var entered = DateTime.UtcNow.AddMinutes(-10);
+            var inside = proximity == WeatherAlertProximity.Inside;
             var stay = new WeatherAlertDevice
             {
-                WeatherAlertId = alertId, GpsDeviceId = deviceId, CompanyId = companyId, EnteredDate = DateTime.UtcNow.AddMinutes(-10),
+                WeatherAlertId = alertId, GpsDeviceId = deviceId, CompanyId = companyId, EnteredDate = entered,
                 EnteredLocation = new Point(-87.5, 41.5) { SRID = 4326 }, LastSeenInsideDate = DateTime.UtcNow, AreaVersion = 3,
+                ProximityId = proximity, InsideEnteredDate = inside ? entered : null, DistanceM = inside ? null : distanceM, IsApproaching = !inside && approaching,
             };
             db.Add(stay);
             await db.SaveChangesAsync();

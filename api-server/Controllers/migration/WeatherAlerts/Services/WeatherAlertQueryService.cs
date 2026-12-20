@@ -162,7 +162,11 @@ namespace api_server.WeatherAlerts
 			var visible = deviceSet.ActiveDeviceIds.Where(id => !deviceSet.HiddenDeviceIds.Contains(id)).ToList();
 			var since = now - RecentLeaverWindow;
 			var stays = await repository.GetQueryable<WeatherAlertDevice>(d => d.WeatherAlertId == alertId && d.CompanyId == companyId && (d.LeftDate == null || d.LeftDate > since))
-				.AsNoTracking().OrderBy(d => d.EnteredDate).Select(d => new WeatherAlertDetailsDeviceDto { Id = d.Id, GpsDeviceId = d.GpsDeviceId, EnteredDate = d.EnteredDate, LeftDate = d.LeftDate })
+				.AsNoTracking().OrderBy(d => d.EnteredDate).Select(d => new WeatherAlertDetailsDeviceDto
+				{
+					Id = d.Id, GpsDeviceId = d.GpsDeviceId, EnteredDate = d.EnteredDate, LeftDate = d.LeftDate,
+					ProximityId = d.ProximityId, InsideEnteredDate = d.InsideEnteredDate, DistanceM = d.DistanceM, IsApproaching = d.IsApproaching,
+				})
 				.ToListAsync(cancellationToken);
 
 			return new(WeatherAlertQueryOutcome.Done, new WeatherAlertDetailsDto

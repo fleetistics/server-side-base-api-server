@@ -36,13 +36,25 @@ namespace api_server.WeatherAlerts
 		public bool HasArea { get; set; }
 	}
 
-	/// <summary>One stay of one of the company's vehicles inside an alert that is still active (open: it has not left). Hidden (private) vehicles never appear.</summary>
+	/// <summary>
+	/// One open stay of one of the company's vehicles in reach of an alert that is still active: <b>inside</b> its area or, for an alert with a nearby zone, <b>nearby</b> (outside the area but inside the zone),
+	/// see <see cref="ProximityId"/>. Inside and nearby are the same row: a vehicle driving in keeps its <see cref="Id"/> and the row comes again in a later delta with the new values. Hidden (private) vehicles never appear.
+	/// </summary>
 	public class WeatherAlertDeviceMapDto
 	{
 		public long Id { get; set; }
 		public int WeatherAlertId { get; set; }
 		public int GpsDeviceId { get; set; }
+		/// <summary>When the vehicle was first found in reach (inside or nearby).</summary>
 		public DateTime EnteredDate { get; set; }
+		/// <summary>1 inside the area, 2 nearby (<c>WeatherAlertProximity</c>). A client that only wants "inside" filters on 1; the portal shows nearby vehicles as "N km away".</summary>
+		public short ProximityId { get; set; }
+		/// <summary>When the vehicle was first found inside the area; null while it has only been nearby.</summary>
+		public DateTime? InsideEnteredDate { get; set; }
+		/// <summary>While nearby: metres from the vehicle to the area (about 1 km accurate); null while inside.</summary>
+		public int? DistanceM { get; set; }
+		/// <summary>While nearby: the vehicle is getting closer (the feeder's trend). False while inside.</summary>
+		public bool IsApproaching { get; set; }
 	}
 }
 
@@ -109,7 +121,7 @@ namespace api_server.WeatherAlerts
 		/// <summary>Set when the alert has ended (it is still readable for a while, for the vehicles that left in the last 24 hours).</summary>
 		public DateTime? EndedDate { get; set; }
 		public int AreaVersion { get; set; }
-		/// <summary>The caller's visible vehicles that are in the alert now, and those that left it in the last 24 hours. Hidden vehicles never appear.</summary>
+		/// <summary>The caller's visible vehicles in reach of the alert now (inside, or nearby: see <see cref="WeatherAlertDetailsDeviceDto.ProximityId"/>), and those that left it in the last 24 hours. Hidden vehicles never appear.</summary>
 		public required List<WeatherAlertDetailsDeviceDto> Devices { get; set; }
 	}
 
@@ -117,8 +129,17 @@ namespace api_server.WeatherAlerts
 	{
 		public long Id { get; set; }
 		public int GpsDeviceId { get; set; }
+		/// <summary>When the vehicle was first found in reach (inside or nearby).</summary>
 		public DateTime EnteredDate { get; set; }
-		/// <summary>Null while the vehicle is inside.</summary>
+		/// <summary>Null while the vehicle is still in reach.</summary>
 		public DateTime? LeftDate { get; set; }
+		/// <summary>1 inside the area, 2 nearby (<c>WeatherAlertProximity</c>) at the newest run; for a stay that has left, how it was at the end.</summary>
+		public short ProximityId { get; set; }
+		/// <summary>When the vehicle was first found inside the area; null if it was only ever nearby.</summary>
+		public DateTime? InsideEnteredDate { get; set; }
+		/// <summary>While nearby: metres from the vehicle to the area (about 1 km accurate); null while inside.</summary>
+		public int? DistanceM { get; set; }
+		/// <summary>While nearby: the vehicle is getting closer. False while inside.</summary>
+		public bool IsApproaching { get; set; }
 	}
 }
