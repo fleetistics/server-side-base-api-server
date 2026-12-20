@@ -1,5 +1,0 @@
-<Project>
-  <ItemGroup Condition="'$(ExcludeStaleTests)' == 'true'">
-    <Compile Remove="DeviceStateDataTests.cs;PhoneMapStateTests.cs;RegistrationTests.cs;AutoDeviceGpsDeviceTests.cs;LoginPasswordTests.cs;MenuEditorRulesTests.cs;NoDeliverySenderTests.cs;NotificationServiceTests.cs;PasswordResetTests.cs;RequiredCompanyIdTests.cs;TeamContextApiTests.cs;TeamContextMockMembersTests.cs;UsersApiTests.cs;EmailTestControllerTests.cs" />
-  </ItemGroup>
-</Project>
