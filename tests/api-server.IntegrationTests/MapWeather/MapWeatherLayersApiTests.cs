@@ -23,7 +23,7 @@ public sealed class MapWeatherLayersApiTests : IAsyncLifetime
         var client = host.CreateClient();
 
         foreach (var url in new[] { "/api/map-weather/layers", "/api/map-weather/fields/owm3.temperature/0", "/api/map-weather/radar/latest",
-                     "/api/map-weather/radar/0/0/0/0.png", "/api/map-weather/road" })
+                     "/api/map-weather/radar/frames", "/api/map-weather/forecast?lat=1&lon=1", "/api/map-weather/radar/0/0/0/0.png", "/api/map-weather/road" })
         {
             (await client.GetAsync(url)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized, url);
         }
@@ -52,14 +52,22 @@ public sealed class MapWeatherLayersApiTests : IAsyncLifetime
             ("owm.road", "Road Conditions", "vehicles"),
             ("owm3.wind_speed", "Wind Speed", "field"),
             ("owm3.wind_direction", "Wind Direction", "field"),
+            ("owm3.clouds", "Clouds", "field"),
         ]);
         layers.ShouldAllBe(l => l.GetProperty("Provider").GetString() == "openweather" && l.GetProperty("ColorStops").GetArrayLength() > 0
             && !string.IsNullOrEmpty(l.GetProperty("Attribution").GetString()));
+
+        layers.Select(l => l.GetProperty("Tier").GetString()).ToList().ShouldBe(["free", "pro", "pro", "pro", "pro", "pro", "pro", "pro", "pro"]);
+        var clouds = layers[8];
+        clouds.GetProperty("Quantity").GetString().ShouldBe("cloud-cover");
+        clouds.GetProperty("Opacity").GetDouble().ShouldBe(0.42);
+        clouds.GetProperty("Field").GetProperty("Variable").GetString().ShouldBe("scalar");
 
         var radar = layers[0];
         radar.GetProperty("Quantity").GetString().ShouldBe("radar-reflectivity");
         radar.GetProperty("Tiles").GetProperty("TileUrl").GetString().ShouldBe("/api/map-weather/radar/{time}/{z}/{x}/{y}.png");
         radar.GetProperty("Tiles").GetProperty("LatestUrl").GetString().ShouldBe("/api/map-weather/radar/latest");
+        radar.GetProperty("Tiles").GetProperty("FramesUrl").GetString().ShouldBe("/api/map-weather/radar/frames");
         radar.GetProperty("Time").GetProperty("StepSeconds").GetInt32().ShouldBe(600);
         radar.GetProperty("Time").GetProperty("BackSeconds").GetInt32().ShouldBe(7200);
         radar.TryGetProperty("Field", out _).ShouldBeFalse();
@@ -97,7 +105,7 @@ public sealed class MapWeatherLayersApiTests : IAsyncLifetime
 
         var hour = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 3600 * 3600;
         foreach (var url in new[] { $"/api/map-weather/fields/owm3.temperature/{hour}", "/api/map-weather/radar/latest",
-                     "/api/map-weather/radar/0/0/0/0.png", "/api/map-weather/road" })
+                     "/api/map-weather/radar/frames", "/api/map-weather/forecast?lat=1&lon=1", "/api/map-weather/radar/0/0/0/0.png", "/api/map-weather/road" })
         {
             var data = await client.GetAsync(url);
             data.StatusCode.ShouldBe(HttpStatusCode.NotFound, url);
@@ -116,8 +124,10 @@ public sealed class MapWeatherLayersApiTests : IAsyncLifetime
         paths.ShouldBe(
         [
             "/api/map-weather/fields/{key}/{hour}",
+            "/api/map-weather/forecast",
             "/api/map-weather/layers",
             "/api/map-weather/radar/{time}/{z}/{x}/{y}.png",
+            "/api/map-weather/radar/frames",
             "/api/map-weather/radar/latest",
             "/api/map-weather/road",
         ]);

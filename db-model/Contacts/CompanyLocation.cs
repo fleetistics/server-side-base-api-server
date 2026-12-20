@@ -12,6 +12,11 @@ namespace db_model.Contacts
         public string? State { get; set; }
         public string? Zip { get; set; }
 
+        /// <summary>WGS84 latitude of the address, -90..90. Null until somebody fills it (by hand today, from geocoding later); both or neither of <see cref="Latitude"/> and <see cref="Longitude"/> are set. Read by the map weather forecast for "All assets".</summary>
+        public double? Latitude { get; set; }
+        /// <summary>WGS84 longitude of the address, -180..180. See <see cref="Latitude"/>.</summary>
+        public double? Longitude { get; set; }
+
         public bool IsJobSite { get; set; }
         public bool IsBilling { get; set; }
 

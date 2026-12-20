@@ -16,9 +16,15 @@ namespace api_server.MapWeather
 		Task<long?> GetLatestFrameAsync(CancellationToken cancellationToken);
 
 		/// <summary>
-		/// The PNG (256 x 256) of the XYZ tile of a frame; a transparent tile where there is no echo. Throws <see cref="WeatherUpstreamException"/> when the
+		/// <paramref name="model"/> is "nowcast" (observed) or "forecast" (the model). The PNG (256 x 256) of the XYZ tile of a frame; a transparent tile where there is no echo. Throws <see cref="WeatherUpstreamException"/> when the
 		/// provider fails; that is not remembered, so the next request tries again.
 		/// </summary>
-		Task<byte[]> RenderTileAsync(long frameTime, int z, int x, int y, CancellationToken cancellationToken);
+		Task<byte[]> RenderTileAsync(string model, long frameTime, int z, int x, int y, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// The newest forecast-model frame that exists (unix seconds, a multiple of 600), looking forward from now; null when there is none. The edge moves (about 6 hours ahead,
+		/// updated after each model run), so the answer is kept for 5 minutes. Throws <see cref="WeatherUpstreamException"/> when the provider fails.
+		/// </summary>
+		Task<long?> GetForecastEdgeAsync(CancellationToken cancellationToken);
 	}
 }

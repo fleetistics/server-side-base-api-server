@@ -12,6 +12,7 @@ namespace api_server.MapWeather
 		public const string SectionName = "MapWeather";
 		public const string MapsApiKeyEnvironmentVariable = "OPENWEATHER_MAPS_API_KEY";
 		public const string RoadRiskApiKeyEnvironmentVariable = "OPENWEATHER_ROADRISK_API_KEY";
+		public const string OneCallApiKeyEnvironmentVariable = "OPENWEATHER_ONECALL_API_KEY";
 
 		/// <summary>The one switch: false hides weather for everyone (layer list empty, every data endpoint 404).</summary>
 		public bool Enabled { get; set; } = true;
@@ -33,6 +34,11 @@ namespace api_server.MapWeather
 		/// <summary>How long a failed field picture is remembered, so a broken hour is not asked again by every user.</summary>
 		public int FailureMemorySeconds { get; set; } = 60;
 
+		/// <summary>How long the forecast of a place is kept (v2 plan S3).</summary>
+		public int ForecastCacheMinutes { get; set; } = 10;
+		/// <summary>The grid the forecast places are rounded to, in degrees (0.05 is about 5 km).</summary>
+		public double ForecastRoundDegrees { get; set; } = 0.05;
+
 		public static MapWeatherOptions Load(IConfiguration configuration)
 		{
 			var options = new MapWeatherOptions();
@@ -46,6 +52,12 @@ namespace api_server.MapWeather
 		/// <summary>Key B (Road Risk): the environment variable, else the setting; null when neither is set. Trimmed.</summary>
 		public string? ResolveRoadRiskApiKey() => Resolve(RoadRiskApiKeyEnvironmentVariable, OpenWeather.RoadRiskApiKey);
 
+		/// <summary>
+		/// Key for One Call (the forecast): user decision 18 Dec 2026, it is the Road Risk key. An explicit One Call key (<c>OPENWEATHER_ONECALL_API_KEY</c>, else <c>MapWeather:OpenWeather:OneCallApiKey</c>)
+		/// is used instead only when set, so the key can move without code. Null when neither is set.
+		/// </summary>
+		public string? ResolveOneCallApiKey() => Resolve(OneCallApiKeyEnvironmentVariable, OpenWeather.OneCallApiKey) ?? ResolveRoadRiskApiKey();
+
 		private static string? Resolve(string environmentVariable, string? setting)
 		{
 			var fromEnvironment = Environment.GetEnvironmentVariable(environmentVariable);
@@ -57,7 +69,16 @@ namespace api_server.MapWeather
 		public string Describe()
 		{
 			return $"Map weather: {(Enabled ? "on" : "off")}. Maps key {describeKey(MapsApiKeyEnvironmentVariable, OpenWeather.MapsApiKey, "frames and radar")}. "
-				+ $"Road Risk key {describeKey(RoadRiskApiKeyEnvironmentVariable, OpenWeather.RoadRiskApiKey, "road conditions")}.";
+				+ $"Road Risk key {describeKey(RoadRiskApiKeyEnvironmentVariable, OpenWeather.RoadRiskApiKey, "road conditions")}. "
+				+ $"One Call (forecast) key {describeOneCall()}.";
+		}
+
+		private string describeOneCall()
+		{
+			if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(OneCallApiKeyEnvironmentVariable))) return $"from the {OneCallApiKeyEnvironmentVariable} environment variable";
+			if (!string.IsNullOrWhiteSpace(OpenWeather.OneCallApiKey)) return $"from the {SectionName}:OpenWeather:OneCallApiKey setting";
+			if (ResolveRoadRiskApiKey() != null) return "is the Road Risk key";
+			return "MISSING (no One Call or Road Risk key; forecasts answer 503)";
 		}
 
 		private static string describeKey(string environmentVariable, string? setting, string layers)
@@ -73,8 +94,11 @@ namespace api_server.MapWeather
 	{
 		public string? MapsApiKey { get; set; }
 		public string? RoadRiskApiKey { get; set; }
+		/// <summary>Optional: a key for One Call alone. When empty One Call uses <see cref="RoadRiskApiKey"/>.</summary>
+		public string? OneCallApiKey { get; set; }
 		public string FramesBaseUrl { get; set; } = "https://maps.openweathermap.org/maps/3.0/gfs025";
 		public string RadarBaseUrl { get; set; } = "https://maps.openweathermap.org/maps/3.0/radars";
 		public string RoadRiskUrl { get; set; } = "https://api.openweathermap.org/data/2.5/roadrisk";
+		public string OneCallUrl { get; set; } = "https://api.openweathermap.org/data/3.0/onecall";
 	}
 }
