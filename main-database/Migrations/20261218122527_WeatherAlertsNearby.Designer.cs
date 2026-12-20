@@ -14,8 +14,8 @@ using mf.aiApi.mainDatabase.DatabaseContext;
 namespace main_database.Migrations
 {
     [DbContext(typeof(MainDatabaseContext))]
-    [Migration("20261220095514_20261220115443")]
-    partial class _20261220115443
+    [Migration("20261218122527_WeatherAlertsNearby")]
+    partial class WeatherAlertsNearby
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -4091,12 +4091,6 @@ namespace main_database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<double?>("Latitude")
-                        .HasColumnType("double precision");
-
-                    b.Property<double?>("Longitude")
-                        .HasColumnType("double precision");
-
                     b.Property<string>("Name")
                         .HasColumnType("text");
 
@@ -4310,105 +4304,6 @@ namespace main_database.Migrations
                     b.HasKey("UserId");
 
                     b.ToTable("crm_user_info", (string)null);
-                });
-
-            modelBuilder.Entity("db_model.Geocoding.GeocodeReverseCache", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<int>("CellLat")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("CellLon")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime>("CreationDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("ExpirationDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Language")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)");
-
-                    b.Property<DateTime>("LatestUpdate")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("timestamp with time zone")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<string>("Provider")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
-
-                    b.Property<string>("Result")
-                        .HasColumnType("jsonb");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ExpirationDate");
-
-                    b.HasIndex("CellLat", "CellLon", "Language")
-                        .IsUnique()
-                        .HasDatabaseName("UX_geocode_reverse_cache_cell");
-
-                    b.ToTable("geocode_reverse_cache", (string)null);
-                });
-
-            modelBuilder.Entity("db_model.Geocoding.GeocodeSearchCache", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<DateTime>("CreationDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("ExpirationDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Language")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)");
-
-                    b.Property<DateTime>("LatestUpdate")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("timestamp with time zone")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<string>("Provider")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
-
-                    b.Property<string>("QueryKey")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<string>("Result")
-                        .HasColumnType("jsonb");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ExpirationDate");
-
-                    b.HasIndex("QueryKey")
-                        .IsUnique()
-                        .HasDatabaseName("UX_geocode_search_cache_key");
-
-                    b.ToTable("geocode_search_cache", (string)null);
                 });
 
             modelBuilder.Entity("db_model.Gps.GpsAssetType", b =>
@@ -8316,6 +8211,9 @@ namespace main_database.Migrations
                     b.Property<short>("LevelId")
                         .HasColumnType("smallint");
 
+                    b.Property<int?>("NearbyDistanceM")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("OnsetDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -8611,6 +8509,9 @@ namespace main_database.Migrations
                     b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("DistanceM")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("EnteredDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -8620,6 +8521,14 @@ namespace main_database.Migrations
 
                     b.Property<int>("GpsDeviceId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("InsideEnteredDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsApproaching")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<DateTime>("LastSeenInsideDate")
                         .HasColumnType("timestamp with time zone");
@@ -8636,6 +8545,17 @@ namespace main_database.Migrations
                     b.Property<short?>("LeftReasonId")
                         .HasColumnType("smallint");
 
+                    b.Property<short>("ProximityId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1);
+
+                    b.Property<int?>("RefDistanceM")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("RefPositionDate")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("WeatherAlertId")
                         .HasColumnType("integer");
 
@@ -8646,6 +8566,8 @@ namespace main_database.Migrations
                     b.HasIndex("LeftDate");
 
                     b.HasIndex("LeftReasonId");
+
+                    b.HasIndex("ProximityId");
 
                     b.HasIndex("CompanyId", "WeatherAlertId")
                         .HasDatabaseName("IX_weather_alert_device_company_open")
@@ -10831,6 +10753,144 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertNearbyPart", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Geometry>("Part")
+                        .IsRequired()
+                        .HasColumnType("geometry (Geometry, 4326)");
+
+                    b.Property<int>("WeatherAlertId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Part");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Part"), "gist");
+
+                    b.HasIndex("WeatherAlertId");
+
+                    b.ToTable("weather_alert_nearby_part", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertNearbyRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DistanceM")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("EventKindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short?>("LevelId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventKindId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_nearby_rule_anylevel")
+                        .HasFilter("\"LevelId\" IS NULL");
+
+                    b.HasIndex("LevelId");
+
+                    b.HasIndex("EventKindId", "LevelId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_weather_alert_nearby_rule_level")
+                        .HasFilter("\"LevelId\" IS NOT NULL");
+
+                    b.ToTable("weather_alert_nearby_rule", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DistanceM = 40000,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)1
+                        },
+                        new
+                        {
+                            Id = 2,
+                            DistanceM = 40000,
+                            EventKindId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)2
+                        },
+                        new
+                        {
+                            Id = 3,
+                            DistanceM = 40000,
+                            EventKindId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)2
+                        },
+                        new
+                        {
+                            Id = 4,
+                            DistanceM = 40000,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)1
+                        },
+                        new
+                        {
+                            Id = 5,
+                            DistanceM = 40000,
+                            EventKindId = (short)15,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)2
+                        },
+                        new
+                        {
+                            Id = 6,
+                            DistanceM = 30000,
+                            EventKindId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)2
+                        },
+                        new
+                        {
+                            Id = 7,
+                            DistanceM = 25000,
+                            EventKindId = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)2
+                        },
+                        new
+                        {
+                            Id = 8,
+                            DistanceM = 25000,
+                            EventKindId = (short)12,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LevelId = (short)2
+                        });
+                });
+
             modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertProvider", b =>
                 {
                     b.Property<short>("Id")
@@ -10874,6 +10934,40 @@ namespace main_database.Migrations
                             Id = (short)4,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "ECCC"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertProximity", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("weather_alert_proximity", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Inside"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Nearby"
                         });
                 });
 
@@ -13317,6 +13411,12 @@ namespace main_database.Migrations
                         .HasForeignKey("LeftReasonId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertProximity", null)
+                        .WithMany()
+                        .HasForeignKey("ProximityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("db_model.WeatherAlerts.WeatherAlert", null)
                         .WithMany()
                         .HasForeignKey("WeatherAlertId")
@@ -13387,6 +13487,29 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("WeatherAlertId")
                         .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertNearbyPart", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlert", null)
+                        .WithMany()
+                        .HasForeignKey("WeatherAlertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertNearbyRule", b =>
+                {
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertEventKind", null)
+                        .WithMany()
+                        .HasForeignKey("EventKindId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.WeatherAlerts.WeatherAlertLevel", null)
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("db_model.WeatherAlerts.WeatherAlertZone", b =>
