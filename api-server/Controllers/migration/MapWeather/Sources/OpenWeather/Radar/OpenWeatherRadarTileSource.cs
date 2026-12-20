@@ -12,6 +12,8 @@ namespace api_server.MapWeather
 		private const int MaxFrameLookBackSteps = 18;	   // the newest nowcast frame is often not published yet: look back up to 3 hours
 		private static readonly TimeSpan sMissingPictureMemory = TimeSpan.FromSeconds(60);
 		private static readonly TimeSpan sLatestFrameMemory = TimeSpan.FromSeconds(60);
+		private static readonly TimeSpan sForecastEdgeMemory = TimeSpan.FromMinutes(5);
+		private const int MaxForecastSteps = 144;	// never look further than 24 hours ahead (the edge is about 6 hours)
 		private const long TileCacheBytes = 64L * 1024 * 1024;
 
 		private static readonly Lazy<byte[]> sTransparentTile = new(() => encodePng(new byte[RadarGeometry.TileSize * RadarGeometry.TileSize * 4]));
@@ -59,10 +61,59 @@ namespace api_server.MapWeather
 			for (var step = 0; step <= MaxFrameLookBackSteps && found == null; step++)
 			{
 				var frame = start - step * (long)RadarGeometry.FrameStepSeconds;
-				if (await getPictureAsync(frame, 0, 0, 0, CancellationToken.None) != null) found = frame;
+				if (await getPictureAsync(RadarGeometry.NowcastModel, frame, 0, 0, 0, CancellationToken.None) != null) found = frame;
 			}
 			lock (mLatestLock) mLatestExpires = mTime.GetUtcNow() + sLatestFrameMemory;
 			return found;
+		}
+
+		/// <summary>
+		/// The newest forecast frame that exists, found from the current 10 minutes forward: doubling steps (1 h, 2 h, 4 h ...) until a frame is missing, then a binary search inside that gap
+		/// (the frames from now up to the edge all exist). Null when not even the current frame exists. Kept for 5 minutes and shared by concurrent callers; a failure is thrown, not kept.
+		/// </summary>
+		public Task<long?> GetForecastEdgeAsync(CancellationToken cancellationToken)
+		{
+			Task<long?> task;
+			lock (mEdgeLock)
+			{
+				var stale = mEdgeTask is { IsCompleted: true } && (mEdgeTask.IsFaulted || mEdgeTask.IsCanceled || mTime.GetUtcNow() >= mEdgeExpires);
+				if (mEdgeTask == null || stale)
+				{
+					mEdgeTask = Task.Run(findForecastEdgeAsync);
+				}
+				task = mEdgeTask;
+			}
+			return task.WaitAsync(cancellationToken);
+		}
+
+		private async Task<long?> findForecastEdgeAsync()
+		{
+			var start = mTime.GetUtcNow().ToUnixTimeSeconds() / RadarGeometry.FrameStepSeconds * RadarGeometry.FrameStepSeconds;
+			async Task<bool> exists(int steps) => await getPictureAsync(RadarGeometry.ForecastModel, start + steps * (long)RadarGeometry.FrameStepSeconds, 0, 0, 0, CancellationToken.None) != null;
+
+			long? edge = null;
+			if (await exists(0))
+			{
+				var lo = 0;
+				int hi;
+				for (var probe = 6; ; probe = Math.Min(probe * 2, MaxForecastSteps))
+				{
+					if (await exists(probe))
+					{
+						lo = probe;
+						if (probe >= MaxForecastSteps) { hi = MaxForecastSteps + 1; break; }
+					}
+					else { hi = probe; break; }
+				}
+				while (hi - lo > 1)
+				{
+					var mid = (lo + hi) / 2;
+					if (await exists(mid)) lo = mid; else hi = mid;
+				}
+				edge = start + lo * (long)RadarGeometry.FrameStepSeconds;
+			}
+			lock (mEdgeLock) mEdgeExpires = mTime.GetUtcNow() + sForecastEdgeMemory;
+			return edge;
 		}
 
 		// ── Tiles ────────────────────────────────────────────────────────────────────────────────
@@ -71,30 +122,35 @@ namespace api_server.MapWeather
 		/// The PNG (256 x 256 RGBA) of the XYZ tile z/x/y of a frame. A picture that does not exist is not an error: that part of the tile is transparent (or comes from a coarser level).
 		/// Throws when the upstream fails; that is not kept, so the next request tries again.
 		/// </summary>
-		public Task<byte[]> RenderTileAsync(long frameTime, int z, int x, int y, CancellationToken cancellationToken)
+		public Task<byte[]> RenderTileAsync(long frameTime, int z, int x, int y, CancellationToken cancellationToken) =>
+			RenderTileAsync(RadarGeometry.NowcastModel, frameTime, z, x, y, cancellationToken);
+
+		/// <summary>The same for the model "nowcast" (observed) or "forecast".</summary>
+		public Task<byte[]> RenderTileAsync(string model, long frameTime, int z, int x, int y, CancellationToken cancellationToken)
 		{
+			if (model != RadarGeometry.NowcastModel && model != RadarGeometry.ForecastModel) throw new ArgumentOutOfRangeException(nameof(model));
 			if (z < 0 || z > RadarGeometry.MaxZoom) throw new ArgumentOutOfRangeException(nameof(z));
 			if (x < 0 || x >= 1 << z) throw new ArgumentOutOfRangeException(nameof(x));
 			if (y < 0 || y >= 1 << z) throw new ArgumentOutOfRangeException(nameof(y));
-			var key = $"{frameTime}/{z}/{x}/{y}";
+			var key = $"{model}/{frameTime}/{z}/{x}/{y}";
 			if (mTiles.TryGetValue(key, out byte[]? cached) && cached != null) return Task.FromResult(cached);
 			Task<byte[]> task;
 			lock (mTileLock)
 			{
 				if (!mTilesInFlight.TryGetValue(key, out task!))
 				{
-					task = Task.Run(() => renderAndKeepAsync(key, frameTime, z, x, y));
+					task = Task.Run(() => renderAndKeepAsync(key, model, frameTime, z, x, y));
 					mTilesInFlight[key] = task;
 				}
 			}
 			return task.WaitAsync(cancellationToken);
 		}
 
-		private async Task<byte[]> renderAndKeepAsync(string key, long frameTime, int z, int x, int y)
+		private async Task<byte[]> renderAndKeepAsync(string key, string model, long frameTime, int z, int x, int y)
 		{
 			try
 			{
-				var png = await renderAsync(frameTime, z, x, y);
+				var png = await renderAsync(model, frameTime, z, x, y);
 				mTiles.Set(key, png, new MemoryCacheEntryOptions { Size = png.Length, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(mTileMinutes) });
 				return png;
 			}
@@ -104,7 +160,7 @@ namespace api_server.MapWeather
 			}
 		}
 
-		private async Task<byte[]> renderAsync(long frameTime, int z, int x, int y)
+		private async Task<byte[]> renderAsync(string model, long frameTime, int z, int x, int y)
 		{
 			var level = RadarGeometry.LevelForZoom(z);
 			var set = new RadarPictureSet();
@@ -113,7 +169,7 @@ namespace api_server.MapWeather
 			for (var lv = level; lv >= 0 && wanted.Count > 0; lv--)
 			{
 				var current = lv;
-				var loaded = await Task.WhenAll(wanted.Select(async p => (p.Col, p.Row, Picture: await getPictureAsync(frameTime, current, p.Col, p.Row, CancellationToken.None))));
+				var loaded = await Task.WhenAll(wanted.Select(async p => (p.Col, p.Row, Picture: await getPictureAsync(model, frameTime, current, p.Col, p.Row, CancellationToken.None))));
 				var parents = new HashSet<(int Col, int Row)>();
 				foreach (var (col, row, picture) in loaded)
 				{
@@ -149,9 +205,9 @@ namespace api_server.MapWeather
 
 		private readonly record struct PictureKey(string Model, long FrameTime, int Level, int Col, int Row);
 
-		private Task<RadarPicture?> getPictureAsync(long frameTime, int level, int col, int row, CancellationToken cancellationToken)
+		private Task<RadarPicture?> getPictureAsync(string model, long frameTime, int level, int col, int row, CancellationToken cancellationToken)
 		{
-			var key = new PictureKey(RadarGeometry.NowcastModel, frameTime, level, col, row);
+			var key = new PictureKey(model, frameTime, level, col, row);
 			PictureEntry? entry;
 			var start = false;
 			lock (mPictureLock)
@@ -247,6 +303,9 @@ namespace api_server.MapWeather
 		private readonly Dictionary<PictureKey, PictureEntry> mPictures = new();
 		private readonly LinkedList<PictureKey> mPictureOrder = new();
 		private readonly object mLatestLock = new();
+		private readonly object mEdgeLock = new();
+		private Task<long?>? mEdgeTask;
+		private DateTimeOffset mEdgeExpires;
 		private Task<long?>? mLatestTask;
 		private DateTimeOffset mLatestExpires;
 	}

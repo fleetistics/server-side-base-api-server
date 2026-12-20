@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using api_server.Medias;
 using api_server.Services.Feeders;
+using api_server.WeatherAlerts;
 using db_model.Companies;
 using db_model.Gps;
 using db_model.Map;
@@ -112,6 +113,7 @@ namespace api_server.CompanyMap
 				var hiddenIds = deviceSet.HiddenDeviceIds;
 
 				// 10. Map states.
+				var privacyResend = new List<int>();
 				List<GpsDeviceMapState> stateRows;
 				if (full)
 				{
@@ -130,12 +132,20 @@ namespace api_server.CompanyMap
 						if (changedPrivacyUsers.Contains(userId) || changedUserIds.Contains(userId)) resendIds.Add(deviceId);
 					}
 					var resend = resendIds.ToList();
+					privacyResend = resend;
 					// An invisible state is sent too, so the client drops the marker.
 					stateRows = await mRepository.GetQueryable<GpsDeviceMapState>(s => activeDeviceIds.Contains(s.GpsDeviceId)
 							&& (s.LatestUpdate > mapSince || resend.Contains(s.GpsDeviceId)))
 						.AsNoTracking().ToListAsync(cancellationToken);
 				}
 				var states = stateRows.Select(s => new CompanyMapDeviceStateDto(s, hiddenIds.Contains(s.GpsDeviceId))).ToList();
+
+				// 11. Weather alerts (companyMapWeather_v2_plan.md S4): active alerts and the company's vehicles inside them, by the same cursor. The feeder tables are only read.
+				WeatherAlertMapChanges? alerts = null;
+				if (request.IncludeWeatherAlerts != false)
+				{
+					alerts = await WeatherAlertMapReader.ReadAsync(mRepository, companyId, full ? null : userSince, request.IncludeMarine != false, activeDeviceIds, hiddenIds, privacyResend, cancellationToken);
+				}
 
 				var delta = new CompanyMapContextDelta
 				{
@@ -146,12 +156,17 @@ namespace api_server.CompanyMap
 					DeviceMapStates = nullIfEmpty(states),
 					MemberIds = sendMembers ? memberIds : null,
 					MemberSetHash = sendMembers ? memberHash : null,
-					IconConfigVersion = iconConfigVersion
+					IconConfigVersion = iconConfigVersion,
+					WeatherAlerts = alerts == null ? null : nullIfEmpty(alerts.Alerts),
+					RemovedWeatherAlertIds = alerts == null ? null : nullIfEmpty(alerts.RemovedAlertIds),
+					WeatherAlertDevices = alerts == null ? null : nullIfEmpty(alerts.Devices),
+					RemovedWeatherAlertDeviceIds = alerts == null ? null : nullIfEmpty(alerts.RemovedDeviceIds),
 				};
 
 				// A client that sends the version it holds is told when the icons changed, even if no marker did. One that omits it is not.
 				var iconsChanged = request.IconConfigVersion != null && request.IconConfigVersion != iconConfigVersion;
-				var hasChanges = full || iconsChanged || delta.Users != null || delta.Devices != null || delta.DeviceMapStates != null || delta.MemberIds != null;
+				var hasChanges = full || iconsChanged || delta.Users != null || delta.Devices != null || delta.DeviceMapStates != null || delta.MemberIds != null
+					|| delta.WeatherAlerts != null || delta.RemovedWeatherAlertIds != null || delta.WeatherAlertDevices != null || delta.RemovedWeatherAlertDeviceIds != null;
 				outcome = full ? "full reload" : hasChanges ? "incremental" : "no changes";
 				return hasChanges ? new(CompanyMapContextOutcome.Delta, delta) : new(CompanyMapContextOutcome.NoChanges, null);
 			}

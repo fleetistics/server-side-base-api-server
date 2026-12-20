@@ -20,6 +20,96 @@ namespace api_server.IntegrationTests.MapWeather
         private static async Task<(int Width, int Height, byte[] Rgba)> render(OpenWeatherRadarTileSource service, int z, int x, int y, long? frame = null) =>
             Png.Decode(await service.RenderTileAsync(frame ?? Frames.Newest, z, x, y, CancellationToken.None));
 
+        // ── the forecast edge ────────────────────────────────────────────────────────────────────
+
+        [Theory]
+        [InlineData(0)]     // only the current frame
+        [InlineData(1)]
+        [InlineData(5)]
+        [InlineData(6)]     // exactly the first probe
+        [InlineData(34)]    // the real edge of 18 Dec: +340 min
+        [InlineData(35)]
+        [InlineData(100)]
+        public async Task TheForecastEdgeIsTheNewestExistingFrameFoundByDoublingAndBisecting(int stepsAhead)
+        {
+            var (service, source, _) = build();
+            source.AddForecastRange(Frames.Newest - 3600, Frames.Newest + stepsAhead * 600L);
+
+            var edge = await service.GetForecastEdgeAsync(CancellationToken.None);
+
+            Assert.Equal(Frames.Newest + stepsAhead * 600L, edge);
+            // far fewer requests than a scan of every step
+            Assert.InRange(source.Calls.Count, 1, 16);
+            Assert.All(source.Calls, c => Assert.Equal("forecast", c.Model));
+        }
+
+        [Fact]
+        public async Task TheForecastEdgeIsCappedAtTwentyFourHours()
+        {
+            var (service, source, _) = build();
+            source.AddForecastRange(Frames.Newest, Frames.Newest + 200 * 600L);
+
+            Assert.Equal(Frames.Newest + 144 * 600L, await service.GetForecastEdgeAsync(CancellationToken.None));
+        }
+
+        [Fact]
+        public async Task ThereIsNoForecastEdgeWhenEvenTheCurrentFrameIsMissing()
+        {
+            var (service, _, _) = build();
+
+            Assert.Null(await service.GetForecastEdgeAsync(CancellationToken.None));
+        }
+
+        [Fact]
+        public async Task TheForecastEdgeIsRememberedForFiveMinutesAndThenLookedForAgain_AndConcurrentCallersShareOneSearch()
+        {
+            var (service, source, time) = build();
+            source.AddForecastRange(Frames.Newest, Frames.Newest + 10 * 600L);
+
+            var both = await Task.WhenAll(service.GetForecastEdgeAsync(CancellationToken.None), service.GetForecastEdgeAsync(CancellationToken.None));
+            Assert.Equal(both[0], both[1]);
+            var calls = source.Calls.Count;
+
+            time.Now = Frames.Now.AddMinutes(4);
+            source.AddForecastRange(Frames.Newest + 11 * 600L, Frames.Newest + 20 * 600L);   // a new model run published more
+            Assert.Equal(Frames.Newest + 10 * 600L, await service.GetForecastEdgeAsync(CancellationToken.None));
+            Assert.Equal(calls, source.Calls.Count);
+
+            time.Now = Frames.Now.AddMinutes(6);
+            Assert.Equal(Frames.Newest + 20 * 600L, await service.GetForecastEdgeAsync(CancellationToken.None));
+        }
+
+        [Fact]
+        public async Task AFailingUpstreamFailsTheForecastEdgeAndIsNotRemembered()
+        {
+            var (service, source, _) = build();
+            source.AddForecastRange(Frames.Newest, Frames.Newest + 3 * 600L);
+            source.Failure = new RadarUpstreamException("HTTP 500");
+            await Assert.ThrowsAsync<RadarUpstreamException>(() => service.GetForecastEdgeAsync(CancellationToken.None));
+
+            source.Failure = null;
+
+            Assert.Equal(Frames.Newest + 3 * 600L, await service.GetForecastEdgeAsync(CancellationToken.None));
+        }
+
+        [Fact]
+        public async Task TheTileCacheKeyHoldsTheModel_SoTheSameTimeFromTheOtherModelIsNotServedFromIt()
+        {
+            var (service, source, _) = build();
+            var frame = Frames.Newest;
+            source.Add(frame, 2, 8, 5, TestPictures.With((1024, 512, 40)), "nowcast");
+            source.Add(frame, 2, 8, 5, TestPictures.With((1024, 512, 20)), "forecast");
+
+            var observed = Png.Decode(await service.RenderTileAsync("nowcast", frame, 7, X7, Y7, CancellationToken.None));
+            var predicted = Png.Decode(await service.RenderTileAsync("forecast", frame, 7, X7, Y7, CancellationToken.None));
+            var observedAgain = await service.RenderTileAsync("nowcast", frame, 7, X7, Y7, CancellationToken.None);
+
+            Assert.NotEqual(observed.Rgba, predicted.Rgba);
+            Assert.Equal(observed.Rgba, Png.Decode(observedAgain).Rgba);
+            Assert.True(source.CallsToModel("nowcast") > 0 && source.CallsToModel("forecast") > 0);
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.RenderTileAsync("climate", frame, 7, X7, Y7, CancellationToken.None));
+        }
+
         // ── the newest frame ─────────────────────────────────────────────────────────────────────
 
         [Fact]

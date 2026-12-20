@@ -717,7 +717,7 @@ namespace api_server.Controllers.Contacts.Services
 				LeadSourceId = info?.LeadSourceId,
 				PrimaryContactUserId = info?.PrimaryContactUserId,
 				ContactCount = contactCount,
-				Locations = locations.Select(l => new ContactLocationDto { Id = l.Id, Name = l.Name, Street = l.Street, City = l.City, State = l.State, Zip = l.Zip, IsJobSite = l.IsJobSite, IsBilling = l.IsBilling }).ToList(),
+				Locations = locations.Select(l => new ContactLocationDto { Id = l.Id, Name = l.Name, Street = l.Street, City = l.City, State = l.State, Zip = l.Zip, Latitude = l.Latitude, Longitude = l.Longitude, IsJobSite = l.IsJobSite, IsBilling = l.IsBilling }).ToList(),
 			};
 		}
 
@@ -736,6 +736,9 @@ namespace api_server.Controllers.Contacts.Services
 				if (request.Locations.Count > MaxLocations) return $"A company can have at most {MaxLocations} addresses.";
 				if (request.Locations.Count(x => x.IsBilling) > 1) return "Only one address can be the billing address.";
 				if (request.Locations.Any(x => !x.IsJobSite && !x.IsBilling)) return "An address must be a job site, the billing address, or both.";
+				if (request.Locations.Any(x => (x.Latitude == null) != (x.Longitude == null))) return "Send both the latitude and the longitude of an address, or neither.";
+				if (request.Locations.Any(x => x.Latitude is double la && !(la >= -90 && la <= 90))) return "The latitude must be between -90 and 90.";
+				if (request.Locations.Any(x => x.Longitude is double lo && !(lo >= -180 && lo <= 180))) return "The longitude must be between -180 and 180.";
 			}
 			return null;
 		}
@@ -766,17 +769,28 @@ namespace api_server.Controllers.Contacts.Services
 			foreach (var s in sent)
 			{
 				var row = s.Id is int id ? existing.FirstOrDefault(e => e.Id == id) : null;
+				var addressUnchanged = false;
 				if (row == null)
 				{
 					row = new CompanyLocation { CompanyId = companyId };
 					mRepository.Create(row);
 				}
-				else keep.Add(row.Id);
+				else
+				{
+					keep.Add(row.Id);
+					addressUnchanged = row.Street == Blank(s.Street) && row.City == Blank(s.City) && row.State == Blank(s.State) && row.Zip == Blank(s.Zip);
+				}
 				row.Name = Blank(s.Name);
 				row.Street = Blank(s.Street);
 				row.City = Blank(s.City);
 				row.State = Blank(s.State);
 				row.Zip = Blank(s.Zip);
+				// A client that does not know the coordinates (an older form) must not wipe them by saving the same address; a changed address drops them.
+				if (!(s.Latitude == null && addressUnchanged))
+				{
+					row.Latitude = s.Latitude;
+					row.Longitude = s.Longitude;
+				}
 				row.IsJobSite = s.IsJobSite;
 				row.IsBilling = s.IsBilling;
 				row.LatestUpdate = now;

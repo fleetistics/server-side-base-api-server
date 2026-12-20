@@ -21,12 +21,14 @@ namespace api_server.MapWeather
 		public string Provider { get; set; } = "";
 		public string Attribution { get; set; } = "";
 		/// <summary>What the values are, which fixes the unit the client converts from: temperature (°C), precipitation-amount (mm), precipitation-rate (mm/h),
-		/// snow-depth (m), wind-speed (m/s), radar-reflectivity (dBZ), road-surface-temperature (°C).</summary>
+		/// snow-depth (m), wind-speed (m/s), radar-reflectivity (dBZ), cloud-cover (%), road-surface-temperature (°C).</summary>
 		public string Quantity { get; set; } = "";
 		/// <summary>Pairs of [value in the base unit of Quantity (number), CSS colour (string, alpha allowed)].</summary>
 		public List<object[]> ColorStops { get; set; } = [];
 		/// <summary>Default opacity of the layer, 0..1.</summary>
 		public double Opacity { get; set; }
+		/// <summary>"free" (the radar) or "pro" (everything else): the portal builds its free view from the free layers.</summary>
+		public string Tier { get; set; } = "pro";
 		public MapWeatherTimeDto Time { get; set; } = new();
 		/// <summary>Kind "field" only.</summary>
 		public MapWeatherFieldDto? Field { get; set; }
@@ -53,6 +55,8 @@ namespace api_server.MapWeather
 	public class MapWeatherTilesDto
 	{
 		public string LatestUrl { get; set; } = "";
+		/// <summary>The timeline with the forecast (observed and model frames): use it in place of <see cref="LatestUrl"/>.</summary>
+		public string FramesUrl { get; set; } = "";
 		/// <summary>Has {time}, {z}, {x} and {y}.</summary>
 		public string TileUrl { get; set; } = "";
 		public int TileSize { get; set; }
@@ -71,6 +75,18 @@ namespace api_server.MapWeather
 	{
 		/// <summary>Unix seconds of the newest published nowcast frame (a multiple of 600).</summary>
 		public long Time { get; set; }
+	}
+
+	/// <summary>Answer of GET /api/map-weather/radar/frames: the radar timeline. Tiles up to <see cref="LatestObserved"/> are observed; from <see cref="ForecastFrom"/> to <see cref="ForecastUntil"/> they are the model's forecast (weaker and smoother, to be labelled as a forecast).</summary>
+	public class MapWeatherRadarFramesDto
+	{
+		/// <summary>Unix seconds of the newest observed frame (what /radar/latest says).</summary>
+		public long LatestObserved { get; set; }
+		/// <summary>Unix seconds of the first forecast frame (LatestObserved + StepSeconds); null when there is no forecast.</summary>
+		public long? ForecastFrom { get; set; }
+		/// <summary>Unix seconds of the newest forecast frame that exists (it moves, about 6 hours ahead); null when there is no forecast.</summary>
+		public long? ForecastUntil { get; set; }
+		public int StepSeconds { get; set; }
 	}
 
 	/// <summary>Answer of GET /api/map-weather/road (section 4.5).</summary>

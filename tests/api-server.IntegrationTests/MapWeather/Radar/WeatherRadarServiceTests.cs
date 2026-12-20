@@ -77,6 +77,89 @@ namespace api_server.IntegrationTests.MapWeather
             Assert.Equal(WeatherRadarOutcome.NotConfigured, (await getTile(service, Frames.Newest.ToString(), "7", "68", "42")).Outcome);
         }
 
+        // ── forecast ─────────────────────────────────────────────────────────────────────────────
+
+        [Fact]
+        public async Task FramesCarryTheObservedLatestAndTheForecastWindowFromTheNextStepToTheEdge()
+        {
+            var (service, source, _) = build();
+            source.Add(Frames.At(1), 0, 0, 0, TestPictures.With());   // observed up to 11:50
+            source.AddForecastRange(Frames.Newest - 3600, Frames.Newest + 14 * 600);   // the forecast exists from 11:00 to 14:20
+
+            var result = await service.GetFramesAsync(CancellationToken.None);
+
+            Assert.Equal(WeatherRadarOutcome.Done, result.Outcome);
+            Assert.Equal(new RadarFrames(Frames.At(1), Frames.Newest, Frames.Newest + 14 * 600), result.Value);
+        }
+
+        [Fact]
+        public async Task FramesWithoutAnyForecastLeaveTheForecastTimesNull_AndWithoutAnObservedFrameAreNoFrame()
+        {
+            var (empty, _, _) = build();
+            Assert.Equal(WeatherRadarOutcome.NoFrame, (await empty.GetFramesAsync(CancellationToken.None)).Outcome);
+
+            var (service, source, _) = build();
+            source.Add(Frames.At(1), 0, 0, 0, TestPictures.With());
+            var result = await service.GetFramesAsync(CancellationToken.None);
+
+            Assert.Equal(new RadarFrames(Frames.At(1), null, null), result.Value);
+        }
+
+        [Fact]
+        public async Task AFailingForecastSearchDoesNotTakeTheObservedTimelineDown()
+        {
+            var (service, source, _) = build();
+            source.Add(Frames.At(1), 0, 0, 0, TestPictures.With());
+            await service.GetLatestAsync(CancellationToken.None);   // the latest frame is now known (and kept)
+            source.Failure = new RadarUpstreamException("HTTP 500");
+
+            var result = await service.GetFramesAsync(CancellationToken.None);
+
+            Assert.Equal(WeatherRadarOutcome.Done, result.Outcome);
+            Assert.Null(result.Value!.ForecastUntil);
+        }
+
+        [Theory]
+        [InlineData(0, true, false)]    // the observed newest frame (11:50): nowcast
+        [InlineData(1, false, true)]    // 12:00: the first forecast frame
+        [InlineData(14, false, true)]   // the edge (14:20)
+        public async Task TheModelFollowsTheObservedLatest_AndAFrameAfterTheEdgeIsOutsideTheWindow(int stepsAfterLatest, bool nowcast, bool forecast)
+        {
+            var (service, source, _) = build();
+            source.Add(Frames.At(1), 0, 0, 0, TestPictures.With());
+            source.AddForecastRange(Frames.Newest - 3600, Frames.Newest + 14 * 600);
+            var frame = Frames.At(1) + stepsAfterLatest * 600L;
+
+            var result = await getTile(service, frame.ToString(), "7", "68", "42");
+
+            Assert.Equal(WeatherRadarOutcome.Done, result.Outcome);
+            Assert.Equal(forecast, result.IsForecast);
+            Assert.Equal(nowcast, !result.IsForecast);
+        }
+
+        [Fact]
+        public async Task AFutureFrameWithNoForecastAtAllIsOutsideTheWindow()
+        {
+            var (service, source, _) = build();
+            source.Add(Frames.At(1), 0, 0, 0, TestPictures.With());
+
+            Assert.Equal(WeatherRadarOutcome.OutsideWindow, (await getTile(service, (Frames.Newest + 600).ToString(), "7", "68", "42")).Outcome);
+        }
+
+        [Fact]
+        public async Task AFrameAfterTheForecastEdgeIsOutsideTheWindow_AndNothingIsRenderedForIt()
+        {
+            var (service, source, _) = build();
+            source.Add(Frames.At(1), 0, 0, 0, TestPictures.With());
+            source.AddForecastRange(Frames.Newest - 3600, Frames.Newest + 14 * 600);
+
+            var result = await getTile(service, (Frames.Newest + 15 * 600).ToString(), "7", "68", "42");
+
+            Assert.Equal(WeatherRadarOutcome.OutsideWindow, result.Outcome);
+            Assert.Null(result.Value);
+            Assert.DoesNotContain(source.Calls, c => c.Frame == Frames.Newest + 15 * 600 && c.Level > 0);
+        }
+
         // ── tile: validation ─────────────────────────────────────────────────────────────────────
 
         [Theory]
@@ -88,7 +171,6 @@ namespace api_server.IntegrationTests.MapWeather
         [InlineData("1792584000", "7", "-1", "42", WeatherRadarOutcome.NotNumbers)]
         [InlineData("1792584000", "7", "68", "-1", WeatherRadarOutcome.NotNumbers)]
         [InlineData("1792584001", "7", "68", "42", WeatherRadarOutcome.BadStep)]               // not a multiple of 600
-        [InlineData("1792584600", "7", "68", "42", WeatherRadarOutcome.BadAge)]                // the 12:10 frame: after the clock (12:07:30)
         [InlineData("1792576200", "7", "68", "42", WeatherRadarOutcome.BadAge)]                // 09:50, 2 h 17 min back
         [InlineData("0", "7", "68", "42", WeatherRadarOutcome.BadAge)]
         [InlineData("1792584000", "13", "68", "42", WeatherRadarOutcome.BadZoom)]              // zoom above 12

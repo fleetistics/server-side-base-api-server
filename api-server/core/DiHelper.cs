@@ -41,6 +41,7 @@ namespace api_server.core
 				.AddScoped<api_server.Mfa.MfaChallengeService>()
 				.Configure<api_server.WeatherAlerts.WeatherAlertsOptions>(configuration.GetSection("WeatherAlerts"))
 				.AddScoped<api_server.WeatherAlerts.IWeatherAlertInboxService, api_server.WeatherAlerts.WeatherAlertInboxService>()
+				.AddScoped<api_server.WeatherAlerts.IWeatherAlertQueryService, api_server.WeatherAlerts.WeatherAlertQueryService>()
 				.Configure<api_server.Controllers.Fleet.Services.FuelEconomyOptions>(configuration.GetSection("FuelEconomy"))
 				.AddScoped<api_server.Controllers.Fleet.Services.IFuelEconomyService, api_server.Controllers.Fleet.Services.FuelEconomyService>()
 				.AddSingleton<PasswordHasher>()
@@ -177,6 +178,13 @@ namespace api_server.core
 				.AddSingleton<api_server.MapWeather.IRoadConditionSource, api_server.MapWeather.OpenWeatherRoadRiskSource>()
 				.AddSingleton<api_server.MapWeather.RoadConditionCache>()
 				.AddScoped<api_server.MapWeather.IRoadConditionService, api_server.MapWeather.RoadConditionService>()
+				.AddSingleton<api_server.MapWeather.IWeatherForecastSource, api_server.MapWeather.OpenWeatherForecastSource>()
+				.AddSingleton<api_server.MapWeather.WeatherForecastCache>()
+				.AddScoped<api_server.MapWeather.ICompanyForecastLocation, api_server.MapWeather.CompanyLocationForecastLocation>()
+				// Address-to-point fallback for the company forecast: finds nothing until a geocoder adapter replaces it (registered only when Geocoding:Enabled).
+				.AddSingleton<api_server.MapWeather.ICompanyAddressLocator, api_server.MapWeather.NoCompanyAddressLocator>()
+				.AddSingleton<api_server.MapWeather.CompanyAddressPlaceCache>()
+				.AddScoped<api_server.MapWeather.IWeatherForecastService, api_server.MapWeather.WeatherForecastService>()
 				;
 			services.AddHttpClient(api_server.AiCore.OpenAiCompatibleChatClient.HttpClientName);
 			// No request logging for the weather providers: their URLs carry the API key in the query string.

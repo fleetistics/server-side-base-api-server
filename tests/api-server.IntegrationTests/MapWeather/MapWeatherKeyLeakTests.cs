@@ -40,6 +40,8 @@ public sealed class MapWeatherKeyLeakTests : IAsyncLifetime
             if (url.Contains("/snow_depth/")) throw new HttpRequestException($"The connection to {url} failed");
             if (url.Contains("/radars/")) return new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent(url) };
             if (url.Contains("roadrisk")) return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent(url) };
+            if (url.Contains("lat=41")) return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("One Call: " + url) };
+            if (url.Contains("onecall")) throw new HttpRequestException($"The connection to {url} failed");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(MapWeatherTestKit.Jpeg(1)) };
         });
         var logs = new LogCapture();
@@ -65,11 +67,18 @@ public sealed class MapWeatherKeyLeakTests : IAsyncLifetime
         await Hit(client, $"/api/map-weather/radar/{CurrentFrame}/7/68/42.png");
         await Hit(road, "/api/map-weather/road");                                              // road fails
         await Hit(client, "/api/map-weather/layers");
+        await Hit(road, "/api/map-weather/forecast?lat=41.9&lon=-87.6");                      // One Call refuses the key (HTTP 401 that quotes the url)
+        await Hit(road, "/api/map-weather/forecast?lat=43.65&lon=-79.38");                     // One Call connection exception that quotes the url
 
         // The control: the keys really were sent to the provider, in the query string, and the failures were really logged.
         handler.Urls.ShouldContain(u => u.Contains("appid=" + MapWeatherTestKit.FakeMapsKey));
         handler.Urls.ShouldContain(u => u.Contains("roadrisk") && u.Contains("appid=" + MapWeatherTestKit.FakeRoadKey));
+        // One Call uses the Road Risk key (user decision 18 Dec) and asks for no alerts.
+        handler.Urls.ShouldContain(u => u.Contains("/3.0/onecall") && u.Contains("exclude=alerts") && u.Contains("appid=" + MapWeatherTestKit.FakeRoadKey));
+        handler.Urls.ShouldNotContain(u => u.Contains("onecall") && u.Contains(MapWeatherTestKit.FakeMapsKey));
         logs.Lines.ShouldContain(l => l.Contains("OpenWeather frame"));
+        logs.Lines.ShouldContain(l => l.Contains("One Call answered HTTP 401"));
+        logs.Lines.ShouldContain(l => l.Contains("Weather forecast for"));
         logs.Lines.ShouldContain(l => l.Contains("Road conditions: a batch failed"));
 
         foreach (var key in new[] { MapWeatherTestKit.FakeMapsKey, MapWeatherTestKit.FakeRoadKey })
@@ -92,6 +101,7 @@ public sealed class MapWeatherKeyLeakTests : IAsyncLifetime
 
         var line = logs.Lines.Single(l => l.Contains("Map weather:"));
         line.ShouldContain("Road Risk key MISSING");
+        line.ShouldContain("One Call (forecast) key MISSING");
         line.ShouldContain("Maps key from the MapWeather:OpenWeather setting");
         line.ShouldNotContain(MapWeatherTestKit.FakeMapsKey);
     }

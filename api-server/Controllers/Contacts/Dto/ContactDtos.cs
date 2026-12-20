@@ -41,6 +41,9 @@ namespace api_server.Controllers.Contacts.Dto
 		[MaxLength(120)] public string? City { get; set; }
 		[MaxLength(60)] public string? State { get; set; }
 		[MaxLength(20)] public string? Zip { get; set; }
+		/// <summary>WGS84 coordinates of the address (-90..90, -180..180); both or neither. When both are omitted on an update of an address whose text did not change, the stored coordinates are kept; a changed address with no coordinates clears them (they would point at the old place).</summary>
+		[Range(-90.0, 90.0)] public double? Latitude { get; set; }
+		[Range(-180.0, 180.0)] public double? Longitude { get; set; }
 		public bool IsJobSite { get; set; } = true;
 		public bool IsBilling { get; set; }
 	}

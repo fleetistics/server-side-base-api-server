@@ -9,8 +9,9 @@ namespace api_server.MapWeather
 	/// </summary>
 	public class MapWeatherController : AuthAPIController
 	{
-		public MapWeatherController(MapWeatherOptions options, IWeatherFieldService fields, IWeatherRadarService radar, IRoadConditionService road)
+		public MapWeatherController(MapWeatherOptions options, IWeatherFieldService fields, IWeatherRadarService radar, IRoadConditionService road, IWeatherForecastService forecast)
 		{
+			mForecast = forecast;
 			mRoad = road;
 			mRadar = radar;
 			mOptions = options;
@@ -80,8 +81,32 @@ namespace api_server.MapWeather
 		}
 
 		/// <summary>
-		/// One 256 px PNG tile (XYZ, y from the top) of a radar frame; transparent where there is no echo. 400 for a time that is not a multiple of 600 or is outside the last
-		/// 2 hours, a z outside 0 to 12 or an x or y outside the grid.
+		/// The radar timeline: <c>LatestObserved</c> (unix s), <c>ForecastFrom</c> and <c>ForecastUntil</c> (the newest forecast frame that exists; null when there is none) and <c>StepSeconds</c> 600.
+		/// Tiles up to LatestObserved are observed, later ones come from the OpenWeather forecast model. 404 when no observed frame was found.
+		/// </summary>
+		[HttpGet("/api/map-weather/radar/frames")]
+		[ProducesResponseType(typeof(MapWeatherRadarFramesDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+		public async Task<IActionResult> GetRadarFrames(CancellationToken cancellationToken)
+		{
+			if (!mOptions.Enabled) return weatherOff();
+			var result = await mRadar.GetFramesAsync(cancellationToken);
+			if (result.Outcome != WeatherRadarOutcome.Done) return radarFailure(result.Outcome);
+			Response.Headers.CacheControl = "private, max-age=60";
+			return Ok(new MapWeatherRadarFramesDto
+			{
+				LatestObserved = result.Value!.LatestObserved,
+				ForecastFrom = result.Value.ForecastFrom,
+				ForecastUntil = result.Value.ForecastUntil,
+				StepSeconds = RadarGeometry.FrameStepSeconds,
+			});
+		}
+
+		/// <summary>
+		/// One 256 px PNG tile (XYZ, y from the top) of a radar frame; transparent where there is no echo. Observed frames up to LatestObserved, forecast frames after it up to ForecastUntil (a forecast tile is cacheable for 10 minutes only). 400 for a time that is not a multiple of 600 or more than
+		/// 2 hours back, 404 for a time after ForecastUntil, a z outside 0 to 12 or an x or y outside the grid.
 		/// </summary>
 		[HttpGet("/api/map-weather/radar/{time}/{z}/{x}/{y}.png")]
 		[ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "image/png")]
@@ -93,7 +118,8 @@ namespace api_server.MapWeather
 			if (!mOptions.Enabled) return weatherOff();
 			var result = await mRadar.GetTileAsync(time, z, x, y, cancellationToken);
 			if (result.Outcome != WeatherRadarOutcome.Done) return radarFailure(result.Outcome);
-			Response.Headers.CacheControl = "private, max-age=3600, immutable";
+			// An observed frame never changes; a forecast frame does with the next model run.
+			Response.Headers.CacheControl = result.IsForecast ? "private, max-age=600" : "private, max-age=3600, immutable";
 			return File(result.Value!, "image/png");
 		}
 
@@ -129,12 +155,70 @@ namespace api_server.MapWeather
 			};
 		}
 
+		/// <summary>
+		/// The forecast for one place (metric units: current, 60 minutes, 48 hours, 8 days; no alerts). Exactly one of: <paramref name="deviceId"/> (the server reads that device's position;
+		/// a foreign, inactive or hidden device is 404 ForecastDeviceNotFound), <paramref name="lat"/> with <paramref name="lon"/> (a search result or the map centre), or <paramref name="company"/>=true
+		/// (the company's stored address; 404 NoCompanyLocation when it has no coordinates, then the portal asks again with the map centre). Places are rounded to 0.05 degrees and kept 10 minutes.
+		/// 400 ForecastRequestInvalid; 403/410 as the company map; 503 ForecastNotSubscribed when the provider refuses the key (the account needs the One Call subscription),
+		/// 503 WeatherNotConfigured when no key is set; 502 when the provider fails.
+		/// </summary>
+		[HttpGet("/api/map-weather/forecast")]
+		[ProducesResponseType(typeof(MapWeatherForecastDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status410Gone)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+		public async Task<IActionResult> GetForecast([FromQuery] int? deviceId, [FromQuery] double? lat, [FromQuery] double? lon, [FromQuery] bool company, CancellationToken cancellationToken)
+		{
+			if (!mOptions.Enabled) return weatherOff();
+			var modes = (deviceId != null ? 1 : 0) + (lat != null || lon != null ? 1 : 0) + (company ? 1 : 0);
+			if (modes != 1) return Fail(StatusCodes.Status400BadRequest, "ForecastRequestInvalid", "Give exactly one of deviceId, lat with lon, or company=true.");
+			if ((lat != null || lon != null) && (lat == null || lon == null || !double.IsFinite(lat.Value) || !double.IsFinite(lon.Value) || lat is < -90 or > 90 || lon is < -180 or > 180))
+			{
+				return Fail(StatusCodes.Status400BadRequest, "ForecastRequestInvalid", "lat must be -90 to 90 and lon -180 to 180, and both are needed.");
+			}
+			WeatherForecastResult result;
+			try
+			{
+				result = deviceId != null ? await mForecast.ForDeviceAsync(UserId, CompanyId, deviceId.Value, cancellationToken)
+					: company ? await mForecast.ForCompanyAsync(UserId, CompanyId, cancellationToken)
+					: await mForecast.ForPointAsync(UserId, CompanyId, lat!.Value, lon!.Value, cancellationToken);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				return StatusCode(StatusCodes.Status499ClientClosedRequest);
+			}
+			switch (result.Outcome)
+			{
+				case WeatherForecastRequestOutcome.Done:
+					Response.Headers.CacheControl = "private, max-age=300";
+					return Ok(result.Value);
+				case WeatherForecastRequestOutcome.CompanyUnavailable:
+					return Fail(StatusCodes.Status410Gone, "CompanyMapGone", "The company map is not available for this company.");
+				case WeatherForecastRequestOutcome.Forbidden:
+					return Fail(StatusCodes.Status403Forbidden, "CompanyMapForbidden", "You may not see this company's map.");
+				case WeatherForecastRequestOutcome.DeviceNotFound:
+					return Fail(StatusCodes.Status404NotFound, "ForecastDeviceNotFound", "There is no such vehicle on the map.");
+				case WeatherForecastRequestOutcome.NoCompanyLocation:
+					return Fail(StatusCodes.Status404NotFound, "NoCompanyLocation", "The company has no stored location.");
+				case WeatherForecastRequestOutcome.NotSubscribed:
+					return Fail(StatusCodes.Status503ServiceUnavailable, "ForecastNotSubscribed", "The forecast is not available.");
+				case WeatherForecastRequestOutcome.NotConfigured:
+					return Fail(StatusCodes.Status503ServiceUnavailable, "WeatherNotConfigured", "Weather data is not available.");
+				default:
+					return Fail(StatusCodes.Status502BadGateway, "WeatherProviderFailed", "The weather provider did not answer. Try again in a minute.");
+			}
+		}
+
 		private ObjectResult radarFailure(WeatherRadarOutcome outcome) => outcome switch
 		{
 			WeatherRadarOutcome.NoFrame => Fail(StatusCodes.Status404NotFound, "RadarFrameNotFound", "No radar frame is published right now."),
+			WeatherRadarOutcome.OutsideWindow => Fail(StatusCodes.Status404NotFound, "RadarFrameNotFound", "There is no radar frame for that time (after the newest observed frame and the newest forecast frame)."),
 			WeatherRadarOutcome.NotNumbers => Fail(StatusCodes.Status400BadRequest, "RadarTileInvalid", "The time, z, x and y must be whole numbers."),
 			WeatherRadarOutcome.BadStep => Fail(StatusCodes.Status400BadRequest, "RadarTileInvalid", $"The time must be a multiple of {RadarGeometry.FrameStepSeconds} (unix seconds)."),
-			WeatherRadarOutcome.BadAge => Fail(StatusCodes.Status400BadRequest, "RadarTileInvalid", "The time must be within the last 2 hours."),
+			WeatherRadarOutcome.BadAge => Fail(StatusCodes.Status400BadRequest, "RadarTileInvalid", "The time must not be more than 2 hours back."),
 			WeatherRadarOutcome.BadZoom => Fail(StatusCodes.Status400BadRequest, "RadarTileInvalid", $"The z must be 0 to {RadarGeometry.MaxZoom}."),
 			WeatherRadarOutcome.BadTile => Fail(StatusCodes.Status400BadRequest, "RadarTileInvalid", "The x and y must be inside the tile grid of that z."),
 			WeatherRadarOutcome.NotConfigured => Fail(StatusCodes.Status503ServiceUnavailable, "WeatherNotConfigured", "Weather data is not available."),
@@ -147,5 +231,6 @@ namespace api_server.MapWeather
 		private readonly IWeatherFieldService mFields;
 		private readonly IWeatherRadarService mRadar;
 		private readonly IRoadConditionService mRoad;
+		private readonly IWeatherForecastService mForecast;
 	}
 }

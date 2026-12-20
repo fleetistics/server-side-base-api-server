@@ -8,6 +8,12 @@ namespace api_server.MapWeather
 		public const string Vehicles = "vehicles";
 	}
 
+	public static class WeatherLayerTiers
+	{
+		public const string Free = "free";
+		public const string Pro = "pro";
+	}
+
 	/// <summary>One layer: what the portal is told (the DTO) plus what only the server needs (the provider value, scale and offset).</summary>
 	public sealed record WeatherLayerDefinition(
 		string Key,
@@ -24,7 +30,9 @@ namespace api_server.MapWeather
 		string? ProviderValue = null,
 		/// <summary>Kind "field": the file's own unit to the Quantity's base unit, shown = file * Scale + Offset.</summary>
 		double Scale = 1,
-		double Offset = 0)
+		double Offset = 0,
+		/// <summary>"free" (radar only) or "pro": the portal builds its free view from the free layers; a later service check can use it on the server.</summary>
+		string Tier = WeatherLayerTiers.Pro)
 	{
 		public const string Provider = "openweather";
 		public const string Attribution = "Weather data © OpenWeather";
@@ -43,6 +51,7 @@ namespace api_server.MapWeather
 		public const int RadarBackSeconds = 2 * 3600;
 		public const int RoadRefreshSeconds = 300;
 		public const string RadarLatestUrl = "/api/map-weather/radar/latest";
+		public const string RadarFramesUrl = "/api/map-weather/radar/frames";
 		public const string RadarTileUrl = "/api/map-weather/radar/{time}/{z}/{x}/{y}.png";
 		public const string RoadUrl = "/api/map-weather/road";
 
@@ -66,6 +75,11 @@ namespace api_server.MapWeather
 			(50, "rgba(92,0,100,1)"), (100, "rgba(0,0,0,1)"),
 		];
 
+		private static readonly (double, string)[] CloudStops =
+		[
+			(0, "rgba(200,205,212,0)"), (50, "rgba(200,205,212,0)"), (60, "rgba(190,196,205,0.45)"), (80, "rgba(160,167,178,0.75)"), (100, "rgba(120,127,140,1)"),
+		];
+
 		/// <summary>Road surface temperature in °C: the colour of the road badge on a vehicle.</summary>
 		private static readonly (double, string)[] RoadTempStops =
 		[
@@ -75,7 +89,7 @@ namespace api_server.MapWeather
 		/// <summary>In the order of the dropdown (the client adds "None" itself).</summary>
 		public static readonly IReadOnlyList<WeatherLayerDefinition> All =
 		[
-			new("owm3.radar", "Radar", WeatherLayerKinds.Tiles, "radar-reflectivity", RadarStops, 0.8, RadarStepSeconds, RadarBackSeconds, 0),
+			new("owm3.radar", "Radar", WeatherLayerKinds.Tiles, "radar-reflectivity", RadarStops, 0.8, RadarStepSeconds, RadarBackSeconds, 0, Tier: WeatherLayerTiers.Free),
 			field("owm3.precipitation", "Accumulated Precipitation", "precipitation-amount", RainStops, "scalar", "precipitation"),
 			// The file holds mm per second; Scale 3600 gives the base unit mm/h.
 			field("owm3.precipitation_intensity", "Precipitation Intensity", "precipitation-rate", RainStops, "scalar", "precipitation_intensity", scale: 3600),
@@ -89,12 +103,14 @@ namespace api_server.MapWeather
 			field("owm3.wind_speed", "Wind Speed", "wind-speed", WindStops, "wind-speed", "wind"),
 			// Its arrows are coloured by speed, so it carries the speed stops.
 			field("owm3.wind_direction", "Wind Direction", "wind-speed", WindStops, "wind-direction", "wind"),
+			// Percent 0..100 straight from the file (EXIF data_min 0, data_max 100, checked live 18 Dec); a grey veil, transparent under 50 % as the designer's prototype has it.
+			field("owm3.clouds", "Clouds", "cloud-cover", CloudStops, "scalar", "clouds", opacity: 0.42),
 		];
 
 		public static WeatherLayerDefinition? Find(string? key) => All.FirstOrDefault(l => l.Key == key);
 
-		private static WeatherLayerDefinition field(string key, string name, string quantity, (double, string)[] stops, string variable, string providerValue, double scale = 1) =>
-			new(key, name, WeatherLayerKinds.Field, quantity, stops, 0.5, FieldStepSeconds, FieldBackSeconds, FieldAheadSeconds, variable, providerValue, scale);
+		private static WeatherLayerDefinition field(string key, string name, string quantity, (double, string)[] stops, string variable, string providerValue, double scale = 1, double opacity = 0.5) =>
+			new(key, name, WeatherLayerKinds.Field, quantity, stops, opacity, FieldStepSeconds, FieldBackSeconds, FieldAheadSeconds, variable, providerValue, scale);
 
 		/// <summary>The layer list the portal gets (the same for every caller in version 1).</summary>
 		public static MapWeatherLayersDto ToDto(bool enabled)
@@ -113,6 +129,7 @@ namespace api_server.MapWeather
 					Quantity = layer.Quantity,
 					ColorStops = layer.ColorStops.Select(s => new object[] { s.Value, s.Color }).ToList(),
 					Opacity = layer.Opacity,
+					Tier = layer.Tier,
 					Time = new MapWeatherTimeDto { StepSeconds = layer.StepSeconds, BackSeconds = layer.BackSeconds, AheadSeconds = layer.AheadSeconds },
 				};
 				switch (layer.Kind)
@@ -121,7 +138,7 @@ namespace api_server.MapWeather
 						item.Field = new MapWeatherFieldDto { Variable = layer.FieldVariable! };
 						break;
 					case WeatherLayerKinds.Tiles:
-						item.Tiles = new MapWeatherTilesDto { LatestUrl = RadarLatestUrl, TileUrl = RadarTileUrl, TileSize = 256, MinZoom = 0, MaxZoom = 12 };
+						item.Tiles = new MapWeatherTilesDto { LatestUrl = RadarLatestUrl, FramesUrl = RadarFramesUrl, TileUrl = RadarTileUrl, TileSize = 256, MinZoom = 0, MaxZoom = 12 };
 						break;
 					case WeatherLayerKinds.Vehicles:
 						item.Vehicles = new MapWeatherVehiclesDto { Url = RoadUrl, RefreshSeconds = RoadRefreshSeconds };

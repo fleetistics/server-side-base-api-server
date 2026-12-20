@@ -41,15 +41,22 @@ namespace api_server.IntegrationTests.MapWeather
     /// <summary>A radar upstream that serves what the test put in it, counts every call, and can be made to fail or to wait.</summary>
     internal sealed class FakeRadarPictureSource : IRadarPictureSource
     {
-        public readonly record struct Call(long Frame, int Level, int Col, int Row);
+        public readonly record struct Call(long Frame, int Level, int Col, int Row, string Model = "nowcast");
 
         private readonly Dictionary<Call, RadarPicture> mPictures = new();
         private readonly ConcurrentQueue<Call> mCalls = new();
 
-        public void Add(long frame, int level, int col, int row, RadarPicture picture) => mPictures[new Call(frame, level, col, row)] = picture;
+        public void Add(long frame, int level, int col, int row, RadarPicture picture, string model = "nowcast") => mPictures[new Call(frame, level, col, row, model)] = picture;
+
+        /// <summary>A level-0 picture of the forecast model for each frame from <paramref name="fromFrame"/> up to and including <paramref name="untilFrame"/> (every 600 s).</summary>
+        public void AddForecastRange(long fromFrame, long untilFrame)
+        {
+            for (var f = fromFrame; f <= untilFrame; f += 600) Add(f, 0, 0, 0, TestPictures.With(), "forecast");
+        }
 
         public IReadOnlyList<Call> Calls => mCalls.ToArray();
         public int CallsTo(long frame, int level, int col, int row) => mCalls.Count(c => c == new Call(frame, level, col, row));
+        public int CallsToModel(string model) => mCalls.Count(c => c.Model == model);
 
         /// <summary>When set, every call fails with it.</summary>
         public Exception? Failure { get; set; }
@@ -58,8 +65,7 @@ namespace api_server.IntegrationTests.MapWeather
 
         public async Task<RadarPicture?> GetPictureAsync(string model, long frameTime, int level, int col, int row, CancellationToken cancellationToken)
         {
-            Assert.Equal("nowcast", model);
-            var call = new Call(frameTime, level, col, row);
+            var call = new Call(frameTime, level, col, row, model);
             mCalls.Enqueue(call);
             if (Gate != null) await Gate;
             if (Failure != null) throw Failure;

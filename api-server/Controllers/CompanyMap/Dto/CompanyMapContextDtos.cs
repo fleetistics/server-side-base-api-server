@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using db_model.Gps;
 using db_model.Map;
+using api_server.WeatherAlerts;
 using db_model.UserManagement;
 
 namespace api_server.CompanyMap
@@ -20,6 +21,15 @@ namespace api_server.CompanyMap
 		/// (a client that does not draw configured icons) it never forces an answer.
 		/// </summary>
 		public string? IconConfigVersion { get; set; }
+
+		/// <summary>
+		/// False leaves the weather alert sections (<see cref="CompanyMapContextDelta.WeatherAlerts"/> and the three after it) out of the answer. Omitted means true. A change of this flag or of
+		/// <see cref="IncludeMarine"/> takes effect for what changes next; to get the alerts of the new setting at once, ask for a full reload (omit <see cref="DbLastUpdate"/>).
+		/// </summary>
+		public bool? IncludeWeatherAlerts { get; set; }
+
+		/// <summary>False leaves marine alerts out of the weather alert sections (the portal's switch). Omitted means true.</summary>
+		public bool? IncludeMarine { get; set; }
 	}
 
 	/// <summary>A member of the company as the map needs them: no contact data and no government id image.</summary>
@@ -129,5 +139,17 @@ namespace api_server.CompanyMap
 		public string? MemberSetHash { get; set; }
 		/// <summary>The current icon configuration version of the caller's company (<c>{platform}.{company}</c>). When it differs from the one the client holds, the client fetches GET /api/company/map-icons/config.</summary>
 		public string? IconConfigVersion { get; set; }
+
+		/// <summary>
+		/// The active weather alerts that are new or changed since the cursor (all active ones on a full reload), light rows, the same for every company. Same cursor protocol as the other
+		/// sections; omitted when there are none. The shape comes from /api/weather-alerts/areas, the text from /api/weather-alerts/{id}.
+		/// </summary>
+		public List<WeatherAlertMapDto>? WeatherAlerts { get; set; }
+		/// <summary>Alerts that ended or were cancelled since the cursor; the client also drops their vehicle stays.</summary>
+		public List<int>? RemovedWeatherAlertIds { get; set; }
+		/// <summary>The company's vehicles inside active alerts (open stays), new or changed since the cursor; hidden vehicles never appear.</summary>
+		public List<WeatherAlertDeviceMapDto>? WeatherAlertDevices { get; set; }
+		/// <summary>Stays that closed since the cursor, or that are no longer shown (the vehicle became private or inactive).</summary>
+		public List<long>? RemovedWeatherAlertDeviceIds { get; set; }
 	}
 }

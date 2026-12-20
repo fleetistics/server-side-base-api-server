@@ -33,6 +33,7 @@ internal static class MapWeatherTestKit
         // The environment variables win over the settings: the developer's own keys must never reach a test.
         Environment.SetEnvironmentVariable(MapWeatherOptions.MapsApiKeyEnvironmentVariable, null);
         Environment.SetEnvironmentVariable(MapWeatherOptions.RoadRiskApiKeyEnvironmentVariable, null);
+        Environment.SetEnvironmentVariable(MapWeatherOptions.OneCallApiKeyEnvironmentVariable, null);
         return fixture.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("MapWeather:Enabled", enabled ? "true" : "false");

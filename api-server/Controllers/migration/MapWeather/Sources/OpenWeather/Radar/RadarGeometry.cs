@@ -7,6 +7,7 @@ namespace api_server.MapWeather
 	public static class RadarGeometry
 	{
 		public const string NowcastModel = "nowcast";
+		public const string ForecastModel = "forecast";
 		public const int TileSize = 256;
 		public const int LevelCount = 3;
 		public const int MaxZoom = 12;
