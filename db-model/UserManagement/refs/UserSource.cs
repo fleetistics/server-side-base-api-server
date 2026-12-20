@@ -3,6 +3,7 @@
 
     public class UserSource
     {
+        public const short System = 0;
         public const short AUTO_DeviceUID = 1;
         public const short Registration_Portal = 2;
         public const short Registration_App = 3;

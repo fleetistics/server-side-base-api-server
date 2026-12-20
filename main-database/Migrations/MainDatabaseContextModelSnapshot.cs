@@ -1723,6 +1723,473 @@ namespace main_database.Migrations
                     b.ToTable("asset_company_asset_accessory", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.AuditLogs.AuditActionType", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("CategoryId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("audit_action_type", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            CategoryId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "User login"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            CategoryId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Failed login"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "MFA requirement enabled"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "IP allowlist updated"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Billing payment method updated"
+                        },
+                        new
+                        {
+                            Id = (short)6,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "SSO enforcement enabled"
+                        },
+                        new
+                        {
+                            Id = (short)7,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Session timeout changed"
+                        },
+                        new
+                        {
+                            Id = (short)8,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Integration token refreshed"
+                        },
+                        new
+                        {
+                            Id = (short)9,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Password policy updated"
+                        },
+                        new
+                        {
+                            Id = (short)10,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Notification rule added"
+                        },
+                        new
+                        {
+                            Id = (short)11,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Canned message added"
+                        },
+                        new
+                        {
+                            Id = (short)12,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Portal link created"
+                        },
+                        new
+                        {
+                            Id = (short)13,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Integration removed"
+                        },
+                        new
+                        {
+                            Id = (short)14,
+                            CategoryId = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "User invited"
+                        },
+                        new
+                        {
+                            Id = (short)15,
+                            CategoryId = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "User clearance changed"
+                        },
+                        new
+                        {
+                            Id = (short)16,
+                            CategoryId = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "User suspended"
+                        },
+                        new
+                        {
+                            Id = (short)17,
+                            CategoryId = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "User reactivated"
+                        },
+                        new
+                        {
+                            Id = (short)18,
+                            CategoryId = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "New user created"
+                        },
+                        new
+                        {
+                            Id = (short)19,
+                            CategoryId = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Clearance created"
+                        },
+                        new
+                        {
+                            Id = (short)20,
+                            CategoryId = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "MFA enrolled for user"
+                        },
+                        new
+                        {
+                            Id = (short)21,
+                            CategoryId = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Report exported"
+                        },
+                        new
+                        {
+                            Id = (short)22,
+                            CategoryId = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Statement exported"
+                        },
+                        new
+                        {
+                            Id = (short)23,
+                            CategoryId = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Driver records exported"
+                        },
+                        new
+                        {
+                            Id = (short)24,
+                            CategoryId = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fleet report exported"
+                        },
+                        new
+                        {
+                            Id = (short)25,
+                            CategoryId = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Accounting export"
+                        },
+                        new
+                        {
+                            Id = (short)26,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fleet asset updated"
+                        },
+                        new
+                        {
+                            Id = (short)27,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Work order created"
+                        },
+                        new
+                        {
+                            Id = (short)28,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Driver record updated"
+                        },
+                        new
+                        {
+                            Id = (short)29,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Invoice created"
+                        },
+                        new
+                        {
+                            Id = (short)30,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fleet asset added"
+                        },
+                        new
+                        {
+                            Id = (short)31,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Work order closed"
+                        },
+                        new
+                        {
+                            Id = (short)32,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Geofence created"
+                        },
+                        new
+                        {
+                            Id = (short)33,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Payment recorded"
+                        },
+                        new
+                        {
+                            Id = (short)34,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Maintenance scheduled"
+                        },
+                        new
+                        {
+                            Id = (short)35,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Contact updated"
+                        },
+                        new
+                        {
+                            Id = (short)36,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fleet group created"
+                        },
+                        new
+                        {
+                            Id = (short)37,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Quote created"
+                        },
+                        new
+                        {
+                            Id = (short)38,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fleet asset retired"
+                        },
+                        new
+                        {
+                            Id = (short)39,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Driver added"
+                        },
+                        new
+                        {
+                            Id = (short)40,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Invoice voided"
+                        },
+                        new
+                        {
+                            Id = (short)41,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Work order updated"
+                        },
+                        new
+                        {
+                            Id = (short)42,
+                            CategoryId = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Driver training assigned"
+                        },
+                        new
+                        {
+                            Id = (short)43,
+                            CategoryId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "User auto-suspended"
+                        },
+                        new
+                        {
+                            Id = (short)44,
+                            CategoryId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Scheduled backup completed"
+                        },
+                        new
+                        {
+                            Id = (short)45,
+                            CategoryId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "API token auto-revoked"
+                        },
+                        new
+                        {
+                            Id = (short)46,
+                            CategoryId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Subscription auto-renewed"
+                        },
+                        new
+                        {
+                            Id = (short)47,
+                            CategoryId = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Account lockout triggered"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.AuditLogs.AuditActionTypeCategory", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("audit_action_type_category", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Authentication"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Settings"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "User Mgmt"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Data & Export"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Records"
+                        },
+                        new
+                        {
+                            Id = (short)6,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "System"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.AuditLogs.AuditLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<short>("AuditActionTypeId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Details")
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("UserSessionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuditActionTypeId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserSessionId");
+
+                    b.HasIndex("CompanyId", "Date")
+                        .IsDescending(false, true);
+
+                    b.ToTable("audit_log", (string)null);
+                });
+
             modelBuilder.Entity("db_model.Auth.SettingsEntry", b =>
                 {
                     b.Property<int>("Id")
@@ -12178,6 +12645,41 @@ namespace main_database.Migrations
                         .HasForeignKey("AssetId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AuditLogs.AuditActionType", b =>
+                {
+                    b.HasOne("db_model.AuditLogs.AuditActionTypeCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AuditLogs.AuditLog", b =>
+                {
+                    b.HasOne("db_model.AuditLogs.AuditActionType", null)
+                        .WithMany()
+                        .HasForeignKey("AuditActionTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("exs.modelCommons.UserManagement.UserSession", null)
+                        .WithMany()
+                        .HasForeignKey("UserSessionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("db_model.Auth.SettingsEntry", b =>
