@@ -75,6 +75,11 @@ namespace db_model.WeatherAlerts
         public string[] ZoneCodes { get; set; } = [];
         /// <summary>Bumped every time <see cref="Area"/> changes; matching re-runs for a chain whose version moved.</summary>
         public int AreaVersion { get; set; }
+        /// <summary>
+        /// The distance (metres) the nearby zone (<see cref="WeatherAlertNearbyPart"/>) was built with, from the alert's <see cref="WeatherAlertNearbyRule"/>;
+        /// null = no nearby zone. Compared with the rule to find zones that must be rebuilt.
+        /// </summary>
+        public int? NearbyDistanceM { get; set; }
 
         public DateTime CreationDate { get; set; }
         public DateTime LatestUpdate { get; set; }

@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using api_server.Controllers.MapData.Services;
 using db_model.Map;
 using Shouldly;
 
@@ -61,7 +60,7 @@ public sealed class DeviceStateDataTests
             Battery = new StateValue<float>(0.82f, T0),
             Charging = new StateValue<bool>(false, T0, T0),
             Activity = new StateValue<short>(3, T1),
-            ActivityStatus = new StateValue<short>(GpsDeviceActivityStatus.Parked, T1, T0),
+            ActivityStatus = new StateValue<short>(GpsDeviceActivityStatus.Stopped, T1, T0),
             LastCommunicationDeviceDate = T1,
             PrivateMode = new StateValue<bool>(true, T1, T0),
             EngineFault = new StateValue<bool>(true, T1, T0),
@@ -89,7 +88,7 @@ public sealed class DeviceStateDataTests
         back.Battery.At.ShouldBe(T0);
         back.Charging!.Value.ShouldBeFalse();
         back.Activity!.Value.ShouldBe((short)3);
-        back.ActivityStatus!.Value.ShouldBe((short)GpsDeviceActivityStatus.Parked);
+        back.ActivityStatus!.Value.ShouldBe((short)GpsDeviceActivityStatus.Stopped);
         back.ActivityStatus.Since.ShouldBe(T0);
         back.LastCommunicationDeviceDate.ShouldBe(T1);
         back.LastCommunicationDeviceDate!.Value.Kind.ShouldBe(DateTimeKind.Utc);
@@ -330,7 +329,7 @@ public sealed class MobileLocationPayloadTests
     [Fact]
     public void The_real_payload_binds_with_every_value_in_place()
     {
-        var location = System.Text.Json.JsonSerializer.Deserialize<api_server.Controllers.MapData.Dto.MobileLocation>(Payload)!;
+        var location = System.Text.Json.JsonSerializer.Deserialize<api_server.Controllers.Fleet.Dto.MobileLocation>(Payload)!;
 
         location.Timestamp.ShouldBe(new DateTime(2026, 10, 30, 23, 35, 18, 961, DateTimeKind.Utc));
         location.Coords!.Latitude.ShouldBe(39.4599581);

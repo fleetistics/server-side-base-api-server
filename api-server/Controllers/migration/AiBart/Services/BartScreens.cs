@@ -7,7 +7,11 @@ namespace api_server.AiBart
 	/// <param name="Name">The item's title.</param>
 	/// <param name="Breadcrumb">The menu path, for example "Admin › User Management".</param>
 	/// <param name="Path">The portal route; null for a group that is not a page.</param>
-	public sealed record BartScreen(string Id, string Name, string Breadcrumb, string? Path);
+	/// <param name="Doc">Authored guidance for the screen that this caller may use, or null.</param>
+	public sealed record BartScreen(string Id, string Name, string Breadcrumb, string? Path, BartScreenDoc? Doc = null);
+
+	/// <summary>The authored guidance of one screen (Overview and numbered steps), as given to the model and the built-in answer.</summary>
+	public sealed record BartScreenDoc(string? Overview, IReadOnlyList<string> Steps);
 
 	public static class BartScreens
 	{

@@ -131,6 +131,12 @@ namespace api_server.core
 				.AddScoped<api_server.CompanyManagement.IKpiStandardsService, api_server.CompanyManagement.KpiStandardsService>()
 				.AddScoped<api_server.CompanyBroadcasts.IBroadcastsService, api_server.CompanyBroadcasts.BroadcastsService>()
 				.AddScoped<api_server.AccountManagement.ICompanyAccountsService, api_server.AccountManagement.CompanyAccountsService>()
+				.AddScoped<api_server.PortalAdminDocumentation.IPortalAdminDocumentationService, api_server.PortalAdminDocumentation.PortalAdminDocumentationService>()
+				.AddScoped<api_server.CustomerDocumentation.ICustomerDocumentationService, api_server.CustomerDocumentation.CustomerDocumentationService>()
+				.AddScoped<api_server.Training.ITrainingAccess, api_server.Training.TrainingAccess>()
+				.AddScoped<api_server.Training.ITrainingLearnerService, api_server.Training.TrainingLearnerService>()
+				.AddScoped<api_server.Training.ITrainingDashboardService, api_server.Training.TrainingDashboardService>()
+				.AddScoped<api_server.Training.ITrainingAdminService, api_server.Training.TrainingAdminService>()
 				.AddSingleton<MediaUrlResolver>()
 				.AddSingleton<MediaPreviewService>()
 				.AddSingleton<IMediaPreviewQueue>(sp => sp.GetRequiredService<MediaPreviewService>())
@@ -159,8 +165,22 @@ namespace api_server.core
 				.AddScoped<api_server.AiAgent.IAgentLedgerService, api_server.AiAgent.AgentLedgerService>()
 				.AddScoped<api_server.AiAgent.IAgentDataService, api_server.AiAgent.AgentDataService>()
 				.AddScoped<api_server.AiAgent.IAgentService, api_server.AiAgent.AgentService>()
+				// Company map weather (companyMapWeather_spec.md): settings, then the provider sources and services.
+				.AddSingleton(api_server.MapWeather.MapWeatherOptions.Load(configuration))
+				.AddHostedService<api_server.MapWeather.MapWeatherStartupLog>()
+				.AddSingleton<api_server.MapWeather.OpenWeatherUpstreamLimiter>()
+				.AddSingleton<api_server.MapWeather.IWeatherFieldSource, api_server.MapWeather.OpenWeatherFieldSource>()
+				.AddSingleton<api_server.MapWeather.IWeatherFieldService, api_server.MapWeather.WeatherFieldService>()
+				.AddSingleton<api_server.MapWeather.IRadarPictureSource, api_server.MapWeather.HttpRadarPictureSource>()
+				.AddSingleton<api_server.MapWeather.IWeatherTileSource, api_server.MapWeather.OpenWeatherRadarTileSource>()
+				.AddSingleton<api_server.MapWeather.IWeatherRadarService, api_server.MapWeather.WeatherRadarService>()
+				.AddSingleton<api_server.MapWeather.IRoadConditionSource, api_server.MapWeather.OpenWeatherRoadRiskSource>()
+				.AddSingleton<api_server.MapWeather.RoadConditionCache>()
+				.AddScoped<api_server.MapWeather.IRoadConditionService, api_server.MapWeather.RoadConditionService>()
 				;
 			services.AddHttpClient(api_server.AiCore.OpenAiCompatibleChatClient.HttpClientName);
+			// No request logging for the weather providers: their URLs carry the API key in the query string.
+			services.AddHttpClient(api_server.MapWeather.OpenWeatherFieldSource.HttpClientName).RemoveAllLoggers();
 		}
 	}
 }

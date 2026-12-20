@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using api_server.AiBart;
 using api_server.AiCore;
+using api_server.PortalAdminDocumentation;
 using db_model.AiAssistance;
 using db_model.Companies;
 using db_model.UserManagement;
@@ -30,11 +31,22 @@ public sealed class BartServiceTests : IAsyncLifetime
 		using var scope = _fixture.Services.CreateScope();
 		var repository = scope.ServiceProvider.GetRequiredService<IRepository>();
 		var clock = TimeProvider.System;
-		var service = new BartService(repository, new BartBrain(model), new FixedMenu(menu), new AiRequestLogService(repository, clock), clock);
+		var service = new BartService(repository, new BartBrain(model), new FixedMenu(menu), new AiRequestLogService(repository, clock), clock, new NoGuidance());
 		return await action(service);
 	}
 
 	private Task<T> WithServiceAsync<T>(ScriptedModel model, Func<IBartService, Task<T>> action) => WithServiceAsync(model, FullMenu(), action);
+
+	/// <summary>No authored screen guidance: Ask Bart answers as it did before guidance existed, so these tests stay about the chat itself.</summary>
+	private sealed class NoGuidance : IPortalAdminDocumentationService
+	{
+		public Task<IReadOnlyDictionary<string, BartPageGuidance>> GetBartGuidanceAsync(int callerCompanyId, IReadOnlyCollection<string> visibleRoutes, CancellationToken cancellationToken)
+			=> Task.FromResult<IReadOnlyDictionary<string, BartPageGuidance>>(new Dictionary<string, BartPageGuidance>());
+
+		public Task<PortalAdminDocumentationResult<List<PortalAdminPageDocDto>>> ListAsync(int callerCompanyId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+		public Task<PortalAdminDocumentationResult<PortalAdminPageDocDto>> UpsertAsync(int callerCompanyId, int callerUserId, int applicationPageId, UpsertPortalAdminPageDocDto request, CancellationToken cancellationToken) => throw new NotSupportedException();
+	}
 
 	private Task<int> AddCompanyAsync(string name) => _fixture.QueryDbAsync(async db =>
 	{

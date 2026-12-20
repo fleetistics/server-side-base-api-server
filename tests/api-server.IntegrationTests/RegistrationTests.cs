@@ -109,7 +109,7 @@ public sealed class RegistrationTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(UserStatus.Inactive)]
+    [InlineData(UserStatus.Suspended)]
     [InlineData(UserStatus.JustCreated)]
     public async Task Register_UserNameMode_UserNameHeldByNonActiveUser_IsAllowed(short status)
     {
@@ -219,7 +219,7 @@ public sealed class RegistrationTests : IAsyncLifetime
     [Fact]
     public async Task Register_EmailMode_EmailHeldByInactiveUser_IsAllowed()
     {
-        await SetStatusAsync(_fixture.TestUserId, UserStatus.Inactive);
+        await SetStatusAsync(_fixture.TestUserId, UserStatus.Suspended);
         await using var factory = EmailModeFactory();
 
         var response = await RegisterAsync(factory.CreateClient(),
@@ -339,7 +339,7 @@ public sealed class RegistrationTests : IAsyncLifetime
         var one = (await GetPendingAsync("shared")).Single(u => u.DisplayName == "One");
         var two = (await GetPendingAsync("shared")).Single(u => u.DisplayName == "Two");
         // "Two" is no longer a pending registration (e.g. an admin deactivated it): leave it be.
-        await SetStatusAsync(two.Id, UserStatus.Inactive);
+        await SetStatusAsync(two.Id, UserStatus.Suspended);
 
         (await ResetAsync(client, _fixture.ResetKeySender.LatestKeyFor(one.Id)!, GoodPassword))
             .StatusCode.ShouldBe(HttpStatusCode.NoContent);

@@ -130,6 +130,16 @@ namespace api_server.AiBart
 			return bestSimilarity >= VerifiedMinSimilarity ? best : null;
 		}
 
+		/// <summary>The screen-name answer plus the authored guidance (overview, then up to 10 numbered steps) when the screen has any.</summary>
+		private static string WithGuidance(string text, BartScreenDoc? doc)
+		{
+			if (doc == null) return text;
+			var parts = new List<string> { text };
+			if (!string.IsNullOrWhiteSpace(doc.Overview)) parts.Add(doc.Overview.Trim());
+			if (doc.Steps.Count > 0) parts.Add(string.Join("\n", doc.Steps.Take(BartPrompt.MaxGuidanceSteps).Select((s, i) => $"{i + 1}. {s}")));
+			return string.Join("\n", parts);
+		}
+
 		/// <summary>Built-in answer: small talk → topic → screen name → "not certain, escalate".</summary>
 		public static BartAnswer LocalAnswer(string question, IReadOnlyList<BartScreen> screens)
 		{
@@ -148,7 +158,7 @@ namespace api_server.AiBart
 			}
 			var named = MatchScreen(question, screens);
 			if (named != null)
-				return new BartAnswer($"You’ll find {named.Name} in the left menu under {named.Breadcrumb}.", named.Breadcrumb, named.Path, null, true, false, db_model.AiAssistance.AiBartSource.BuiltIn);
+				return new BartAnswer(WithGuidance($"You’ll find {named.Name} in the left menu under {named.Breadcrumb}.", named.Doc), named.Breadcrumb, named.Path, null, true, false, db_model.AiAssistance.AiBartSource.BuiltIn);
 			return new BartAnswer(NotCertain, null, null, null, false, true, db_model.AiAssistance.AiBartSource.BuiltIn);
 		}
 	}

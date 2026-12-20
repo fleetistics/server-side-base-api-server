@@ -50,19 +50,14 @@ namespace api_server.CompanyMap
 			var outcome = "failed";
 			try
 			{
-				// 1. The company: Active and an Account company, else 410.
-				var companyOk = await mRepository.GetQueryable<Company>(c => c.Id == companyId && c.StatusId == CompanyStatus.Active && c.KindId == CompanyKind.Account)
-					.AnyAsync(cancellationToken);
-				if (!companyOk)
+				// 1-2. The company (Active, an Account company, else 410) and the caller (an Active user of it, else 403).
+				var access = await CompanyMapDeviceSetReader.CheckAccessAsync(mRepository, currentUserId, companyId, cancellationToken);
+				if (access == CompanyMapAccess.CompanyUnavailable)
 				{
 					outcome = "company unavailable";
 					return new(CompanyMapContextOutcome.CompanyUnavailable, null);
 				}
-
-				// 2. The caller: an Active user of this company (the token's company claim alone is not enough).
-				var callerOk = await mRepository.GetQueryable<User>(u => u.Id == currentUserId && u.CompanyId == companyId && u.StatusId == UserStatus.Active)
-					.AnyAsync(cancellationToken);
-				if (!callerOk)
+				if (access == CompanyMapAccess.Forbidden)
 				{
 					outcome = "forbidden";
 					return new(CompanyMapContextOutcome.Forbidden, null);
@@ -86,11 +81,7 @@ namespace api_server.CompanyMap
 				var mapSince = full ? dbNow : since!.Value - MapOverlap;
 
 				// 5. The member set and its hash.
-				var memberIds = await mRepository.GetQueryable<User>(u => u.CompanyId == companyId && u.StatusId == UserStatus.Active)
-					.AsNoTracking()
-					.Select(u => u.Id)
-					.OrderBy(id => id)
-					.ToListAsync(cancellationToken);
+				var memberIds = await CompanyMapDeviceSetReader.ReadMemberIdsAsync(mRepository, companyId, cancellationToken);
 				var memberHash = hashOf(memberIds);
 				var sendMembers = full || request.MemberSetHash != memberHash;
 
@@ -113,26 +104,12 @@ namespace api_server.CompanyMap
 					: deviceQuery.Where(d => d.LatestUpdate > userSince || (d.UserId != null && changedUserIds.Contains(d.UserId.Value)));
 				var deviceRows = await deviceQuery.AsNoTracking().ToListAsync(cancellationToken);
 
-				// 8. The current device set (Active only): map states are selected by device id, never by their own company id.
-				var activeDevices = await mRepository.GetQueryable<GpsDevice>(d => d.StatusId == GpsDeviceStatus.Active && (
-						(d.CompanyId == companyId && d.ProviderId != GpsDeviceProvider.Mobile)
-						|| (d.ProviderId == GpsDeviceProvider.Mobile && d.UserId != null && memberIds.Contains(d.UserId.Value))))
-					.AsNoTracking()
-					.Select(d => new { d.Id, d.UserId })
-					.ToListAsync(cancellationToken);
-				var activeDeviceIds = activeDevices.Select(d => d.Id).ToList();
-				var userOfDevice = activeDevices.Where(d => d.UserId != null).ToDictionary(d => d.Id, d => d.UserId!.Value);
-
-				// 9. Privacy: a device is hidden when its own row or its user's row says private.
-				var privateDeviceIds = await mRepository.GetQueryable<GpsDeviceLocationPrivacy>(p => p.PrivacyMode == 1 && activeDeviceIds.Contains(p.GpsDeviceId))
-					.AsNoTracking().Select(p => p.GpsDeviceId).ToListAsync(cancellationToken);
-				var privateUserIds = await mRepository.GetQueryable<UserLocationPrivacy>(p => p.PrivacyMode == 1 && memberIds.Contains(p.UserId))
-					.AsNoTracking().Select(p => p.UserId).ToHashSetAsync(cancellationToken);
-				var hiddenIds = privateDeviceIds.ToHashSet();
-				foreach (var (deviceId, userId) in userOfDevice)
-				{
-					if (privateUserIds.Contains(userId)) hiddenIds.Add(deviceId);
-				}
+				// 8-9. The current device set (Active only) and the privacy outcome: read by CompanyMapDeviceSetReader, which the weather at the company's
+				// vehicles uses too (extracted from this method in Dec 2026, behaviour unchanged).
+				var deviceSet = await CompanyMapDeviceSetReader.ReadAsync(mRepository, companyId, memberIds, cancellationToken);
+				var activeDeviceIds = deviceSet.ActiveDeviceIds;
+				var userOfDevice = deviceSet.UserOfDevice;
+				var hiddenIds = deviceSet.HiddenDeviceIds;
 
 				// 10. Map states.
 				List<GpsDeviceMapState> stateRows;
