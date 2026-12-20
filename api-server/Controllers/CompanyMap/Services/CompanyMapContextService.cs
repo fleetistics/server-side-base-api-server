@@ -144,7 +144,7 @@ namespace api_server.CompanyMap
 				WeatherAlertMapChanges? alerts = null;
 				if (request.IncludeWeatherAlerts != false)
 				{
-					alerts = await WeatherAlertMapReader.ReadAsync(mRepository, companyId, full ? null : userSince, request.IncludeMarine != false, activeDeviceIds, hiddenIds, privacyResend, cancellationToken);
+					alerts = await WeatherAlertMapReader.ReadAsync(mRepository, companyId, dbNow, full ? null : userSince, request.IncludeMarine != false, activeDeviceIds, hiddenIds, privacyResend, cancellationToken);
 				}
 
 				var delta = new CompanyMapContextDelta
