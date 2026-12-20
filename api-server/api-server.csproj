@@ -42,6 +42,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\server-side-notifications\exs.notifications-service\exs.notifications-service.csproj" />
+    <ProjectReference Include="..\..\server-side-commons\exs.geocoding\exs.geocoding.csproj" />
     <ProjectReference Include="..\main-database\main-database.csproj" />
   </ItemGroup>
 
