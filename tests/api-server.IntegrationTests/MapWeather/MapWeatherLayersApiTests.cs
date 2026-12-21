@@ -126,6 +126,8 @@ public sealed class MapWeatherLayersApiTests : IAsyncLifetime
             "/api/map-weather/fields/{key}/{hour}",
             "/api/map-weather/forecast",
             "/api/map-weather/layers",
+            "/api/map-weather/places",
+            "/api/map-weather/places/{id}",
             "/api/map-weather/radar/{time}/{z}/{x}/{y}.png",
             "/api/map-weather/radar/frames",
             "/api/map-weather/radar/latest",
