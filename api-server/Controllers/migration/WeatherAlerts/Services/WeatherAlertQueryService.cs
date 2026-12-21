@@ -77,13 +77,16 @@ namespace api_server.WeatherAlerts
 			var denied = await CheckAsync<WeatherAlertGeoJson>(userId, companyId, cancellationToken);
 			if (denied != null) return denied;
 
-			// The version first, from the light columns only: a client that holds it gets 304 and no geometry is read.
-			var heads = await repository.GetQueryable<WeatherAlert>(a => a.EndedDate == null && a.AreaSimplified != null && (includeMarine || !a.IsMarine))
+			// The version first, from the light columns only: a client that holds it gets 304 and no geometry is read. "Active" is the one rule (end time still ahead), evaluated now on every request and
+			// the version is made from the active set, so an alert that expires leaves the shapes (and the ETag changes) without any feeder write. Nothing is cached on the server.
+			var now = time.GetUtcNow().UtcDateTime;
+			var active = WeatherAlertActivity.Active(now, includeMarine);
+			var heads = await repository.GetQueryable<WeatherAlert>(active).Where(a => a.AreaSimplified != null)
 				.AsNoTracking().OrderBy(a => a.Id).Select(a => new { a.Id, a.AreaVersion }).ToListAsync(cancellationToken);
 			var version = HashOf(string.Join(',', heads.Select(h => $"{h.Id}.{h.AreaVersion}")));
 			if (version == knownVersion) return new(WeatherAlertQueryOutcome.NotModified, Version: version);
 
-			var rows = await repository.GetQueryable<WeatherAlert>(a => a.EndedDate == null && a.AreaSimplified != null && (includeMarine || !a.IsMarine))
+			var rows = await repository.GetQueryable<WeatherAlert>(active).Where(a => a.AreaSimplified != null)
 				.AsNoTracking().OrderBy(a => a.Id).Select(a => new { a.Id, a.AreaVersion, a.AreaSimplified }).ToListAsync(cancellationToken);
 			using var stream = new MemoryStream();
 			using (var writer = new Utf8JsonWriter(stream))
@@ -148,9 +151,14 @@ namespace api_server.WeatherAlerts
 			if (denied != null) return denied;
 			var alert = await repository.GetQueryable<WeatherAlert>(a => a.Id == alertId).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			if (alert == null) return new(WeatherAlertQueryOutcome.NotFound);
-			// An alert that ended long ago is history, not a detail the map links to.
+			// An alert that is over is history: still readable for 24 hours (the vehicles that left it), then not found. Over means not active by the one rule: ended by the feeder, or its end time passed
+			// (the feeder's sweep may be a minute behind), or it has no end time at all (then the last message time stands in for the end).
 			var now = time.GetUtcNow().UtcDateTime;
-			if (alert.EndedDate != null && alert.EndedDate < now - RecentLeaverWindow) return new(WeatherAlertQueryOutcome.NotFound);
+			if (!WeatherAlertActivity.IsActive(alert, now))
+			{
+				var over = alert.EndedDate ?? alert.EndDate ?? alert.ExpirationDate ?? alert.LastSentDate;
+				if (over < now - RecentLeaverWindow) return new(WeatherAlertQueryOutcome.NotFound);
+			}
 
 			var provider = await repository.GetQueryable<WeatherAlertProvider>(p => p.Id == alert.ProviderId).AsNoTracking().Select(p => p.Name).FirstOrDefaultAsync(cancellationToken);
 			var urgency = await repository.GetQueryable<WeatherAlertUrgency>(u => u.Id == alert.UrgencyId).AsNoTracking().Select(u => u.Name).FirstOrDefaultAsync(cancellationToken);
@@ -191,6 +199,7 @@ namespace api_server.WeatherAlerts
 				AreaDescription = alert.AreaDescription,
 				EffectiveDate = alert.EffectiveDate,
 				OnsetDate = alert.OnsetDate,
+				StartDate = alert.OnsetDate ?? alert.EffectiveDate ?? alert.FirstSentDate,
 				EndDate = alert.EndDate,
 				ExpirationDate = alert.ExpirationDate,
 				EndedDate = alert.EndedDate,

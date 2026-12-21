@@ -34,6 +34,12 @@ namespace api_server.WeatherAlerts
 		public int AreaVersion { get; set; }
 		/// <summary>False for an alert without a usable shape (it is listed but never drawn and never matches a vehicle).</summary>
 		public bool HasArea { get; set; }
+		/// <summary>
+		/// When the hazard starts: <c>coalesce(OnsetDate, EffectiveDate, FirstSentDate)</c>. The feeder keeps forecast alerts that start up to 2 days ahead, active from the day they are created, and matches
+		/// vehicles against them early, so an alert can be listed (with stays) before it begins. There is deliberately no "upcoming" flag: it would go stale in rows the delta does not send again.
+		/// The portal compares this with its own clock and treats a start more than 5 minutes ahead as upcoming.
+		/// </summary>
+		public DateTime? StartDate { get; set; }
 	}
 
 	/// <summary>
@@ -116,6 +122,8 @@ namespace api_server.WeatherAlerts
 		public string? AreaDescription { get; set; }
 		public DateTime? EffectiveDate { get; set; }
 		public DateTime? OnsetDate { get; set; }
+		/// <summary>When the hazard starts: <c>coalesce(OnsetDate, EffectiveDate, FirstSentDate)</c>; see <see cref="WeatherAlertMapDto.StartDate"/>.</summary>
+		public DateTime? StartDate { get; set; }
 		public DateTime? EndDate { get; set; }
 		public DateTime? ExpirationDate { get; set; }
 		/// <summary>Set when the alert has ended (it is still readable for a while, for the vehicles that left in the last 24 hours).</summary>
@@ -141,5 +149,20 @@ namespace api_server.WeatherAlerts
 		public int? DistanceM { get; set; }
 		/// <summary>While nearby: the vehicle is getting closer. False while inside.</summary>
 		public bool IsApproaching { get; set; }
+	}
+
+	/// <summary>
+	/// GET /api/weather-alerts/status: is the feeder alive, so the portal can say "alerts may be out of date" instead of showing an empty list as "no alerts". No company data in it; the same answer for everyone, cached about 30 s.
+	/// </summary>
+	public class WeatherAlertStatusDto
+	{
+		/// <summary>When the feeder's lifecycle job (the one that ends expired alerts, every 60 s) last finished without error; null when it never did.</summary>
+		public DateTime? LifecycleLastSuccess { get; set; }
+		/// <summary>The newest OpenWeather push that reached the inbox; null when the inbox is empty.</summary>
+		public DateTime? OpenWeatherInboxNewest { get; set; }
+		/// <summary>True when there is at least one stale reason.</summary>
+		public bool Stale { get; set; }
+		/// <summary>"LifecycleStale" (no success within <c>WeatherAlerts:FeederStaleSeconds</c>, default 180, or never) and/or "OpenWeatherInboxStale" (nothing newer than <c>WeatherAlerts:OpenWeatherStaleMinutes</c>, default 30, or an empty inbox).</summary>
+		public required List<string> StaleReasons { get; set; }
 	}
 }

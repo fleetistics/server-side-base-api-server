@@ -1,7 +1,6 @@
 using db_model.WeatherAlerts;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
-using System.Linq.Expressions;
 
 namespace api_server.WeatherAlerts
 {
@@ -19,14 +18,7 @@ namespace api_server.WeatherAlerts
 	/// </summary>
 	public static class WeatherAlertMapReader
 	{
-		/// <summary>
-		/// How long after its own end (<c>COALESCE(EndDate, ExpirationDate)</c>) an alert that the feeder has not ended yet is still sent. The feeder's housekeeping ends expired alerts every 60 s,
-		/// so in the normal case the feeder decides and this never matters; it only covers a late or stopped feeder (the map must not show alerts that are over), and it is long enough that
-		/// the feeder's own end (and a reopen by a late renewal) comes first. An alert with neither date is never ended by time (only by the feed).
-		/// </summary>
-		public static readonly TimeSpan ExpiryGrace = TimeSpan.FromMinutes(2);
-
-		/// <param name="now">The database time of this request (the context service reads it first): an alert that ended by time more than <see cref="ExpiryGrace"/> ago is not sent, and one that crossed that line since the cursor is reported as removed.</param>
+		/// <param name="now">The database time of this request (the context service reads it first). An alert counts as active by <see cref="WeatherAlertActivity"/> (not ended, and its end time still ahead of this); one whose end time passed since the cursor is reported as removed.</param>
 		/// <param name="since">The cursor minus the overlap; null for a full reload (everything active, nothing removed).</param>
 		/// <param name="activeDeviceIds">The company's current Active devices.</param>
 		/// <param name="hiddenDeviceIds">Devices whose location is private: they never appear in a stay, and a stay of theirs that was sent before is removed.</param>
@@ -34,10 +26,8 @@ namespace api_server.WeatherAlerts
 		public static async Task<WeatherAlertMapChanges> ReadAsync(IRepository repository, int companyId, DateTime now, DateTime? since, bool includeMarine,
 			IReadOnlyCollection<int> activeDeviceIds, IReadOnlySet<int> hiddenDeviceIds, IReadOnlyCollection<int> privacyChangedDeviceIds, CancellationToken cancellationToken)
 		{
-			// Active = not ended by the feeder and not over by time for longer than the grace (see ExpiryGrace). An alert whose end moved out again (a renewal) is changed, so it comes back through LatestUpdate.
-			var overBefore = now - ExpiryGrace;
-			Expression<Func<WeatherAlert, bool>> isActive = a => a.EndedDate == null && (includeMarine || !a.IsMarine)
-				&& ((a.EndDate ?? a.ExpirationDate) == null || (a.EndDate ?? a.ExpirationDate) >= overBefore);
+			// Active by the one rule (WeatherAlertActivity). An alert whose end moved out again (a renewal) is changed, so it comes back through LatestUpdate.
+			var isActive = WeatherAlertActivity.Active(now, includeMarine);
 
 			// Alerts that are active and (on an update) changed after the cursor; on a full reload all active ones.
 			var alertQuery = repository.GetQueryable<WeatherAlert>(isActive);
@@ -66,20 +56,20 @@ namespace api_server.WeatherAlerts
 					BboxMaxLat = a.BboxMaxLatitude,
 					AreaVersion = a.AreaVersion,
 					HasArea = a.AreaSimplified != null,
+					StartDate = a.OnsetDate ?? a.EffectiveDate ?? a.FirstSentDate,
 				})
 				.ToListAsync(cancellationToken);
 
-			// Removed since the cursor: ended by the feeder, or over by time (the grace ran out between the cursor and now) while the feeder has not ended them yet: that one changes no row,
-			// so only this check tells the client. The marine switch does not matter here (removing an alert the client never had is harmless).
+			// Removed since the cursor: ended by the feeder, or whose end time passed between the cursor and now while the feeder has not ended them yet: that one changes no row,
+			// so only this check tells the client (an id the client does not know is ignored, so an alert that was in both lists, or that it never had, is harmless).
 			var removedAlertIds = new List<int>();
 			var expiredByTimeIds = new List<int>();
 			if (since != null)
 			{
-				var sinceOver = since.Value - ExpiryGrace;
 				removedAlertIds.AddRange(await repository.GetQueryable<WeatherAlert>(a => a.EndedDate != null && a.EndedDate > since.Value)
 					.AsNoTracking().OrderBy(a => a.Id).Select(a => a.Id).ToListAsync(cancellationToken));
 				expiredByTimeIds = await repository.GetQueryable<WeatherAlert>(a => a.EndedDate == null
-						&& (a.EndDate ?? a.ExpirationDate) != null && (a.EndDate ?? a.ExpirationDate) >= sinceOver && (a.EndDate ?? a.ExpirationDate) < overBefore)
+						&& (a.EndDate ?? a.ExpirationDate) > since.Value && (a.EndDate ?? a.ExpirationDate) <= now)
 					.AsNoTracking().OrderBy(a => a.Id).Select(a => a.Id).ToListAsync(cancellationToken);
 				removedAlertIds = removedAlertIds.Union(expiredByTimeIds).OrderBy(id => id).ToList();
 			}
@@ -124,7 +114,7 @@ namespace api_server.WeatherAlerts
 				var closed = await repository.GetQueryable<WeatherAlertDevice>(d => d.CompanyId == companyId && d.LeftDate != null && d.LeftDate > since.Value)
 					.AsNoTracking().OrderBy(d => d.Id).Select(d => new { d.Id, d.GpsDeviceId }).ToListAsync(cancellationToken);
 				removedDeviceIds.AddRange(closed.Where(d => !hiddenDeviceIds.Contains(d.GpsDeviceId)).Select(d => d.Id));
-				// Open stays of an alert that is over by time but not ended yet are no longer sent (isActive above), so the client is told to drop them too.
+				// Open stays of an alert whose end time passed but that the feeder has not ended yet are no longer sent (isActive above), so the client is told to drop them too.
 				if (expiredByTimeIds.Count > 0)
 				{
 					var overStays = await repository.GetQueryable<WeatherAlertDevice>(d => d.CompanyId == companyId && d.LeftDate == null && expiredByTimeIds.Contains(d.WeatherAlertId))

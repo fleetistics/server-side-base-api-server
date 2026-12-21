@@ -10,7 +10,11 @@ using db_model.Map;
 using db_model.UserManagement;
 using db_model.WeatherAlerts;
 using Microsoft.EntityFrameworkCore;
+using exs.Database.Commons.Interfaces;
+using api_server.WeatherAlerts;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NetTopologySuite.Geometries;
 using Shouldly;
 
@@ -307,6 +311,162 @@ public sealed class WeatherAlertsApiTests : IAsyncLifetime
         inn.TryGetProperty("DistanceM", out _).ShouldBeFalse();
         inn.TryGetProperty("InsideEnteredDate", out _).ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task Areas_LeaveAnAlertThatPassedItsEnd_AndTheETagChanges_WithoutAnyFeederWrite()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var land = await AddAlertAsync("Land");
+        var expires = await AddAlertAsync("Expires");
+        var noDates = await AddAlertAsync("No end dates");
+        await SetEndsAsync(expires, DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddHours(1));
+        await SetEndsAsync(noDates, null, null);
+
+        var before = await client.GetAsync("/api/weather-alerts/areas");
+        using (var json = JsonDocument.Parse(await before.Content.ReadAsStringAsync()))
+        {
+            json.RootElement.GetProperty("features").EnumerateArray().Select(f => f.GetProperty("id").GetInt32()).ShouldBe(new[] { land, expires }, ignoreOrder: true);
+        }
+        var etag = before.Headers.ETag.ShouldNotBeNull().Tag;
+        (await GetWithEtagAsync(client, "/api/weather-alerts/areas", etag)).StatusCode.ShouldBe(HttpStatusCode.NotModified);
+
+        // The end time passes (emulated); the feeder writes nothing, the ETag is made from the active set, so the client is not told "not modified".
+        await SetEndsAsync(expires, DateTime.UtcNow.AddSeconds(-1), DateTime.UtcNow.AddSeconds(-1));
+        var after = await GetWithEtagAsync(client, "/api/weather-alerts/areas", etag);
+
+        after.StatusCode.ShouldBe(HttpStatusCode.OK);
+        after.Headers.ETag!.Tag.ShouldNotBe(etag);
+        using var json2 = JsonDocument.Parse(await after.Content.ReadAsStringAsync());
+        json2.RootElement.GetProperty("features").EnumerateArray().Select(f => f.GetProperty("id").GetInt32()).ShouldBe([land]);
+    }
+
+    [Fact]
+    public async Task Details_OfAnAlertPastItsEnd_AreReadableFor24Hours_ThenNotFound_AndAnAlertWithNoEndDatesCountsFromItsLastMessage()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var justOver = await AddAlertAsync("Over a minute ago");
+        var longOver = await AddAlertAsync("Over 3 days ago");
+        var noDatesNew = await AddAlertAsync("No dates, message now");
+        var noDatesOld = await AddAlertAsync("No dates, message 3 days ago");
+        await SetEndsAsync(justOver, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(-1));
+        await SetEndsAsync(longOver, DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddDays(-3));
+        await SetEndsAsync(noDatesNew, null, null);
+        await SetEndsAsync(noDatesOld, null, null);
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == noDatesOld).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSentDate, DateTime.UtcNow.AddDays(-3))));
+
+        (await client.GetAsync($"/api/weather-alerts/{justOver}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync($"/api/weather-alerts/{longOver}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/weather-alerts/{noDatesNew}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync($"/api/weather-alerts/{noDatesOld}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Details_StartDate_IsTheOnset_ElseTheEffectiveDate_ElseTheFirstMessage()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        static DateTime Whole(DateTime d) => d.AddTicks(-(d.Ticks % TimeSpan.TicksPerSecond));
+        var onset = Whole(DateTime.UtcNow.AddHours(30));
+        var effective = Whole(DateTime.UtcNow.AddHours(20));
+        var firstSent = Whole(DateTime.UtcNow.AddHours(-4));
+        var a1 = await AddAlertAsync("Onset");
+        var a2 = await AddAlertAsync("Effective");
+        var a3 = await AddAlertAsync("First message");
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == a1).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.OnsetDate, onset).SetProperty(a => a.EffectiveDate, effective).SetProperty(a => a.FirstSentDate, firstSent)));
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == a2).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.OnsetDate, (DateTime?)null).SetProperty(a => a.EffectiveDate, effective).SetProperty(a => a.FirstSentDate, firstSent)));
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == a3).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.OnsetDate, (DateTime?)null).SetProperty(a => a.EffectiveDate, (DateTime?)null).SetProperty(a => a.FirstSentDate, firstSent)));
+
+        async Task<long> StartOf(int id)
+        {
+            using var json = JsonDocument.Parse(await (await client.GetAsync($"/api/weather-alerts/{id}")).Content.ReadAsStringAsync());
+            return json.RootElement.GetProperty("StartDate").GetInt64();
+        }
+        long Unix(DateTime d) => new DateTimeOffset(d, TimeSpan.Zero).ToUnixTimeSeconds();
+        (await StartOf(a1)).ShouldBe(Unix(onset));
+        (await StartOf(a2)).ShouldBe(Unix(effective));
+        (await StartOf(a3)).ShouldBe(Unix(firstSent));
+    }
+
+    [Fact]
+    public async Task Status_NeedsASignedInMember_AndAnEmptyFeederStateIsStaleWithBothReasons_NotAnError()
+    {
+        (await _fixture.CreateClient().GetAsync("/api/weather-alerts/status")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+
+        var response = await client.GetAsync("/api/weather-alerts/status");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("Stale").GetBoolean().ShouldBeTrue();
+        json.RootElement.GetProperty("StaleReasons").EnumerateArray().Select(r => r.GetString()).ShouldBe(["LifecycleStale", "OpenWeatherInboxStale"]);
+        json.RootElement.TryGetProperty("LifecycleLastSuccess", out _).ShouldBeFalse();   // nulls are omitted from the JSON
+        json.RootElement.TryGetProperty("OpenWeatherInboxNewest", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Status_IsFreshWhenBothAreRecent_StaleForTheOldOne_AndTheAnswerIsKeptFor30Seconds()
+    {
+        var companyId = await CreateCompanyAsync();
+        await ClientForAsync(companyId);   // makes the test user an active member of the company
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var scope = _fixture.Services.CreateScope();
+        var cache = new WeatherAlertStatusCache(clock);
+        var service = new WeatherAlertStatusService(scope.ServiceProvider.GetRequiredService<IRepository>(), clock, cache,
+            Options.Create(new WeatherAlertsOptions { FeederStaleSeconds = 180, OpenWeatherStaleMinutes = 30 }));
+        async Task<WeatherAlertStatusDto> Read() => (await service.GetAsync(_fixture.TestUserId, companyId, CancellationToken.None)).Value!;
+
+        // Fresh: the lifecycle job succeeded 20 s ago, the newest push is 5 minutes old.
+        await SetFeedAsync(lifecycleSuccess: clock.GetUtcNow().UtcDateTime.AddSeconds(-20), newestPush: clock.GetUtcNow().UtcDateTime.AddMinutes(-5));
+        var fresh = await Read();
+        fresh.Stale.ShouldBeFalse();
+        fresh.StaleReasons.ShouldBeEmpty();
+        fresh.LifecycleLastSuccess.ShouldNotBeNull();
+        fresh.OpenWeatherInboxNewest.ShouldNotBeNull();
+
+        // The data goes stale in the database, but the answer is kept for 30 s...
+        await SetFeedAsync(lifecycleSuccess: clock.GetUtcNow().UtcDateTime.AddMinutes(-10), newestPush: clock.GetUtcNow().UtcDateTime.AddHours(-2));
+        clock.Advance(TimeSpan.FromSeconds(29));
+        (await Read()).Stale.ShouldBeFalse();
+
+        // ... and after that the new state shows: both reasons.
+        clock.Advance(TimeSpan.FromSeconds(2));
+        var stale = await Read();
+        stale.Stale.ShouldBeTrue();
+        stale.StaleReasons.ShouldBe(["LifecycleStale", "OpenWeatherInboxStale"]);
+
+        // Only the lifecycle job is behind: one reason (the thresholds are the setting values, 180 s and 30 min).
+        await SetFeedAsync(lifecycleSuccess: clock.GetUtcNow().UtcDateTime.AddSeconds(-181), newestPush: clock.GetUtcNow().UtcDateTime.AddMinutes(-29));
+        clock.Advance(TimeSpan.FromSeconds(31));
+        (await Read()).StaleReasons.ShouldBe(["LifecycleStale"]);
+
+        // Only the inbox is behind (the lifecycle success is 140 s old now, 171 s when the answer is read again: still inside 180 s).
+        await SetFeedAsync(lifecycleSuccess: clock.GetUtcNow().UtcDateTime.AddSeconds(-140), newestPush: clock.GetUtcNow().UtcDateTime.AddMinutes(-31));
+        clock.Advance(TimeSpan.FromSeconds(31));
+        (await Read()).StaleReasons.ShouldBe(["OpenWeatherInboxStale"]);
+    }
+
+    private Task SetFeedAsync(DateTime lifecycleSuccess, DateTime newestPush) =>
+        _fixture.QueryDbAsync(async db =>
+        {
+            await db.Set<WeatherAlertFeedState>().ExecuteDeleteAsync();
+            await db.Set<WeatherAlertInbox>().ExecuteDeleteAsync();
+            db.Add(new WeatherAlertFeedState { Job = "lifecycle", LastAttemptDate = lifecycleSuccess, LastSuccessDate = lifecycleSuccess, LatestUpdate = DateTime.UtcNow });
+            db.Add(new WeatherAlertFeedState { Job = "openweather", LastAttemptDate = DateTime.UtcNow.AddYears(-1), LastSuccessDate = DateTime.UtcNow.AddYears(-1), LatestUpdate = DateTime.UtcNow });   // other jobs do not count
+            db.Add(new WeatherAlertInbox { Body = "{}", SourceId = WeatherAlertInboxSource.Relay, ReceivedDate = newestPush.AddHours(-3), LatestUpdate = DateTime.UtcNow });
+            db.Add(new WeatherAlertInbox { Body = "{}", SourceId = WeatherAlertInboxSource.Relay, ReceivedDate = newestPush, LatestUpdate = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+    private Task SetEndsAsync(int alertId, DateTime? end, DateTime? expiration) =>
+        _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == alertId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.EndDate, end).SetProperty(a => a.ExpirationDate, expiration)));
 
     // ── helpers ────────────────────────────────────────────────────────────────────────────────
 

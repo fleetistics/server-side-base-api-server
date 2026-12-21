@@ -43,6 +43,8 @@ namespace api_server.core
 				.Configure<api_server.WeatherAlerts.WeatherAlertsOptions>(configuration.GetSection("WeatherAlerts"))
 				.AddScoped<api_server.WeatherAlerts.IWeatherAlertInboxService, api_server.WeatherAlerts.WeatherAlertInboxService>()
 				.AddScoped<api_server.WeatherAlerts.IWeatherAlertQueryService, api_server.WeatherAlerts.WeatherAlertQueryService>()
+				.AddSingleton<api_server.WeatherAlerts.WeatherAlertStatusCache>()
+				.AddScoped<api_server.WeatherAlerts.IWeatherAlertStatusService, api_server.WeatherAlerts.WeatherAlertStatusService>()
 				.Configure<api_server.Controllers.Fleet.Services.FuelEconomyOptions>(configuration.GetSection("FuelEconomy"))
 				.AddScoped<api_server.Controllers.Fleet.Services.IFuelEconomyService, api_server.Controllers.Fleet.Services.FuelEconomyService>()
 				.AddSingleton<PasswordHasher>()

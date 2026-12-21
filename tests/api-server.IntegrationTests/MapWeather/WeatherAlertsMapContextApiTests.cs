@@ -315,30 +315,30 @@ public sealed class WeatherAlertsMapContextApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnAlertThatIsOverByTimeBeyondTheGrace_IsNotSent_EvenThoughTheFeederHasNotEndedIt()
+    public async Task AnAlertPastItsEnd_IsNotSent_WhichDateIsSet_AndAnAlertWithNoEndDatesIsNotEither()
     {
         var companyId = await CreateCompanyAsync();
         var (client, _) = await ClientForAsync(companyId);
         var running = await AddAlertAsync("Running");
-        var insideGrace = await AddAlertAsync("Over 30 s ago");
-        var over = await AddAlertAsync("Over 5 min ago");
+        var endPast = await AddAlertAsync("Both dates 30 s ago");
+        var onlyExpiryPast = await AddAlertAsync("Only the expiry set, 1 min ago");
+        var endFuture = await AddAlertAsync("End ahead, expiry past");
+        var onlyExpiryFuture = await AddAlertAsync("Only the expiry set, ahead");
         var noDates = await AddAlertAsync("No end dates");
-        var expiredOnly = await AddAlertAsync("Only the message expiry is past");
-        var endInFuture = await AddAlertAsync("End in the future, expiry past");
-        await SetEndsAsync(insideGrace, DateTime.UtcNow.AddSeconds(-30), DateTime.UtcNow.AddSeconds(-30));
-        await SetEndsAsync(over, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(-5));
-        await SetEndsAsync(noDates, null, null);
-        await SetEndsAsync(expiredOnly, null, DateTime.UtcNow.AddMinutes(-10));            // COALESCE(EndDate, ExpirationDate): the expiry decides
-        await SetEndsAsync(endInFuture, DateTime.UtcNow.AddHours(2), DateTime.UtcNow.AddMinutes(-10));   // the end date wins over the expiry (NWS reissues before it)
+        await SetEndsAsync(endPast, DateTime.UtcNow.AddSeconds(-30), DateTime.UtcNow.AddSeconds(-30));
+        await SetEndsAsync(onlyExpiryPast, null, DateTime.UtcNow.AddMinutes(-1));
+        await SetEndsAsync(endFuture, DateTime.UtcNow.AddHours(2), DateTime.UtcNow.AddMinutes(-10));   // coalesce(EndDate, ExpirationDate): the end date decides
+        await SetEndsAsync(onlyExpiryFuture, null, DateTime.UtcNow.AddHours(1));
+        await SetEndsAsync(noDates, null, null);   // the feeder's sweep never ends these, so they are inactive
         await BackdateAsync();
 
         var full = await ReadAsync(await PostAsync(client));
 
-        full.WeatherAlerts!.Select(a => a.Id).ShouldBe(new[] { running, insideGrace, noDates, endInFuture }, ignoreOrder: true);
+        full.WeatherAlerts!.Select(a => a.Id).ShouldBe(new[] { running, endFuture, onlyExpiryFuture }, ignoreOrder: true);
     }
 
     [Fact]
-    public async Task AnAlertThatCrossesTheGraceWithoutAnyFeederChange_IsRemovedWithItsStays_AndComesBackWithThemWhenRenewed()
+    public async Task TheEndTimePassingBetweenTwoDeltaCalls_RemovesTheAlertOnceWithItsStays_AndARenewalBringsThemBack()
     {
         var companyId = await CreateCompanyAsync();
         var (client, _) = await ClientForAsync(companyId);
@@ -346,15 +346,14 @@ public sealed class WeatherAlertsMapContextApiTests : IAsyncLifetime
         var other = await AddAlertAsync("Keeps running");
         var truck = await AddDeviceAsync(companyId, -87.5, 41.5);
         var stay = await AddStayAsync(alert, truck, companyId);
-        await SetEndsAsync(alert, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(-1));   // over, but inside the grace: still sent
         await BackdateAsync();
         var first = await ReadAsync(await PostAsync(client));
         first.WeatherAlerts!.Select(a => a.Id).ShouldBe(new[] { alert, other }, ignoreOrder: true);
         first.WeatherAlertDevices!.ShouldHaveSingleItem().Id.ShouldBe(stay);
         await BackdateAsync();
 
-        // Time passes (emulated: the end moves back, so the grace ran out a moment after the cursor). The feeder has not ended it, no row of the alert is "newer".
-        await SetEndsAsync(alert, DateTime.UtcNow.AddSeconds(-122), DateTime.UtcNow.AddSeconds(-122));
+        // The end time passes (emulated: it moves to 2 s ago). The feeder has not ended the alert, and no row of it is "newer" than the cursor.
+        await SetEndsAsync(alert, DateTime.UtcNow.AddSeconds(-2), DateTime.UtcNow.AddSeconds(-2));
         await BackdateAsync();
         var gone = await ReadAsync(await PostAsync(client, first.DbLastUpdate, first.MemberSetHash));
 
@@ -363,28 +362,73 @@ public sealed class WeatherAlertsMapContextApiTests : IAsyncLifetime
         gone.WeatherAlerts.ShouldBeNull();
         gone.WeatherAlertDevices.ShouldBeNull();
 
-        // The provider renews it: the alert and its (unchanged) stay come back together.
-        await SetEndsAsync(alert, DateTime.UtcNow.AddHours(6), DateTime.UtcNow.AddHours(6));
-        var back = await ReadAsync(await PostAsync(client, gone.DbLastUpdate, gone.MemberSetHash));
+        // The feeder's sweep ends it a moment later: it is already removed, and one removal is enough (the id is not listed twice).
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == alert).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.EndedDate, DateTime.UtcNow).SetProperty(a => a.EndReasonId, WeatherAlertEndReason.Expired)));
+        var ended = await ReadAsync(await PostAsync(client, first.DbLastUpdate, first.MemberSetHash));
+        ended.RemovedWeatherAlertIds.ShouldBe([alert]);
+
+        // A late renewal reopens it (the feeder clears EndedDate and moves the end forward): the alert and its unchanged stay come back together.
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == alert).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.EndedDate, (DateTime?)null).SetProperty(a => a.EndReasonId, (short?)null)
+            .SetProperty(a => a.EndDate, DateTime.UtcNow.AddHours(6)).SetProperty(a => a.ExpirationDate, DateTime.UtcNow.AddHours(6))));
+        var back = await ReadAsync(await PostAsync(client, ended.DbLastUpdate, ended.MemberSetHash));
 
         back.WeatherAlerts!.ShouldHaveSingleItem().Id.ShouldBe(alert);
         back.WeatherAlertDevices!.ShouldHaveSingleItem().Id.ShouldBe(stay);
     }
 
     [Fact]
-    public async Task AnAlertThatIsAlreadyOverBeforeTheCursor_IsNotRemovedAgain()
+    public async Task AnAlertWhoseEndMovesForward_StaysInTheMap_AndOneWhoseEndPassedBeforeTheCursorIsNotRemovedAgain()
     {
         var companyId = await CreateCompanyAsync();
         var (client, _) = await ClientForAsync(companyId);
+        var moves = await AddAlertAsync("End moves forward");
         var old = await AddAlertAsync("Over for ages");
-        await AddAlertAsync("Keeps running");
+        await SetEndsAsync(moves, DateTime.UtcNow.AddMinutes(30), DateTime.UtcNow.AddMinutes(30));
         await SetEndsAsync(old, DateTime.UtcNow.AddHours(-3), DateTime.UtcNow.AddHours(-3));
         await BackdateAsync();
         var first = await ReadAsync(await PostAsync(client));
-        first.WeatherAlerts!.ShouldNotContain(a => a.Id == old);
+        first.WeatherAlerts!.Select(a => a.Id).ShouldBe([moves]);
         await BackdateAsync();
 
-        (await PostAsync(client, first.DbLastUpdate, first.MemberSetHash)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await PostAsync(client, first.DbLastUpdate, first.MemberSetHash)).StatusCode.ShouldBe(HttpStatusCode.NoContent);   // nothing passed since the cursor
+
+        await SetEndsAsync(moves, DateTime.UtcNow.AddHours(5), DateTime.UtcNow.AddHours(5));
+        var delta = await ReadAsync(await PostAsync(client, first.DbLastUpdate, first.MemberSetHash));
+
+        delta.WeatherAlerts!.ShouldHaveSingleItem().Id.ShouldBe(moves);   // the changed end reaches the client
+        delta.RemovedWeatherAlertIds.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task StartDate_IsTheOnset_ElseTheEffectiveDate_ElseTheFirstMessage_AndAnUpcomingAlertWithItsStayIsStillSent()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+        var onset = DateTime.UtcNow.AddHours(30).AddTicks(-(DateTime.UtcNow.Ticks % TimeSpan.TicksPerSecond));
+        var effective = DateTime.UtcNow.AddHours(20).AddTicks(-(DateTime.UtcNow.Ticks % TimeSpan.TicksPerSecond));
+        var first = DateTime.UtcNow.AddHours(-4).AddTicks(-(DateTime.UtcNow.Ticks % TimeSpan.TicksPerSecond));
+        var withOnset = await AddAlertAsync("With onset");
+        var withEffective = await AddAlertAsync("Effective only");
+        var withFirstSent = await AddAlertAsync("First message only");
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == withOnset).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.OnsetDate, onset).SetProperty(a => a.EffectiveDate, effective).SetProperty(a => a.FirstSentDate, first)));
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == withEffective).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.OnsetDate, (DateTime?)null).SetProperty(a => a.EffectiveDate, effective).SetProperty(a => a.FirstSentDate, first)));
+        await _fixture.QueryDbAsync(db => db.Set<WeatherAlert>().Where(a => a.Id == withFirstSent).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.OnsetDate, (DateTime?)null).SetProperty(a => a.EffectiveDate, (DateTime?)null).SetProperty(a => a.FirstSentDate, first)));
+        var truck = await AddDeviceAsync(companyId, -87.5, 41.5);
+        var stay = await AddStayAsync(withOnset, truck, companyId);   // the feeder matches vehicles before the alert begins
+        await BackdateAsync();
+
+        var full = await ReadAsync(await PostAsync(client));
+
+        long Unix(DateTime d) => new DateTimeOffset(d, TimeSpan.Zero).ToUnixTimeSeconds();
+        full.WeatherAlerts!.Single(a => a.Id == withOnset).StartDate.ShouldBe(Unix(onset));
+        full.WeatherAlerts.Single(a => a.Id == withEffective).StartDate.ShouldBe(Unix(effective));
+        full.WeatherAlerts.Single(a => a.Id == withFirstSent).StartDate.ShouldBe(Unix(first));
+        full.WeatherAlertDevices!.ShouldHaveSingleItem().Id.ShouldBe(stay);   // an alert that starts in 30 hours is listed, with its stay
     }
 
     private Task SetEndsAsync(int alertId, DateTime? end, DateTime? expiration) =>
@@ -396,7 +440,7 @@ public sealed class WeatherAlertsMapContextApiTests : IAsyncLifetime
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     private sealed record AlertRow(int Id, short ProviderId, short EventKindId, short LevelId, short SeverityId, bool IsMarine, string? Headline, string? AreaDescription,
-        double? IconLat, double? IconLon, double? BboxMinLon, double? BboxMinLat, double? BboxMaxLon, double? BboxMaxLat, int AreaVersion, bool HasArea);
+        double? IconLat, double? IconLon, double? BboxMinLon, double? BboxMinLat, double? BboxMaxLon, double? BboxMaxLat, int AreaVersion, bool HasArea, long? StartDate);
     private sealed record StayRow(long Id, int WeatherAlertId, int GpsDeviceId, long EnteredDate, short ProximityId, long? InsideEnteredDate, int? DistanceM, bool IsApproaching);
     private sealed record WeatherDelta(long DbLastUpdate, bool? DoReloadAll, string? MemberSetHash, List<AlertRow>? WeatherAlerts, List<int>? RemovedWeatherAlertIds,
         List<StayRow>? WeatherAlertDevices, List<long>? RemovedWeatherAlertDeviceIds);

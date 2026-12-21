@@ -8,8 +8,25 @@ namespace api_server.WeatherAlerts
 	/// What the company map needs about weather alerts besides the light rows of the map context (companyMapWeather_v2_plan.md S4 refs and S5): names and colours, the shapes,
 	/// and one alert's text. Alerts are the same for every company; the company only decides which vehicles are shown and who may ask (403 / 410 as the map context does).
 	/// </summary>
-	public class WeatherAlertsController(IWeatherAlertQueryService alerts) : AuthAPIController
+	public class WeatherAlertsController(IWeatherAlertQueryService alerts, IWeatherAlertStatusService status) : AuthAPIController
 	{
+		/// <summary>
+		/// Is the alert feeder alive? <c>Stale</c> is true when the feeder's lifecycle job has not finished a run for <c>WeatherAlerts:FeederStaleSeconds</c> (default 180), or the newest OpenWeather push is older than
+		/// <c>WeatherAlerts:OpenWeatherStaleMinutes</c> (default 30); <c>StaleReasons</c> says which. For an active member of the company; the answer has no company data and is cached about 30 s.
+		/// </summary>
+		[HttpGet("/api/weather-alerts/status")]
+		[ProducesResponseType(typeof(WeatherAlertStatusDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status410Gone)]
+		public async Task<IActionResult> GetStatus(CancellationToken cancellationToken)
+		{
+			var result = await status.GetAsync(UserId, CompanyId, cancellationToken);
+			if (result.Outcome == WeatherAlertQueryOutcome.Forbidden) return Fail(StatusCodes.Status403Forbidden, "CompanyMapForbidden", "You are not an active member of this company.");
+			if (result.Outcome == WeatherAlertQueryOutcome.CompanyUnavailable) return Fail(StatusCodes.Status410Gone, "CompanyMapGone", "This company has no map.");
+			Response.Headers.CacheControl = "private, no-store";
+			return Ok(result.Value);
+		}
+
 		/// <summary>Kinds (with the icon kind when assigned), levels with colours and severities. <c>ETag</c> + <c>If-None-Match</c> gives 304.</summary>
 		[HttpGet("/api/weather-alerts/refs")]
 		[ProducesResponseType(typeof(WeatherAlertRefsDto), StatusCodes.Status200OK)]
