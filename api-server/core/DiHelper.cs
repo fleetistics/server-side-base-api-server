@@ -189,6 +189,7 @@ namespace api_server.core
 				.AddSingleton<api_server.MapWeather.ICompanyAddressLocator, api_server.MapWeather.NoCompanyAddressLocator>()
 				.AddSingleton<api_server.MapWeather.CompanyAddressPlaceCache>()
 				.AddScoped<api_server.MapWeather.IWeatherForecastService, api_server.MapWeather.WeatherForecastService>()
+				.AddScoped<api_server.MapWeather.IMapWeatherPlaceService, api_server.MapWeather.MapWeatherPlaceService>()
 				// Address lookup (geocoding_spec.md): the library (exs.geocoding) from the "Geocoding" section. The Postgres store is registered first, so the library keeps it
 				// instead of its memory store (TryAdd); the cleanup deletes expired rows daily. Off unless Geocoding:Enabled is true.
 				.AddSingleton<exs.Geocoding.IGeocodeCacheStore, api_server.Geocoding.PostgresGeocodeCacheStore>()
