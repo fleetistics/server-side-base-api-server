@@ -256,7 +256,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createWeatherAlertRefs(modelBuilder);
 		}
 
-		private static WeatherAlertEventKind kind(short id, string name, string toolTip) => new() { Id = id, Name = name, ToolTip = toolTip };
+		private static WeatherAlertEventKind kind(short id, string name, string toolTip) => new() { Id = id, Name = name, ToolTip = toolTip, MapIconKindId = db_model.MapIcons.MapIconWeatherCatalog.KindId(id) };
 
 		private static void refTable<T>(ModelBuilder modelBuilder, string table, params T[] rows) where T : class
 		{

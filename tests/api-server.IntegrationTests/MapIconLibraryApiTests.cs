@@ -126,8 +126,8 @@ public sealed class MapIconLibraryApiTests : IAsyncLifetime
         static bool Has(JsonElement category, string name) => category.HasProp(name, out var value) && value.ValueKind != JsonValueKind.Null;
         categories.Select(c => Has(c, "iconSize")).ShouldBe([true, true, true, false, false]);
         categories.Select(c => Has(c, "anchorX") && Has(c, "anchorY")).ShouldBe([true, true, true, false, false]);
-        catalog.Prop("kinds").GetArrayLength().ShouldBe(12);
-        catalog.Prop("states").GetArrayLength().ShouldBe(4);
+        catalog.Prop("kinds").GetArrayLength().ShouldBe(35);   // 10 assets, 2 asset alerts, 23 weather
+        catalog.Prop("states").GetArrayLength().ShouldBe(10);   // 4 assets, 6 weather
     }
 
     [Fact]

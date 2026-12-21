@@ -1,5 +1,6 @@
 using System.Text.Json;
 using db_model.MapIcons;
+using db_model.WeatherAlerts;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -54,6 +55,51 @@ namespace api_server.MapIcons
 			(MapIconKind.EngineFault, "cc-check-engine", MapIconColor.Red),
 		];
 
+		/// <summary>The icon the weather alerts' fallback rows (a level, or the whole category) use.</summary>
+		public const string WeatherFallbackIconCode = "wx-weather";
+
+		/// <summary>
+		/// Weather: the pack code per alert kind (by map icon kind key) and level, in the order of <see cref="MapIconWeatherCatalog.Levels"/> (Emergency, Warning, Watch,
+		/// Advisory, Statement, Other). Chosen from the drawings' names only (companyMapWeatherIcons_plan.md section 2.4): the owner checks them in the platform grid.
+		/// The spellings (adivisory, lightening, warnming) are the pack's own and are the keys. There is no Emergency drawing, so Emergency uses the Warning one.
+		/// </summary>
+		public static readonly (string KindKey, string[] LevelCodes)[] WeatherIcons =
+		[
+			("tornado", ["wx-tornado-warning", "wx-tornado-warning", "wx-tornado-watch", "wx-tornado", "wx-tornado", "wx-tornado"]),
+			("severe_thunderstorm", ["wx-severe-thunderstorm-warning", "wx-severe-thunderstorm-warning", "wx-severe-thunderstorm-watch", "wx-storm-lightening", "wx-storm-lightening", "wx-storm-lightening"]),
+			("lightning", ["wx-lightening-warnming", "wx-lightening-warnming", "wx-lightening-watch", "wx-lightening", "wx-lightening", "wx-lightening"]),
+			("rain", ["wx-rain-severe", "wx-rain-severe", "wx-rain", "wx-rain", "wx-rain", "wx-rain"]),
+			("flood", ["wx-flash-flood-warning", "wx-flash-flood-warning", "wx-flood-watch", "wx-flood-possible", "wx-flood-possible", "wx-flood-water"]),
+			("winter_storm", ["wx-snow-ice-warning", "wx-snow-ice-warning", "wx-snow-ice-watch", "wx-snow-ice", "wx-snow-ice", "wx-snow-ice"]),
+			("freeze", ["wx-freeze-watch", "wx-freeze-watch", "wx-freeze-watch", "wx-freeze-advisory", "wx-freeze-advisory", "wx-freeze-advisory"]),
+			("cold", ["wx-freeze-advisory", "wx-freeze-advisory", "wx-freeze-advisory", "wx-freeze-advisory", "wx-freeze-advisory", "wx-freeze-advisory"]),
+			("heat", ["wx-heat-warning", "wx-heat-warning", "wx-heat", "wx-heat-advisory", "wx-heat-advisory", "wx-heat"]),
+			("wind", ["wx-wind-warning", "wx-wind-warning", "wx-wind-watch", "wx-wind-watch", "wx-wind-watch", "wx-wind-watch"]),
+			("fog", ["wx-fog", "wx-fog", "wx-fog", "wx-fog", "wx-fog", "wx-fog"]),
+			("dust", ["wx-dust", "wx-dust", "wx-dust", "wx-dust", "wx-dust", "wx-dust"]),
+			("smoke", ["wx-smoke", "wx-smoke", "wx-smoke", "wx-air-quality", "wx-air-quality", "wx-air-quality"]),
+			("fire", ["wx-fire-warning", "wx-fire-warning", "wx-fire-watch", "wx-fire-watch", "wx-fire-watch", "wx-fire-watch"]),
+			("hurricane", ["wx-hurricane-warning", "wx-hurricane-warning", "wx-hurricane-watch", "wx-tropical-storm", "wx-tropical-storm-statement", "wx-tropical-cyclone"]),
+			("storm_surge", ["wx-storm-surge-warning", "wx-storm-surge-warning", "wx-storm-surge-watch", "wx-storm-surge-advisory", "wx-storm-surge-advisory", "wx-storm-surge-advisory"]),
+			("tsunami", ["wx-tsunami-warning", "wx-tsunami-warning", "wx-tsunami-watch", "wx-tsunami-advisory", "wx-tsunami-advisory", "wx-tsunami-advisory"]),
+			("high_surf", ["wx-high-surf-warning", "wx-high-surf-warning", "wx-high-surf-watch", "wx-high-surf-advisory", "wx-rip-current", "wx-rip-current"]),
+			("marine", ["wx-storm-warning", "wx-storm-warning", "wx-storm-watch", "wx-small-craft-advisory", "wx-high-seas", "wx-high-seas"]),
+			("avalanche", ["wx-avalanche-warning", "wx-avalanche-warning", "wx-avalanche-warning", "wx-avalanche-warning", "wx-avalanche-warning", "wx-avalanche-warning"]),
+			("civil_emergency", ["wx-civil-emergency", "wx-civil-emergency", "wx-civil-emergency", "wx-civil-emergency", "wx-civil-emergency", "wx-civil-emergency"]),
+			("test", ["wx-test", "wx-test", "wx-test", "wx-test", "wx-test", "wx-test"]),
+			("general", ["wx-general", "wx-general", "wx-general", "wx-general-adivisory", "wx-general", "wx-general"]),
+		];
+
+		/// <summary>One colour per alert level: Emergency and Warning red, Watch orange, Advisory and Statement blue, Other black.</summary>
+		public static short WeatherColorOf(short levelId) => levelId switch
+		{
+			WeatherAlertLevel.Emergency or WeatherAlertLevel.Warning => MapIconColor.Red,
+			WeatherAlertLevel.Watch => MapIconColor.Orange,
+			WeatherAlertLevel.Advisory or WeatherAlertLevel.Statement => MapIconColor.Blue,
+			WeatherAlertLevel.Other => MapIconColor.Black,
+			_ => throw new ArgumentOutOfRangeException(nameof(levelId)),
+		};
+
 		public static IReadOnlyList<Slot> All { get; } = Build();
 
 		private static List<Slot> Build()
@@ -74,6 +120,22 @@ namespace api_server.MapIcons
 			{
 				slots.Add(new Slot(MapIconCategory.AssetAlert, kind, null, code, color));
 			}
+			// Weather: an exact row per kind and level (so the colour follows the level; a kind-only row would beat every level row), then a row per level
+			// for an alert kind with no map icon kind, then one for the whole category. The levels are Emergency to Other, ids 1 to 6.
+			foreach (var (kindKey, codes) in WeatherIcons)
+			{
+				var kindId = MapIconWeatherCatalog.KindId(MapIconWeatherCatalog.Kinds.Single(k => k.Key == kindKey).AlertKindId);
+				for (var i = 0; i < MapIconWeatherCatalog.Levels.Count; i++)
+				{
+					var level = MapIconWeatherCatalog.Levels[i].LevelId;
+					slots.Add(new Slot(MapIconCategory.Weather, kindId, MapIconWeatherCatalog.StateId(level), codes[i], WeatherColorOf(level)));
+				}
+			}
+			foreach (var (level, _, _) in MapIconWeatherCatalog.Levels)
+			{
+				slots.Add(new Slot(MapIconCategory.Weather, null, MapIconWeatherCatalog.StateId(level), WeatherFallbackIconCode, WeatherColorOf(level)));
+			}
+			slots.Add(new Slot(MapIconCategory.Weather, null, null, WeatherFallbackIconCode, MapIconColor.Black));
 			return slots;
 		}
 	}
@@ -189,6 +251,13 @@ namespace api_server.MapIcons
 
 			var toCreate = new List<(MapIconDefaults.Slot, int)>();
 			var problems = new List<string>();
+			if (icons.Count == 0)
+			{
+				// An empty library: say it once instead of once per code. Importing the pack (POST /api/map-icons/import) comes first.
+				problems.Add($"The icon pack is not imported: none of the {codes.Count} icons the defaults name is in the library. Import the pack, then run the seed again.");
+				var already = MapIconDefaults.All.Count(s => existing.Contains((s.CategoryId, s.KindId, s.StateId)));
+				return new Plan(toCreate, already, problems);
+			}
 			var existingCount = 0;
 			foreach (var slot in MapIconDefaults.All)
 			{

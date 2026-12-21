@@ -38,8 +38,8 @@ namespace db_model.WeatherAlerts
         /// <summary><see cref="WeatherAlertEventKindStatus"/> value.</summary>
         public short StatusId { get; set; } = WeatherAlertEventKindStatus.Active;
         /// <summary>
-        /// The map icon kind of this hazard. Filled by the later icon work; deliberately a plain column without a foreign key
-        /// (the map icon tables are not touched by the weather feed).
+        /// The map icon kind of this hazard: <c>200 + Id</c> for the seeded kinds (<see cref="db_model.MapIcons.MapIconWeatherCatalog"/>); null for a kind added
+        /// later until its map icon kind is added. Deliberately a plain column without a foreign key (the map icon tables are not touched by the weather feed).
         /// </summary>
         public short? MapIconKindId { get; set; }
         public DateTime LatestUpdate { get; set; }

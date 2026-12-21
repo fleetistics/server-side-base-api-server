@@ -34,7 +34,7 @@ public sealed class MapIconsSchemaTests : IAsyncLifetime
             await db.Set<MapIconState>().CountAsync(),
             await db.Set<MapIconChangeAction>().CountAsync(),
         });
-        counts.ShouldBe([2, 4, 5, 12, 4, 11]);
+        counts.ShouldBe([2, 4, 5, 35, 10, 11]);   // kinds: 10 assets, 2 asset alerts, 23 weather; states: 4 assets, 6 weather
 
         var colors = await _fixture.QueryDbAsync(db => db.Set<MapIconColor>().OrderBy(c => c.SortOrder).Select(c => c.Hex).ToListAsync());
         colors.ShouldBe(["#1565c0", "#ef7d00", "#d32f2f", "#111111"]);

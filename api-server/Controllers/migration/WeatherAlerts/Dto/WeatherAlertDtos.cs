@@ -81,6 +81,8 @@ namespace api_server.WeatherAlerts
 		public string? ToolTip { get; set; }
 		/// <summary>The map icon kind of this hazard, when one is assigned (the icon library work); null otherwise.</summary>
 		public short? MapIconKindId { get; set; }
+		/// <summary>The key of that map icon kind (<c>tornado</c>), the name the portal's icon resolver looks the kind up by; omitted when there is no map icon kind.</summary>
+		public string? MapIconKindKey { get; set; }
 	}
 
 	public class WeatherAlertLevelRefDto
@@ -89,6 +91,10 @@ namespace api_server.WeatherAlerts
 		public required string Name { get; set; }
 		/// <summary>Hex colour (#RRGGBB) of the level: the colour the alert is drawn in. Fixed in the server code; the level table has no colour column.</summary>
 		public required string Color { get; set; }
+		/// <summary>The map icon state of this level (the weather category's state, <c>200 + Id</c>); omitted when the state is not in the catalog yet.</summary>
+		public short? MapIconStateId { get; set; }
+		/// <summary>The key of that map icon state (<c>warning</c>), the name the portal's icon resolver looks the state up by.</summary>
+		public string? MapIconStateKey { get; set; }
 	}
 
 	public class WeatherAlertSeverityRefDto

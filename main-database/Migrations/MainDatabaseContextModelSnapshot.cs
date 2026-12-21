@@ -6088,6 +6088,213 @@ namespace main_database.Migrations
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Engine fault",
                             SortOrder = (short)2
+                        },
+                        new
+                        {
+                            Id = (short)201,
+                            CategoryId = (short)3,
+                            Key = "tornado",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tornado",
+                            SortOrder = (short)1
+                        },
+                        new
+                        {
+                            Id = (short)202,
+                            CategoryId = (short)3,
+                            Key = "severe_thunderstorm",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Severe Thunderstorm",
+                            SortOrder = (short)2
+                        },
+                        new
+                        {
+                            Id = (short)203,
+                            CategoryId = (short)3,
+                            Key = "lightning",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Lightning",
+                            SortOrder = (short)3
+                        },
+                        new
+                        {
+                            Id = (short)204,
+                            CategoryId = (short)3,
+                            Key = "rain",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Rain",
+                            SortOrder = (short)4
+                        },
+                        new
+                        {
+                            Id = (short)205,
+                            CategoryId = (short)3,
+                            Key = "flood",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Flood",
+                            SortOrder = (short)5
+                        },
+                        new
+                        {
+                            Id = (short)206,
+                            CategoryId = (short)3,
+                            Key = "winter_storm",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Winter Storm / Snow & Ice",
+                            SortOrder = (short)6
+                        },
+                        new
+                        {
+                            Id = (short)207,
+                            CategoryId = (short)3,
+                            Key = "freeze",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Freeze / Frost",
+                            SortOrder = (short)7
+                        },
+                        new
+                        {
+                            Id = (short)208,
+                            CategoryId = (short)3,
+                            Key = "cold",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Cold",
+                            SortOrder = (short)8
+                        },
+                        new
+                        {
+                            Id = (short)209,
+                            CategoryId = (short)3,
+                            Key = "heat",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Heat",
+                            SortOrder = (short)9
+                        },
+                        new
+                        {
+                            Id = (short)210,
+                            CategoryId = (short)3,
+                            Key = "wind",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Wind",
+                            SortOrder = (short)10
+                        },
+                        new
+                        {
+                            Id = (short)211,
+                            CategoryId = (short)3,
+                            Key = "fog",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fog",
+                            SortOrder = (short)11
+                        },
+                        new
+                        {
+                            Id = (short)212,
+                            CategoryId = (short)3,
+                            Key = "dust",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Dust",
+                            SortOrder = (short)12
+                        },
+                        new
+                        {
+                            Id = (short)213,
+                            CategoryId = (short)3,
+                            Key = "smoke",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Smoke / Air Quality",
+                            SortOrder = (short)13
+                        },
+                        new
+                        {
+                            Id = (short)214,
+                            CategoryId = (short)3,
+                            Key = "fire",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fire",
+                            SortOrder = (short)14
+                        },
+                        new
+                        {
+                            Id = (short)215,
+                            CategoryId = (short)3,
+                            Key = "hurricane",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Hurricane / Tropical",
+                            SortOrder = (short)15
+                        },
+                        new
+                        {
+                            Id = (short)216,
+                            CategoryId = (short)3,
+                            Key = "storm_surge",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Storm Surge",
+                            SortOrder = (short)16
+                        },
+                        new
+                        {
+                            Id = (short)217,
+                            CategoryId = (short)3,
+                            Key = "tsunami",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Tsunami",
+                            SortOrder = (short)17
+                        },
+                        new
+                        {
+                            Id = (short)218,
+                            CategoryId = (short)3,
+                            Key = "high_surf",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "High Surf / Rip Current",
+                            SortOrder = (short)18
+                        },
+                        new
+                        {
+                            Id = (short)219,
+                            CategoryId = (short)3,
+                            Key = "marine",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Marine",
+                            SortOrder = (short)19
+                        },
+                        new
+                        {
+                            Id = (short)220,
+                            CategoryId = (short)3,
+                            Key = "avalanche",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Avalanche",
+                            SortOrder = (short)20
+                        },
+                        new
+                        {
+                            Id = (short)221,
+                            CategoryId = (short)3,
+                            Key = "civil_emergency",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Civil Emergency",
+                            SortOrder = (short)21
+                        },
+                        new
+                        {
+                            Id = (short)222,
+                            CategoryId = (short)3,
+                            Key = "test",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Test",
+                            SortOrder = (short)22
+                        },
+                        new
+                        {
+                            Id = (short)223,
+                            CategoryId = (short)3,
+                            Key = "general",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "General",
+                            SortOrder = (short)23
                         });
                 });
 
@@ -6165,6 +6372,60 @@ namespace main_database.Migrations
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Offline",
                             SortOrder = (short)4
+                        },
+                        new
+                        {
+                            Id = (short)201,
+                            CategoryId = (short)3,
+                            Key = "emergency",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Emergency",
+                            SortOrder = (short)1
+                        },
+                        new
+                        {
+                            Id = (short)202,
+                            CategoryId = (short)3,
+                            Key = "warning",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Warning",
+                            SortOrder = (short)2
+                        },
+                        new
+                        {
+                            Id = (short)203,
+                            CategoryId = (short)3,
+                            Key = "watch",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Watch",
+                            SortOrder = (short)3
+                        },
+                        new
+                        {
+                            Id = (short)204,
+                            CategoryId = (short)3,
+                            Key = "advisory",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Advisory",
+                            SortOrder = (short)4
+                        },
+                        new
+                        {
+                            Id = (short)205,
+                            CategoryId = (short)3,
+                            Key = "statement",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Statement",
+                            SortOrder = (short)5
+                        },
+                        new
+                        {
+                            Id = (short)206,
+                            CategoryId = (short)3,
+                            Key = "other",
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Other",
+                            SortOrder = (short)6
                         });
                 });
 
@@ -9287,6 +9548,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)1,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)201,
                             Name = "Tornado",
                             StatusId = (short)1,
                             ToolTip = "Tornado warnings and watches"
@@ -9295,6 +9557,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)2,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)202,
                             Name = "Severe Thunderstorm",
                             StatusId = (short)1,
                             ToolTip = "Severe thunderstorms: hail, damaging wind"
@@ -9303,6 +9566,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)3,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)203,
                             Name = "Lightning",
                             StatusId = (short)1,
                             ToolTip = "Lightning"
@@ -9311,6 +9575,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)4,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)204,
                             Name = "Rain",
                             StatusId = (short)1,
                             ToolTip = "Heavy rain"
@@ -9319,6 +9584,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)5,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)205,
                             Name = "Flood",
                             StatusId = (short)1,
                             ToolTip = "Flash, river, coastal and lakeshore flooding"
@@ -9327,6 +9593,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)6,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)206,
                             Name = "Winter Storm / Snow & Ice",
                             StatusId = (short)1,
                             ToolTip = "Snow, blizzard, ice storm, freezing rain, snow squall"
@@ -9335,6 +9602,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)7,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)207,
                             Name = "Freeze / Frost",
                             StatusId = (short)1,
                             ToolTip = "Freeze and frost"
@@ -9343,6 +9611,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)8,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)208,
                             Name = "Cold",
                             StatusId = (short)1,
                             ToolTip = "Extreme cold"
@@ -9351,6 +9620,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)9,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)209,
                             Name = "Heat",
                             StatusId = (short)1,
                             ToolTip = "Extreme heat"
@@ -9359,6 +9629,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)10,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)210,
                             Name = "Wind",
                             StatusId = (short)1,
                             ToolTip = "High wind"
@@ -9367,6 +9638,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)11,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)211,
                             Name = "Fog",
                             StatusId = (short)1,
                             ToolTip = "Dense and freezing fog"
@@ -9375,6 +9647,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)12,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)212,
                             Name = "Dust",
                             StatusId = (short)1,
                             ToolTip = "Blowing dust, dust storms, ashfall"
@@ -9383,6 +9656,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)13,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)213,
                             Name = "Smoke / Air Quality",
                             StatusId = (short)1,
                             ToolTip = "Smoke, air quality and air stagnation"
@@ -9391,6 +9665,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)14,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)214,
                             Name = "Fire",
                             StatusId = (short)1,
                             ToolTip = "Fire weather and fires"
@@ -9399,6 +9674,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)15,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)215,
                             Name = "Hurricane / Tropical",
                             StatusId = (short)1,
                             ToolTip = "Hurricanes, typhoons and tropical storms"
@@ -9407,6 +9683,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)16,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)216,
                             Name = "Storm Surge",
                             StatusId = (short)1,
                             ToolTip = "Storm surge"
@@ -9415,6 +9692,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)17,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)217,
                             Name = "Tsunami",
                             StatusId = (short)1,
                             ToolTip = "Tsunami"
@@ -9423,6 +9701,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)18,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)218,
                             Name = "High Surf / Rip Current",
                             StatusId = (short)1,
                             ToolTip = "High surf, rip currents, beach hazards"
@@ -9431,6 +9710,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)19,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)219,
                             Name = "Marine",
                             StatusId = (short)1,
                             ToolTip = "Marine products: gale, storm, small craft, hazardous seas"
@@ -9439,6 +9719,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)20,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)220,
                             Name = "Avalanche",
                             StatusId = (short)1,
                             ToolTip = "Avalanche"
@@ -9447,6 +9728,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)21,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)221,
                             Name = "Civil Emergency",
                             StatusId = (short)1,
                             ToolTip = "Civil emergencies, evacuations, missing children, hazardous materials"
@@ -9455,6 +9737,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)22,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)222,
                             Name = "Test",
                             StatusId = (short)1,
                             ToolTip = "Test messages"
@@ -9463,6 +9746,7 @@ namespace main_database.Migrations
                         {
                             Id = (short)23,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MapIconKindId = (short)223,
                             Name = "General",
                             StatusId = (short)1,
                             ToolTip = "Everything not mapped to a hazard yet"

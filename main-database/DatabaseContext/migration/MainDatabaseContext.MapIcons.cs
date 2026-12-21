@@ -81,6 +81,11 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new MapIconKind { Id = MapIconKind.Other, CategoryId = MapIconCategory.Assets, Key = "other", Name = "Other", SortOrder = 10 },
 					new MapIconKind { Id = MapIconKind.LowBattery, CategoryId = MapIconCategory.AssetAlert, Key = "low_battery", Name = "Low battery", SortOrder = 1 },
 					new MapIconKind { Id = MapIconKind.EngineFault, CategoryId = MapIconCategory.AssetAlert, Key = "engine_fault", Name = "Engine fault", SortOrder = 2 });
+				// The weather category: one kind per weather alert kind (200 + its id), see MapIconWeatherCatalog.
+				entity.HasData(MapIconWeatherCatalog.Kinds.Select(k => new MapIconKind
+				{
+					Id = MapIconWeatherCatalog.KindId(k.AlertKindId), CategoryId = MapIconCategory.Weather, Key = k.Key, Name = k.Name, SortOrder = k.AlertKindId,
+				}));
 			});
 
 			modelBuilder.Entity<MapIconState>(entity =>
@@ -98,6 +103,11 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new MapIconState { Id = MapIconState.Idle, CategoryId = MapIconCategory.Assets, Key = "idle", Name = "Idle", SortOrder = 2 },
 					new MapIconState { Id = MapIconState.Parked, CategoryId = MapIconCategory.Assets, Key = "parked", Name = "Parked", SortOrder = 3 },
 					new MapIconState { Id = MapIconState.Offline, CategoryId = MapIconCategory.Assets, Key = "offline", Name = "Offline", SortOrder = 4 });
+				// The weather category: one state per weather alert level (200 + its id).
+				entity.HasData(MapIconWeatherCatalog.Levels.Select(l => new MapIconState
+				{
+					Id = MapIconWeatherCatalog.StateId(l.LevelId), CategoryId = MapIconCategory.Weather, Key = l.Key, Name = l.Name, SortOrder = l.LevelId,
+				}));
 			});
 
 			modelBuilder.Entity<MapIconChangeAction>(entity =>

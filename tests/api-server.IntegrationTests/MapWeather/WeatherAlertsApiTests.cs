@@ -67,6 +67,33 @@ public sealed class WeatherAlertsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Refs_CarryTheMapIconKeysOfEveryKindAndLevel()
+    {
+        var companyId = await CreateCompanyAsync();
+        var (client, _) = await ClientForAsync(companyId);
+
+        using var json = JsonDocument.Parse(await (await client.GetAsync("/api/weather-alerts/refs")).Content.ReadAsStringAsync());
+
+        var kinds = json.RootElement.GetProperty("Kinds").EnumerateArray().ToList();
+        kinds.Count.ShouldBe(23);
+        foreach (var kind in kinds)
+        {
+            var id = kind.GetProperty("Id").GetInt16();
+            kind.GetProperty("MapIconKindId").GetInt16().ShouldBe((short)(200 + id));
+            kind.GetProperty("MapIconKindKey").GetString().ShouldBe(db_model.MapIcons.MapIconWeatherCatalog.Kinds.Single(k => k.AlertKindId == id).Key);
+        }
+        var levels = json.RootElement.GetProperty("Levels").EnumerateArray().ToList();
+        levels.Count.ShouldBe(6);
+        foreach (var level in levels)
+        {
+            var id = level.GetProperty("Id").GetInt16();
+            level.GetProperty("MapIconStateId").GetInt16().ShouldBe((short)(200 + id));
+            level.GetProperty("MapIconStateKey").GetString().ShouldBe(db_model.MapIcons.MapIconWeatherCatalog.Levels.Single(l => l.LevelId == id).Key);
+        }
+        levels.Single(l => l.GetProperty("Id").GetInt16() == WeatherAlertLevel.Warning).GetProperty("MapIconStateKey").GetString().ShouldBe("warning");
+    }
+
+    [Fact]
     public async Task Areas_AreOneFeatureCollectionOfTheActiveShapes_WithOnlyIdAndVersion_MarineFlagAndETag()
     {
         var companyId = await CreateCompanyAsync();

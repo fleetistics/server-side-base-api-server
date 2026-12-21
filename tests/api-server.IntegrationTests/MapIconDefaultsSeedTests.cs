@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using api_server.MapIcons;
 using db_model.MapIcons;
+using db_model.WeatherAlerts;
 using mf.aiApi.mainDatabase.DatabaseContext;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -101,11 +102,14 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
     // ---- the list itself ----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheListHasThe38ApprovedSlotsWithNoDuplicateSlot()
+    public void TheListHasThe183ApprovedSlotsWithNoDuplicateSlot()
     {
-        MapIconDefaults.All.Count.ShouldBe(38);
-        MapIconDefaults.All.Select(s => (s.CategoryId, s.KindId, s.StateId)).Distinct().Count().ShouldBe(38);
-        AllCodes.Length.ShouldBe(14);
+        // 38 for the assets and their badges, 145 for the weather (companyMapWeatherIcons_plan.md section 2.5)
+        MapIconDefaults.All.Count.ShouldBe(183);
+        MapIconDefaults.All.Select(s => (s.CategoryId, s.KindId, s.StateId)).Distinct().Count().ShouldBe(183);
+        MapIconDefaults.All.Count(s => s.CategoryId == MapIconCategory.Weather).ShouldBe(145);
+        MapIconDefaults.All.Count(s => s.CategoryId != MapIconCategory.Weather).ShouldBe(38);
+        AllCodes.Length.ShouldBe(70);   // 14 + the 56 weather drawings
         MapIconDefaults.All.Count(s => s.KindId == null && s.CategoryId == MapIconCategory.Assets).ShouldBe(4);
         MapIconDefaults.All.Count(s => s.CategoryId == MapIconCategory.AssetAlert).ShouldBe(2);
         // Motorcycle and Other have no icon of their own yet
@@ -130,7 +134,7 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
     // ---- seeding ----------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task WithAnEmptyLibraryNothingIsCreatedAndEachMissingIconIsReportedOnce()
+    public async Task WithAnEmptyLibraryNothingIsCreatedAndTheMissingPackIsReportedOnce()
     {
         var client = await OwnerAsync();
 
@@ -139,13 +143,17 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await JsonOf(response);
         Prop(body, "created").GetArrayLength().ShouldBe(0);
-        Prop(body, "problems").GetArrayLength().ShouldBe(AllCodes.Length);
+        // not one line per icon: a single clear line that the pack is not imported
+        var problems = Prop(body, "problems").EnumerateArray().Select(p => p.GetString()).ToList();
+        problems.Count.ShouldBe(1);
+        problems[0]!.ShouldContain("not imported");
+        problems[0]!.ShouldContain("70");
         (await PlatformRowsAsync()).ShouldBe(0);
         (await PlatformVersionAsync()).ShouldBe(0);
     }
 
     [Fact]
-    public async Task DryRunSaysWhatWouldBeCreatedAndWritesNothingThenTheRealRunCreatesAll38()
+    public async Task DryRunSaysWhatWouldBeCreatedAndWritesNothingThenTheRealRunCreatesAll183()
     {
         var client = await OwnerAsync();
         await ImportAsync(client, AllCodes);
@@ -157,17 +165,17 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
         var real = await JsonOf(await client.PostAsync(Url, null));
 
         Prop(dry, "dryRun").GetBoolean().ShouldBeTrue();
-        Prop(dry, "created").GetArrayLength().ShouldBe(38);
+        Prop(dry, "created").GetArrayLength().ShouldBe(183);
         rowsAfterDry.ShouldBe(0);
         versionAfterDry.ShouldBe(versionBefore);
 
         Prop(real, "dryRun").GetBoolean().ShouldBeFalse();
-        Prop(real, "created").GetArrayLength().ShouldBe(38);
+        Prop(real, "created").GetArrayLength().ShouldBe(183);
         Prop(real, "existing").GetInt32().ShouldBe(0);
         Prop(real, "problems").GetArrayLength().ShouldBe(0);
-        (await PlatformRowsAsync()).ShouldBe(38);
+        (await PlatformRowsAsync()).ShouldBe(183);
         (await PlatformVersionAsync()).ShouldBe(versionBefore + 1);   // one bump for the whole seed
-        (await Db(db => db.Set<MapIconChangeLog>().CountAsync(l => l.ActionId == MapIconChangeAction.AssignmentSet))).ShouldBe(38);
+        (await Db(db => db.Set<MapIconChangeLog>().CountAsync(l => l.ActionId == MapIconChangeAction.AssignmentSet))).ShouldBe(183);
     }
 
     [Fact]
@@ -192,6 +200,16 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
         rows.ShouldContain((MapIconCategory.AssetAlert, (short?)MapIconKind.EngineFault, (short?)null, "cc-check-engine", MapIconColor.Red, (int?)_fixture.TestUserId));
         rows.Count(r => r.KindId == MapIconKind.Phone).ShouldBe(4);
         rows.Any(r => r.KindId is MapIconKind.Motorcycle or MapIconKind.Other).ShouldBeFalse();
+
+        // the weather rows: the drawing and the colour of the level, for an exact pair, a level on its own and the category
+        var tornado = MapIconWeatherCatalog.KindId(WeatherAlertEventKind.Tornado);
+        var user = (int?)_fixture.TestUserId;
+        rows.ShouldContain((MapIconCategory.Weather, (short?)tornado, (short?)MapIconWeatherCatalog.StateId(WeatherAlertLevel.Warning), "wx-tornado-warning", MapIconColor.Red, user));
+        rows.ShouldContain((MapIconCategory.Weather, (short?)tornado, (short?)MapIconWeatherCatalog.StateId(WeatherAlertLevel.Watch), "wx-tornado-watch", MapIconColor.Orange, user));
+        rows.ShouldContain((MapIconCategory.Weather, (short?)tornado, (short?)MapIconWeatherCatalog.StateId(WeatherAlertLevel.Advisory), "wx-tornado", MapIconColor.Blue, user));
+        rows.ShouldContain((MapIconCategory.Weather, (short?)null, (short?)MapIconWeatherCatalog.StateId(WeatherAlertLevel.Other), "wx-weather", MapIconColor.Black, user));
+        rows.ShouldContain((MapIconCategory.Weather, (short?)null, (short?)null, "wx-weather", MapIconColor.Black, user));
+        rows.Count(r => r.CategoryId == MapIconCategory.Weather).ShouldBe(145);
     }
 
     [Fact]
@@ -206,8 +224,8 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
         var again = await JsonOf(await client.PostAsync(Url, null));
 
         Prop(again, "created").GetArrayLength().ShouldBe(0);
-        Prop(again, "existing").GetInt32().ShouldBe(38);
-        (await PlatformRowsAsync()).ShouldBe(38);
+        Prop(again, "existing").GetInt32().ShouldBe(183);
+        (await PlatformRowsAsync()).ShouldBe(183);
         (await PlatformVersionAsync()).ShouldBe(version);
         (await Db(db => db.Set<MapIconChangeLog>().CountAsync())).ShouldBe(logRows);
     }
@@ -228,11 +246,11 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
         var response = await JsonOf(await client.PostAsync(Url, null));
 
         Prop(response, "created").GetArrayLength().ShouldBe(1);
-        Prop(response, "existing").GetInt32().ShouldBe(37);
+        Prop(response, "existing").GetInt32().ShouldBe(182);
         var car = await Db(db => db.Set<MapIconAssignment>().SingleAsync(a => a.CompanyId == null && a.KindId == MapIconKind.Car && a.StateId == MapIconState.Idle));
         car.IconId.ShouldBe(otherId);
         car.ColorId.ShouldBe(MapIconColor.Black);
-        (await PlatformRowsAsync()).ShouldBe(38);
+        (await PlatformRowsAsync()).ShouldBe(183);
         (await PlatformVersionAsync()).ShouldBe(version + 1);
     }
 
@@ -244,17 +262,38 @@ public sealed class MapIconDefaultsSeedTests : IAsyncLifetime
 
         var response = await JsonOf(await client.PostAsync(Url, null));
 
-        Prop(response, "created").GetArrayLength().ShouldBe(34);   // the four Bus rows are left out
+        Prop(response, "created").GetArrayLength().ShouldBe(179);   // the four Bus rows are left out
         var problems = Prop(response, "problems").EnumerateArray().Select(p => p.GetString()).ToList();
         problems.Count.ShouldBe(1);
         problems[0]!.ShouldContain("cc-bus");
-        (await PlatformRowsAsync()).ShouldBe(34);
+        (await PlatformRowsAsync()).ShouldBe(179);
 
         // after the pack is complete a second run adds exactly the missing four
         await ImportAsync(client, AllCodes);
         var second = await JsonOf(await client.PostAsync(Url, null));
         Prop(second, "created").GetArrayLength().ShouldBe(4);
         Prop(second, "problems").GetArrayLength().ShouldBe(0);
-        (await PlatformRowsAsync()).ShouldBe(38);
+        (await PlatformRowsAsync()).ShouldBe(183);
+    }
+
+    [Fact]
+    public async Task AMissingWeatherDrawingLeavesOutOnlyItsOwnSlots_AndTheNextRunAddsThem()
+    {
+        var client = await OwnerAsync();
+        await ImportAsync(client, AllCodes.Where(c => c != "wx-tornado-warning"));
+
+        var response = await JsonOf(await client.PostAsync(Url, null));
+
+        // Tornado at Emergency and at Warning use that drawing; nothing else does
+        Prop(response, "created").GetArrayLength().ShouldBe(181);
+        var problems = Prop(response, "problems").EnumerateArray().Select(p => p.GetString()).ToList();
+        problems.Count.ShouldBe(1);
+        problems[0]!.ShouldContain("wx-tornado-warning");
+        (await PlatformRowsAsync()).ShouldBe(181);
+
+        await ImportAsync(client, AllCodes);
+        var second = await JsonOf(await client.PostAsync(Url, null));
+        Prop(second, "created").GetArrayLength().ShouldBe(2);
+        (await PlatformRowsAsync()).ShouldBe(183);
     }
 }

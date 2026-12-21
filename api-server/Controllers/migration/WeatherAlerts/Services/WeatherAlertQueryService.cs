@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using api_server.CompanyMap;
+using db_model.MapIcons;
 using db_model.WeatherAlerts;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -58,12 +59,30 @@ namespace api_server.WeatherAlerts
 				.Select(k => new WeatherAlertKindRefDto { Id = k.Id, Name = k.Name, ToolTip = k.ToolTip, MapIconKindId = k.MapIconKindId }).ToListAsync(cancellationToken);
 			var levels = await repository.GetQueryable<WeatherAlertLevel>().AsNoTracking().OrderBy(l => l.Id)
 				.Select(l => new { l.Id, l.Name }).ToListAsync(cancellationToken);
+			// The map icon keys come from the catalog tables, so a database where the icon catalog is not applied yet sends the ids it has and no keys.
+			var iconKindKeys = (await repository.GetQueryable<MapIconKind>(k => k.CategoryId == MapIconCategory.Weather).AsNoTracking()
+				.Select(k => new { k.Id, k.Key }).ToListAsync(cancellationToken)).ToDictionary(k => k.Id, k => k.Key);
+			var iconStateKeys = (await repository.GetQueryable<MapIconState>(s => s.CategoryId == MapIconCategory.Weather).AsNoTracking()
+				.Select(s => new { s.Id, s.Key }).ToListAsync(cancellationToken)).ToDictionary(s => s.Id, s => s.Key);
+			foreach (var kind in kinds)
+			{
+				kind.MapIconKindKey = kind.MapIconKindId is { } kindId ? iconKindKeys.GetValueOrDefault(kindId) : null;
+			}
 			var severities = await repository.GetQueryable<WeatherAlertSeverity>().AsNoTracking().OrderBy(s => s.Id)
 				.Select(s => new WeatherAlertSeverityRefDto { Id = s.Id, Name = s.Name, Color = s.Color }).ToListAsync(cancellationToken);
 			var dto = new WeatherAlertRefsDto
 			{
 				Kinds = kinds,
-				Levels = levels.Select(l => new WeatherAlertLevelRefDto { Id = l.Id, Name = l.Name, Color = LevelColours.GetValueOrDefault(l.Id, UnknownLevelColour) }).ToList(),
+				Levels = levels.Select(l =>
+				{
+					var stateId = MapIconWeatherCatalog.StateId(l.Id);
+					var known = iconStateKeys.TryGetValue(stateId, out var stateKey);
+					return new WeatherAlertLevelRefDto
+					{
+						Id = l.Id, Name = l.Name, Color = LevelColours.GetValueOrDefault(l.Id, UnknownLevelColour),
+						MapIconStateId = known ? stateId : null, MapIconStateKey = known ? stateKey : null,
+					};
+				}).ToList(),
 				Severities = severities,
 			};
 			var version = HashOf(JsonSerializer.Serialize(dto));
