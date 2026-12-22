@@ -122,7 +122,7 @@ A provider answer is one of three, never an empty object (M5):
 GeoProviderAnswer
   Outcome : Found | NotFound | Failed
   Places  : List<GeoPlace>     Found only, best first
-  Failure : Timeout | RateLimited | HttpError | BadAnswer | NotConfigured      Failed only, for logs and the breaker
+  Failure : Timeout | RateLimited | HttpError | BadAnswer | NotConfigured | Unauthorized | Rejected      Failed only, for logs and the breaker
 ```
 
 ### 4.2 Requests and places
@@ -227,6 +227,8 @@ For each eligible provider, in configured order:
 5. `NotFound` or `Failed` → go on.
 
 When the chain ends without an answer good enough: return the best place kept, else `NotFound` if any provider answered `NotFound`, else `Failed`. Every step is logged at debug level with provider, outcome and milliseconds; keys and full URLs are never logged.
+
+**What shows above debug level** (added 22 Dec): a refused key (401/403, `Unauthorized`) and a provider being switched off by its breaker are warnings; a provider answering again and a rejected request are information. A rejected request (400, 413, 414, 422, `Rejected`) does **not** count toward the breaker: it is the fault of the request, and one user's bad input must not switch a provider off for everyone.
 
 ## 6. Cache
 
@@ -414,7 +416,7 @@ Version 1 as built on branch `geocoding` in both worktrees (commons phases 1 to 
 **Library (`server-side-commons/exs.geocoding`):**
 
 - The memory cache is the library's own small `GeoMemoryCache<T>` on `TimeProvider` (10 minutes, size-limited), not `IMemoryCache`: the tests move the clock instead of sleeping, and a host's `AddMemoryCache()` size limit cannot collide with it.
-- A cached answer is used only when it is at least as fine as the request's `MinPrecision` (a cached city does not answer "street at least"). A `NotFound` is cached only when no provider of the chain failed (a failure must not become a day of "no address").
+- A cached answer is used only when it is at least as fine as the request's `MinPrecision` (a cached city does not answer "street at least"), or when the whole chain was asked without a failure and has nothing finer (added 22 Dec; otherwise a point on an open road was paid for again on every request). Such an answer is marked `final` in the durable store; one reached by the shorter Bulk chain is final for bulk callers only. A `NotFound` is cached only when no provider of the chain failed (a failure must not become a day of "no address").
 - Requests carry `GeoUsage` (Interactive or Bulk); bulk uses the `Bulk` chain and the daily `Bulk:MaxRequestsPerDay` budget, counted per UTC day.
 - A provider whose `MaxPrecision` is not finer than the best answer already kept is skipped (OpenWeather is not called when a street answer is in hand).
 - `GeocodingProviderOptions.QueueSeconds` (default 1) is new: how long a call may wait for a token of the provider's rate limiter before the provider counts as busy. Not in the section 8 JSON.
@@ -422,7 +424,7 @@ Version 1 as built on branch `geocoding` in both worktrees (commons phases 1 to 
 - A point inside the USA but within the border band goes to the global provider only; a point outside the USA never goes to Nominatim.
 - Adapters never log a URL or a key (only the exception type); every URL value is escaped with `Uri.EscapeDataString`; coordinates are `double`, formatted with the invariant culture (MF5 defects M1 to M6 are fixed, with tests).
 - `AddGeocoding(IConfiguration)` and `AddGeocoding(GeocodingOptions, env)`; one named `HttpClient` per provider (`geocoding:<name>`, no request logging); `TryAddSingleton` for the memory `IGeocodeCacheStore` so a host's store wins; a startup log that lists the providers and where each key comes from, never the key.
-- The library meter `exs.geocoding` counts `geocoding.provider.calls` and `geocoding.cache.hits`. Nothing exports it: the API's telemetry setup is `Program.cs` territory (open point 4).
+- The library meter `exs.geocoding` counts `geocoding.provider.calls` and `geocoding.cache.hits`. The API exports it since 22 Dec (`AddMeter(Geocoder.MeterName)` in `Program.cs`).
 - `server-side-commons/global.json` (a copy of the API's) opts the commons tests into the Microsoft.Testing.Platform runner, which the .NET 10 SDK requires for xunit.v3.
 
 **API (`server-side-base-api-server`):**

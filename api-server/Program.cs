@@ -325,6 +325,7 @@ try
         {
             metrics
                 .AddMeter(Telemetry.SourceName) // custom metrics (see core/Telemetry.cs)
+                .AddMeter(exs.Geocoding.Geocoder.MeterName) // address lookup: provider calls and cache hits
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation();
