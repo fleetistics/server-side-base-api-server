@@ -18,6 +18,7 @@ namespace db_model.AppStructure
 		/// <summary>On an item of a company's own menu copy: the item of the standard menu it was copied from. Null in the standard menu and for items the company added.</summary>
 		public int? SourceItemId { get; set; }
 
-		public DateTime LatestUpdate { get; set; }
+
+        public DateTime LatestUpdate { get; set; }
 	}
 }

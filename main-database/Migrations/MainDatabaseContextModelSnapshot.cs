@@ -760,6 +760,255 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.AiDevelopment.AiDesign", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("DesignKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ai_design", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.AiDesignFolder", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AiDesignId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("IsDefault")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiDesignId");
+
+                    b.ToTable("ai_design_folder", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.AiDesignUpdate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AiDesignId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("BriefDescriptionOfChanges")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DescriptionOfChanges")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LastDesignChangeHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LastDesignChangeLabel")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiDesignId");
+
+                    b.ToTable("ai_design_update", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.aidComponent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AiDesignId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AiDesignUpdateId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ComponentName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("UpdateKind")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiDesignId");
+
+                    b.HasIndex("AiDesignUpdateId");
+
+                    b.ToTable("aid_component", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.aidMenuItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AiDesignId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AiDesignUpdateId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ApplicationMenuItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Icon")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("ParentId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RouteKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<short>("UpdateKind")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiDesignId");
+
+                    b.HasIndex("AiDesignUpdateId");
+
+                    b.HasIndex("ApplicationMenuItemId");
+
+                    b.ToTable("aid_menu_item", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.aidRouteItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AiDesignId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AiDesignUpdateId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ComponentName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("RouteJsonParameters")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RouteKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("UpdateKind")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiDesignId");
+
+                    b.HasIndex("AiDesignUpdateId");
+
+                    b.ToTable("aid_route_item", (string)null);
+                });
+
             modelBuilder.Entity("db_model.AppStructure.ApplicationMenu", b =>
                 {
                     b.Property<int>("Id")
@@ -866,6 +1115,9 @@ namespace main_database.Migrations
                         .HasColumnType("smallint");
 
                     b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Ext_AiDesignScreenId")
                         .HasColumnType("text");
 
                     b.Property<bool?>("IsNotForMenu")
@@ -12883,6 +13135,74 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.AiDesignFolder", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.AiDesign", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.AiDesignUpdate", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.AiDesign", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.aidComponent", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.AiDesign", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AiDevelopment.AiDesignUpdate", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignUpdateId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.aidMenuItem", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.AiDesign", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AiDevelopment.AiDesignUpdate", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignUpdateId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AppStructure.ApplicationMenuItem", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationMenuItemId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.aidRouteItem", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.AiDesign", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AiDevelopment.AiDesignUpdate", null)
+                        .WithMany()
+                        .HasForeignKey("AiDesignUpdateId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 

@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Folder Include="AiDevelopment\refs\" />
     <Folder Include="Map\refs\" />
     <Folder Include="Auth\" />
   </ItemGroup>

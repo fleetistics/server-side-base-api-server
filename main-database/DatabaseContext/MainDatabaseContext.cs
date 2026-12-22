@@ -52,6 +52,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createWeatherAlertsModel(modelBuilder);
 			createGeocodingModel(modelBuilder);
 			createAuditLogsModel(modelBuilder);
+			createAiDevelopmentModel(modelBuilder);
 		}
 	}
 }
