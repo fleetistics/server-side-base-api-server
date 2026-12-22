@@ -33,7 +33,17 @@ try {
 
     Write-Host "Checking for pending EF Core model changes (main-database)..."
 
-    $output = & dotnet ef migrations has-pending-model-changes --project . --startup-project . 2>&1
+    # Build first and run `dotnet ef` with --no-build: when `dotnet ef` builds itself, a failure is
+    # reported only as "Build failed" and the compiler or file-lock error is lost.
+    $buildOutput = & dotnet build main-database.csproj --nologo 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $errorLines = @($buildOutput | ForEach-Object { "$_" } | Where-Object { $_ -match '(?i)\berror\b' } | Select-Object -Unique)
+        if ($errorLines.Count -eq 0) { $errorLines = @($buildOutput | ForEach-Object { "$_" }) }
+        $errorLines | ForEach-Object { Write-Host $_ }
+        throw "dotnet build of main-database failed - cannot check for pending model changes. See the errors above."
+    }
+
+    $output = & dotnet ef migrations has-pending-model-changes --project . --startup-project . --no-build 2>&1
     $exitCode = $LASTEXITCODE
     $outputText = ($output | Out-String)
 
@@ -50,7 +60,7 @@ try {
     $migrationName = Get-Date -Format 'yyyyMMddHHmmss'
     Write-Host "Pending model changes detected. Creating migration '$migrationName'..."
 
-    & dotnet ef migrations add $migrationName --project . --startup-project .
+    & dotnet ef migrations add $migrationName --project . --startup-project . --no-build
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet ef migrations add failed for '$migrationName'."
     }
