@@ -829,16 +829,12 @@ namespace main_database.Migrations
                     b.Property<int>("AiDesignId")
                         .HasColumnType("integer");
 
-                    b.Property<string>("BriefDescriptionOfChanges")
+                    b.Property<string>("ChangeLog")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<DateTime>("Date")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("DescriptionOfChanges")
-                        .IsRequired()
-                        .HasColumnType("text");
 
                     b.Property<string>("LastDesignChangeHash")
                         .IsRequired()
@@ -857,11 +853,52 @@ namespace main_database.Migrations
                     b.Property<short>("StatusId")
                         .HasColumnType("smallint");
 
+                    b.Property<string>("SummaryOfChanges")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AiDesignId");
 
                     b.ToTable("ai_design_update", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AiDevelopment.AidComponent2ApplicationPage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AidComponentId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("AidRouteItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApplicationPageId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AidComponentId");
+
+                    b.HasIndex("AidRouteItemId");
+
+                    b.HasIndex("ApplicationPageId");
+
+                    b.ToTable("aid_component2application_page", (string)null);
                 });
 
             modelBuilder.Entity("db_model.AiDevelopment.aidComponent", b =>
@@ -1009,6 +1046,88 @@ namespace main_database.Migrations
                     b.ToTable("aid_route_item", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.AppDevelopment.DevWorkItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("DevKind")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("dev_work_item", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AppDevelopment.DevWorkItem2AppPage", b =>
+                {
+                    b.Property<int>("DevWorkItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApplicationPageId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("RoleKind")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("DevWorkItemId", "ApplicationPageId");
+
+                    b.HasIndex("ApplicationPageId");
+
+                    b.ToTable("dev_work_item2app_page", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AppDevelopment.DevWorkItem2aidComponent", b =>
+                {
+                    b.Property<int>("DevWorkItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AidComponentId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("RoleKind")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("DevWorkItemId", "AidComponentId");
+
+                    b.HasIndex("AidComponentId");
+
+                    b.ToTable("dev_work_item2aid_component", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.AppDevelopment.DevWorkItem2aidRouteItem", b =>
+                {
+                    b.Property<int>("DevWorkItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AidRouteItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("RoleKind")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("DevWorkItemId", "AidRouteItemId");
+
+                    b.HasIndex("AidRouteItemId");
+
+                    b.ToTable("dev_work_item2aid_route_item", (string)null);
+                });
+
             modelBuilder.Entity("db_model.AppStructure.ApplicationMenu", b =>
                 {
                     b.Property<int>("Id")
@@ -1101,6 +1220,12 @@ namespace main_database.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AliasJsonParameters")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("AliasPageId")
+                        .HasColumnType("integer");
+
                     b.Property<short>("ClientApplicationId")
                         .HasColumnType("smallint");
 
@@ -1117,8 +1242,8 @@ namespace main_database.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
-                    b.Property<string>("Ext_AiDesignScreenId")
-                        .HasColumnType("text");
+                    b.Property<short>("DevKind")
+                        .HasColumnType("smallint");
 
                     b.Property<bool?>("IsNotForMenu")
                         .HasColumnType("boolean");
@@ -1136,10 +1261,15 @@ namespace main_database.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
                     b.Property<string>("Title")
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AliasPageId");
 
                     b.HasIndex("ClientApplicationId", "Path")
                         .IsUnique()
@@ -13156,6 +13286,26 @@ namespace main_database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("db_model.AiDevelopment.AidComponent2ApplicationPage", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.aidComponent", null)
+                        .WithMany()
+                        .HasForeignKey("AidComponentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AiDevelopment.aidRouteItem", null)
+                        .WithMany()
+                        .HasForeignKey("AidRouteItemId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("db_model.AppStructure.ApplicationPage", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.AiDevelopment.aidComponent", b =>
                 {
                     b.HasOne("db_model.AiDevelopment.AiDesign", null)
@@ -13204,6 +13354,59 @@ namespace main_database.Migrations
                         .HasForeignKey("AiDesignUpdateId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AppDevelopment.DevWorkItem2AppPage", b =>
+                {
+                    b.HasOne("db_model.AppStructure.ApplicationPage", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AppDevelopment.DevWorkItem", null)
+                        .WithMany()
+                        .HasForeignKey("DevWorkItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AppDevelopment.DevWorkItem2aidComponent", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.aidComponent", null)
+                        .WithMany()
+                        .HasForeignKey("AidComponentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AppDevelopment.DevWorkItem", null)
+                        .WithMany()
+                        .HasForeignKey("DevWorkItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AppDevelopment.DevWorkItem2aidRouteItem", b =>
+                {
+                    b.HasOne("db_model.AiDevelopment.aidRouteItem", null)
+                        .WithMany()
+                        .HasForeignKey("AidRouteItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.AppDevelopment.DevWorkItem", null)
+                        .WithMany()
+                        .HasForeignKey("DevWorkItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AppStructure.ApplicationPage", b =>
+                {
+                    b.HasOne("db_model.AppStructure.ApplicationPage", null)
+                        .WithMany()
+                        .HasForeignKey("AliasPageId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("db_model.Assets.AccessoryCatalogItem", b =>

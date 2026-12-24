@@ -25,6 +25,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				// A page is its file's path inside one client application.
 				entity.HasIndex(e => new { e.ClientApplicationId, e.Path }).IsUnique().HasDatabaseName("UX_application_page_path");
+				entity.HasIndex(e => e.AliasPageId);
+				entity.HasOne<ApplicationPage>().WithMany().HasForeignKey(e => e.AliasPageId).OnDelete(DeleteBehavior.SetNull);
 			});
 			modelBuilder.Entity<ApplicationMenu>(entity =>
 			{

@@ -53,6 +53,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createGeocodingModel(modelBuilder);
 			createAuditLogsModel(modelBuilder);
 			createAiDevelopmentModel(modelBuilder);
+			createAppDevelopmentModel(modelBuilder);
 		}
 	}
 }

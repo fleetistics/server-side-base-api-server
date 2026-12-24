@@ -14,8 +14,8 @@ namespace db_model.AiDevelopment
         public string LastDesignChangeLabel { get; set; }
         public string LastDesignChangeHash { get; set; }
 
-        public string BriefDescriptionOfChanges { get; set; }
-        public string DescriptionOfChanges { get; set; }
+        public string SummaryOfChanges { get; set; }
+        public string ChangeLog { get; set; }
         public DateTime LatestUpdate { get; set; }
     }
 }
