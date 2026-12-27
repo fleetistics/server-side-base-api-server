@@ -107,13 +107,21 @@ namespace api_server.BillingManagement
 		/// <summary>year when the unit ends in /yr (the rule of <see cref="DocumentRules.MonthlyOf"/>), else month.</summary>
 		public static string PeriodOf(string? unit) => unit != null && unit.Trim().EndsWith("/yr", StringComparison.OrdinalIgnoreCase) ? PeriodYear : PeriodMonth;
 
-		/// <summary>The first month from the start with no claim; null for a stopped charge.</summary>
-		public static DateOnly? NextBill(DateOnly startMonth, DateOnly? stoppedFrom, ICollection<DateOnly> claimedMonths)
+		/// <summary>The first month from the start with no claim and in no pause (a month once stopped is never billed); null for a stopped charge. Older plans have no pauses.</summary>
+		public static DateOnly? NextBill(DateOnly startMonth, DateOnly? stoppedFrom, ICollection<DateOnly> claimedMonths, IEnumerable<db_model.BillingManagement.BillingRecurringPause>? pauses = null)
 		{
 			if (stoppedFrom != null) return null;
 			var month = startMonth;
-			while (claimedMonths.Contains(month)) month = month.AddMonths(1);
-			return month;
+			while (true)
+			{
+				if (claimedMonths.Contains(month)) month = month.AddMonths(1);
+				else if (pauses?.FirstOrDefault(p => p.FromMonth <= month && (p.ToMonth == null || month < p.ToMonth)) is { } pause)
+				{
+					if (pause.ToMonth is not { } end) return null;
+					month = end;
+				}
+				else return month;
+			}
 		}
 
 		// ---- Payment issues ----

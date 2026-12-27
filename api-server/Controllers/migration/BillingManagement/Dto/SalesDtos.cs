@@ -260,7 +260,7 @@ namespace api_server.BillingManagement
 		public DateOnly? BillingStartDate { get; set; }
 		/// <summary>The first month the recurring run bills.</summary>
 		public DateOnly? StartMonth { get; set; }
-		/// <summary>False while the days from the start to the first billed month are not billed; null without a start.</summary>
+		/// <summary>False while the days from the start to the first billed month are still to be billed; null without a start, or when a stop or cancellation means they never are.</summary>
 		public bool? FirstDaysBilled { get; set; }
 		/// <summary>The month from which the recurring charge is stopped.</summary>
 		public DateOnly? StoppedFrom { get; set; }
