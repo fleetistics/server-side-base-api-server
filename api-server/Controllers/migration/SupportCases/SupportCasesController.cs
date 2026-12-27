@@ -60,7 +60,7 @@ namespace api_server.SupportCases
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> AddSupportCaseMessage([FromRoute] int number, [FromBody] SupportCaseMessageCreateDto body, CancellationToken cancellationToken)
 		{
-			var result = await mWrites.AddMessageAsync(CompanyId, UserId, number, body, cancellationToken);
+			var result = await mWrites.AddMessageAsync(CompanyId, UserId, number, body, false, cancellationToken);
 			return result.Outcome == SupportCaseOutcome.Done ? Ok(result.Message) : Answer(result);
 		}
 

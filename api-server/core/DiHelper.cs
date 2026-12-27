@@ -127,6 +127,7 @@ namespace api_server.core
 				.AddScoped<api_server.SupportCases.ISupportCasesService, api_server.SupportCases.SupportCasesService>()
 				.AddScoped<api_server.SupportCases.ISupportCaseWriteService, api_server.SupportCases.SupportCaseWriteService>()
 				.AddScoped<api_server.SupportCases.ISupportCaseFilesService, api_server.SupportCases.SupportCaseFilesService>()
+				.AddScoped<api_server.SupportCases.ISupportCaseAdminService, api_server.SupportCases.SupportCaseAdminService>()
 				.AddScoped<api_server.FormBuilder.IFormsService, api_server.FormBuilder.FormsService>()
 				.AddScoped<api_server.FormBuilder.IFormLogosService, api_server.FormBuilder.FormLogosService>()
 				.AddSingleton<api_server.FormBuilder.IFormLogoProcessor, api_server.FormBuilder.FormLogoProcessor>()

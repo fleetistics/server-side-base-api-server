@@ -102,7 +102,7 @@ namespace api_server.SupportCases
 		public DateTime CreationDate { get; set; }
 	}
 
-	public sealed class SupportCaseCreateDto
+	public class SupportCaseCreateDto
 	{
 		public string? ContactName { get; set; }
 		public string? Email { get; set; }
