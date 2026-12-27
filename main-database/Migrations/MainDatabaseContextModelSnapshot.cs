@@ -10611,6 +10611,298 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.ScheduledReports.ReportRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("Attempts")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("FinishedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateOnly?>("FromDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsManual")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("NextAttempt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("PeriodId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("PlannedTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PortalUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Problem")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<short>("ReportId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ReportName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("RequestedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RowCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ScheduleId")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateOnly?>("ToDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ZoneId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Id")
+                        .HasDatabaseName("IX_report_run_delivering")
+                        .HasFilter("\"StatusId\" = 2");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("CompanyId", "Id")
+                        .IsDescending(false, true);
+
+                    b.HasIndex("NextAttempt", "Id")
+                        .HasFilter("\"StatusId\" = 1");
+
+                    b.HasIndex("ScheduleId", "PlannedTime")
+                        .IsUnique()
+                        .HasFilter("NOT \"IsManual\"");
+
+                    b.HasIndex("CompanyId", "ScheduleId", "Id")
+                        .IsDescending(false, false, true);
+
+                    b.ToTable("report_run", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_report_run_report", "\"ReportId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_report_run_status", "\"StatusId\" BETWEEN 1 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.ScheduledReports.ReportRunRecipient", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("Attempts")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("EmailDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EmailRef")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<short>("EmailStatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("NextAttempt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Problem")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("RunId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("EmailStatusId", "Id")
+                        .HasFilter("\"EmailStatusId\" IN (1, 2, 3)");
+
+                    b.HasIndex("RunId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("report_run_recipient", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_report_run_recipient_status", "\"EmailStatusId\" BETWEEN 1 AND 6");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.ScheduledReports.ReportSchedule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("CadenceId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<TimeOnly>("LocalTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<short?>("MonthDay")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("NextRun")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("PauseReasonId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short?>("PeriodId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("PortalUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<short>("ReportId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("ResponsibleUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.Property<short?>("Weekday")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ZoneId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("NextRun")
+                        .HasFilter("\"StatusId\" = 1 AND \"DeletedDate\" IS NULL");
+
+                    b.HasIndex("ResponsibleUserId");
+
+                    b.HasIndex("CompanyId", "Id")
+                        .HasFilter("\"DeletedDate\" IS NULL");
+
+                    b.ToTable("report_schedule", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_report_schedule_cadence", "\"CadenceId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_report_schedule_month_day", "\"MonthDay\" BETWEEN 1 AND 28");
+
+                            t.HasCheckConstraint("CK_report_schedule_pause_reason", "\"PauseReasonId\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_report_schedule_period", "\"PeriodId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_report_schedule_report", "\"ReportId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_report_schedule_status", "\"StatusId\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_report_schedule_weekday", "\"Weekday\" BETWEEN 0 AND 6");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.ScheduledReports.ReportScheduleRecipient", b =>
+                {
+                    b.Property<int>("ScheduleId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ScheduleId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CompanyId", "UserId");
+
+                    b.ToTable("report_schedule_recipient", (string)null);
+                });
+
             modelBuilder.Entity("db_model.SupportCases.SupportCase", b =>
                 {
                     b.Property<int>("Id")
@@ -17862,6 +18154,89 @@ namespace main_database.Migrations
                     b.HasOne("db_model.SalesManagement.PipelineTemperature", null)
                         .WithMany()
                         .HasForeignKey("TemperatureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.ScheduledReports.ReportRun", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.ScheduledReports.ReportSchedule", null)
+                        .WithMany()
+                        .HasForeignKey("ScheduleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.ScheduledReports.ReportRunRecipient", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.ScheduledReports.ReportRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.ScheduledReports.ReportSchedule", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ResponsibleUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.ScheduledReports.ReportScheduleRecipient", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.ScheduledReports.ReportSchedule", null)
+                        .WithMany()
+                        .HasForeignKey("ScheduleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
