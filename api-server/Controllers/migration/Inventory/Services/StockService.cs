@@ -74,7 +74,8 @@ namespace api_server.Inventory
 				{
 					Item = i,
 					Name = p == null ? i.Name! : p.Name,
-					PartNumber = p == null ? i.PartNumber! : p.Sku.ToUpper(),
+					// The SKU's collation is non-deterministic, which LIKE cannot work with (the same in the two pickers).
+					PartNumber = p == null ? i.PartNumber! : EF.Functions.Collate(p.Sku, "default").ToUpper(),
 					Description = p == null ? i.Description : p.Description,
 					LocationName = l == null ? null : l.Name,
 					OrgUnitName = u == null ? null : u.Name,
@@ -415,7 +416,7 @@ namespace api_server.Inventory
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);
-				products = products.Where(p => EF.Functions.ILike(p.Name, like) || EF.Functions.ILike(p.Sku, like));
+				products = products.Where(p => EF.Functions.ILike(p.Name, like) || EF.Functions.ILike(EF.Functions.Collate(p.Sku, "default"), like));
 			}
 			return await (from p in products
 						  join c in repository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
@@ -481,7 +482,7 @@ namespace api_server.Inventory
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);
-				assets = assets.Where(a => EF.Functions.ILike(a.AssetCode, like) || (a.Make != null && EF.Functions.ILike(a.Make, like))
+				assets = assets.Where(a => EF.Functions.ILike(EF.Functions.Collate(a.AssetCode, "default"), like) || (a.Make != null && EF.Functions.ILike(a.Make, like))
 					|| (a.Model != null && EF.Functions.ILike(a.Model, like)) || (a.Vin != null && EF.Functions.ILike(a.Vin, like)));
 			}
 			var total = await assets.CountAsync(cancellationToken);

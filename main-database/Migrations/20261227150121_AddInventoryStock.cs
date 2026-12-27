@@ -279,8 +279,6 @@ namespace main_database.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
 
-
-            migrationBuilder.Sql("DROP FUNCTION IF EXISTS stock_movement_is_final();");
         }
     }
 }
