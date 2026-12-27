@@ -20,6 +20,7 @@ namespace api_server.Inventory
 				StockOutcome.ItemNotAdjustable => (StatusCodes.Status409Conflict, "A service or an archived item has no quantity to adjust."),
 				StockOutcome.StockLeft => (StatusCodes.Status409Conflict, "Remove the stock first."),
 				StockOutcome.UnitsOut => (StatusCodes.Status409Conflict, "Units are checked out. Return them first."),
+				StockOutcome.UnitsOnOrder => (StatusCodes.Status409Conflict, "Units are on order. Receive them or close the order first."),
 				StockOutcome.PartNumberTaken => (StatusCodes.Status409Conflict, "That part number is already used."),
 				StockOutcome.ProductAlreadyInStock => (StatusCodes.Status409Conflict, "This product is already in stock."),
 				StockOutcome.LocationNameTaken => (StatusCodes.Status409Conflict, "A location with this name exists."),
@@ -33,6 +34,11 @@ namespace api_server.Inventory
 				StockOutcome.AssemblyCodeTaken => (StatusCodes.Status409Conflict, "That code is already used."),
 				StockOutcome.CheckoutNotFound => (StatusCodes.Status404NotFound, "That check-out does not exist."),
 				StockOutcome.AlreadyReturned => (StatusCodes.Status409Conflict, "This was already returned."),
+				StockOutcome.OrderNotFound => (StatusCodes.Status404NotFound, "That order does not exist."),
+				StockOutcome.OrderStatus => (StatusCodes.Status409Conflict, "The order's status does not allow this."),
+				StockOutcome.OrderChanged => (StatusCodes.Status409Conflict, "Someone else changed this order. Load it again."),
+				StockOutcome.PricesChanged => (StatusCodes.Status409Conflict, "Prices have changed. Look at the new total and save again."),
+				StockOutcome.ItemArchived => (StatusCodes.Status409Conflict, "An item of the order is archived."),
 				_ => throw new InvalidOperationException($"No response for {outcome}."),
 			};
 			// Invalid is answered with the code every form reads.

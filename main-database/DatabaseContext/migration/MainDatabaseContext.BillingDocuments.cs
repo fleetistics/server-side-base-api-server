@@ -21,7 +21,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new BillingDocumentType { Id = BillingDocumentType.Quote, Name = "Quote", Prefix = "Q" },
 					new BillingDocumentType { Id = BillingDocumentType.Order, Name = "Order", Prefix = "SO" },
 					new BillingDocumentType { Id = BillingDocumentType.Invoice, Name = "Invoice", Prefix = "INV" },
-					new BillingDocumentType { Id = BillingDocumentType.Payment, Name = "Payment", Prefix = "PAY" });
+					new BillingDocumentType { Id = BillingDocumentType.Payment, Name = "Payment", Prefix = "PAY" },
+					new BillingDocumentType { Id = BillingDocumentType.PurchaseOrder, Name = "Purchase order", Prefix = "PO" });
 			});
 
 			modelBuilder.Entity<BillingDocumentStatus>(entity =>

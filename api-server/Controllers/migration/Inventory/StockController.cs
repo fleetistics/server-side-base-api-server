@@ -7,7 +7,7 @@ namespace api_server.Inventory
 	/// The stock of the company of the session; any signed-in user. What belongs to another company does not exist.
 	/// Errors: 400 <c>ValidationFailed</c>, <c>FileRejected</c>; 404 <c>StockItemNotFound</c>, <c>StockLocationNotFound</c>, <c>FileNotFound</c>, <c>FileMissing</c>;
 	/// 409 <c>ItemChanged</c>, <c>NotEnoughStock</c>, <c>ItemNotAdjustable</c>, <c>StockLeft</c>, <c>PartNumberTaken</c>, <c>ProductAlreadyInStock</c>,
-	/// <c>LocationNameTaken</c>, <c>UnitsOut</c>; 503 <c>FileStorageUnavailable</c>.
+	/// <c>LocationNameTaken</c>, <c>UnitsOut</c>, <c>UnitsOnOrder</c>; 503 <c>FileStorageUnavailable</c>.
 	/// </summary>
 	public class StockController(IStockService stock, IStockFilesService files) : InventoryController
 	{

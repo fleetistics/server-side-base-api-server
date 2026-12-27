@@ -39,6 +39,10 @@ namespace api_server.Inventory
 		Task<Dictionary<int, StockItemInfo>> ItemsAsync(int companyId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken);
 		/// <summary>The first items that can be checked out: not archived and not a service.</summary>
 		Task<List<CheckoutItemOptionDto>> CheckoutItemsAsync(int companyId, string? search, CancellationToken cancellationToken);
+		/// <summary>With ids: exactly those items, archived ones included. Without: the first ones that can be ordered, services among them.</summary>
+		Task<List<VendorOrderItemDto>> OrderItemsAsync(int companyId, IReadOnlyCollection<int>? ids, string? search, CancellationToken cancellationToken);
+		/// <summary>The name of a vendor the user can choose, or null.</summary>
+		Task<string?> VendorNameAsync(int companyId, int userId, int vendorId, CancellationToken cancellationToken);
 	}
 
 	public sealed partial class StockService(IRepository repository, IStockMovementService movements, IOrgAssetsService orgAssets, TimeProvider time) : IStockService
@@ -153,7 +157,7 @@ namespace api_server.Inventory
 		private static readonly string[] StatusNames = ["In Stock", "On Order", "On Backorder", "On Rental", "In Field"];
 		private static readonly string[] StateNames = ["NA", "Operational", "Out of Service", "End of Life"];
 
-		private static string CsvField(string? value)
+		internal static string CsvField(string? value)
 		{
 			var s = value ?? "";
 			if (s.Length > 0 && s[0] is '=' or '+' or '-' or '@' or '\t' or '\r') s = "'" + s;
@@ -341,6 +345,8 @@ namespace api_server.Inventory
 					// The item's row is locked, so no check-out can come in between.
 					if (toService && await CheckoutStock.UnitsOutAsync(repository, companyId, id, cancellationToken) is > 0 and var units)
 						return (new StockResult<StockItemDto>(StockOutcome.UnitsOut, Message: CheckoutStock.UnitsOutMessage(units)), false);
+					if (toService && item.Quantity != null && await VendorOrderStock.UnitsOnOrderAsync(repository, companyId, id, cancellationToken) is > 0 and var ordered)
+						return (new StockResult<StockItemDto>(StockOutcome.UnitsOnOrder, Message: VendorOrderStock.UnitsOnOrderMessage(ordered)), false);
 					if (toService && item.Quantity > 0) return (StockResult<StockItemDto>.Field("TypeId", $"Only an item without stock can become a service: {item.Quantity} on hand.", StockOutcome.StockLeft), false);
 					// A service has no quantity; an item that was one starts at nothing.
 					if (toService) item.Quantity = null;
@@ -367,6 +373,8 @@ namespace api_server.Inventory
 				if (archive == (item.ArchivedDate != null)) return (StockOutcome.Done, false);
 				if (archive && await CheckoutStock.UnitsOutAsync(repository, companyId, id, cancellationToken) is > 0 and var units)
 					return (new StockResult<StockItemDto>(StockOutcome.UnitsOut, Message: CheckoutStock.UnitsOutMessage(units)), false);
+				if (archive && item.Quantity != null && await VendorOrderStock.UnitsOnOrderAsync(repository, companyId, id, cancellationToken) is > 0 and var ordered)
+					return (new StockResult<StockItemDto>(StockOutcome.UnitsOnOrder, Message: VendorOrderStock.UnitsOnOrderMessage(ordered)), false);
 				if (archive && item.Quantity > 0) return (new StockResult<StockItemDto>(StockOutcome.StockLeft, Message: $"Remove the stock first: {item.Quantity} on hand."), false);
 				item.ArchivedDate = archive ? time.GetUtcNow().UtcDateTime : null;
 				item.Version++;

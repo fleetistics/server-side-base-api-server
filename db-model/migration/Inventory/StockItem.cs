@@ -35,6 +35,7 @@ namespace db_model.Inventory
 		public const short Slippage = 5;
 		public const short CheckOut = 6;
 		public const short CheckIn = 7;
+		public const short Order = 8;
 	}
 
 	public static class StockItemFileKind
