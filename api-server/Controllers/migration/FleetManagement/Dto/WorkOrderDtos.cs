@@ -18,6 +18,9 @@ namespace api_server.FleetManagement
 		public short? SourceId { get; set; }
 		public DateOnly? DueDate { get; set; }
 		public short StatusId { get; set; }
+		public bool IsOutOfService { get; set; }
+		/// <summary>The same value as the order's, so a row can be changed without loading the order.</summary>
+		public required string Version { get; set; }
 	}
 
 	public class WorkOrderPageDto
