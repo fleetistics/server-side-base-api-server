@@ -84,16 +84,31 @@ namespace api_server.BillingManagement
 				if (order.StatusId != BillingDocumentStatus.Open) return SalesResult<int>.Fail(SalesOutcome.OrderStatusChanged);
 				var items = await SalesProgress.ItemsAsync(mRepository, orderId, cancellationToken);
 				if (items.Any(i => i.Progress?.ShippedDate != null)) return SalesResult<int>.Fail(SalesOutcome.OrderShipped);
+				var now = mTime.GetUtcNow().UtcDateTime;
+				// Lock order: the order, then its invoice, then its charges. The automatic draft goes with the order; an issued invoice keeps it.
+				var draft = await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.SourceOrderId == orderId && d.StatusId == BillingDocumentStatus.Draft).AsNoTracking()
+					.Select(d => (int?)d.Id).FirstOrDefaultAsync(cancellationToken);
+				if (draft is { } invoiceId)
+				{
+					var voided = await mRepository.GetQueryable<BillingDocument>(d => d.Id == invoiceId && d.StatusId == BillingDocumentStatus.Draft && d.PaidAmount == 0)
+						.ExecuteUpdateAsync(s => s.SetProperty(d => d.StatusId, BillingDocumentStatus.Void).SetProperty(d => d.ClosedAt, (DateTime?)now).SetProperty(d => d.ClosedByUserId, (int?)userId).SetProperty(d => d.CancelReason, "Order cancelled"), cancellationToken);
+					if (voided != 1) return SalesResult<int>.Fail(SalesOutcome.OrderInvoiced);
+					mRepository.Create(new BillingDocumentEvent { DocumentId = invoiceId, EventTypeId = BillingDocumentEventType.Voided, UserId = userId, CreationDate = now, Note = "Order cancelled" });
+				}
 				if (await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.SourceOrderId == orderId && d.StatusId != BillingDocumentStatus.Void).AnyAsync(cancellationToken))
 					return SalesResult<int>.Fail(SalesOutcome.OrderInvoiced);
-				var now = mTime.GetUtcNow().UtcDateTime;
 				order.StatusId = BillingDocumentStatus.Cancelled;
 				order.ClosedAt = now;
 				order.ClosedByUserId = userId;
 				order.CancelReason = reason;
 				var month = DocumentRules.FirstOfMonth(await mDiscounts.TodayAsync(companyId, cancellationToken));
-				foreach (var charge in await mRepository.GetQueryable<BillingRecurringCharge>(c => c.OrderId == orderId && c.StoppedFrom == null).ToListAsync(cancellationToken))
+				// As a stop: nothing is billed from the current month on. A plan already stopped keeps its pause.
+				var charges = await mRepository.DbContext.Set<BillingRecurringCharge>().FromSql($"SELECT * FROM bill_recurring_charge WHERE \"OrderId\" = {orderId} ORDER BY \"Id\" FOR UPDATE").ToListAsync(cancellationToken);
+				foreach (var charge in charges.Where(c => c.StoppedFrom == null))
+				{
 					charge.StoppedFrom = month < charge.StartMonth ? charge.StartMonth : month;
+					mRepository.Create(new BillingRecurringPause { ChargeId = charge.Id, FromMonth = month });
+				}
 				await mRepository.GetQueryable<BillingAccountCreditEntry>(e => e.DocumentId == quoteId && e.KindId == CreditEntryKind.SetAside && e.ReleasedAt == null)
 					.ExecuteUpdateAsync(s => s.SetProperty(e => e.ReleasedAt, (DateTime?)now), cancellationToken);
 				await mRepository.SaveAsync(cancellationToken);

@@ -200,6 +200,8 @@ namespace api_server.BillingManagement
 			var ids = rows.Select(r => r.Id).ToList();
 			var claims = ids.Count == 0 ? [] : (await mRepository.GetQueryable<BillingRecurringChargeMonth>(m => ids.Contains(m.ChargeId)).AsNoTracking().Select(m => new { m.ChargeId, m.Month }).ToListAsync(cancellationToken))
 				.GroupBy(m => m.ChargeId).ToDictionary(g => g.Key, g => g.Select(m => m.Month).ToHashSet());
+			var pauses = ids.Count == 0 ? [] : (await mRepository.GetQueryable<BillingRecurringPause>(p => ids.Contains(p.ChargeId)).AsNoTracking().ToListAsync(cancellationToken))
+				.GroupBy(p => p.ChargeId).ToDictionary(g => g.Key, g => g.ToList());
 			return rows.Select(r =>
 			{
 				var period = PurchaseRules.PeriodOf(r.Unit);
@@ -207,7 +209,7 @@ namespace api_server.BillingManagement
 				{
 					Id = r.Id, BuyerCompanyId = r.BuyerCompanyId, BuyerName = r.BuyerName, OrderId = r.OrderId, OrderNumber = r.OrderNumber, Sku = r.Sku, Name = r.Name, Quantity = r.Quantity, Unit = r.Unit,
 					Period = period, Amount = period == PurchaseRules.PeriodYear ? r.LineAmount : r.MonthlyAmount, MonthlyAmount = r.MonthlyAmount, StartMonth = r.StartMonth,
-					NextBill = PurchaseRules.NextBill(r.StartMonth, r.StoppedFrom, claims.GetValueOrDefault(r.Id) ?? []), IsActive = r.StoppedFrom == null, StoppedFrom = r.StoppedFrom,
+					NextBill = PurchaseRules.NextBill(r.StartMonth, r.StoppedFrom, claims.GetValueOrDefault(r.Id) ?? [], pauses.GetValueOrDefault(r.Id)), IsActive = r.StoppedFrom == null, StoppedFrom = r.StoppedFrom,
 				};
 			}).ToList();
 		}

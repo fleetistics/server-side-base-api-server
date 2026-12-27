@@ -31,13 +31,21 @@ namespace api_server.BillingManagement
 		public static async Task ApplyAsync(IRepository repository, BillingDocument order, List<Item> items, int userId, DateTime now, CancellationToken cancellationToken)
 		{
 			var lines = items.Select(i => new SalesRules.OrderLine(i.Line.ProductId ?? 0, i.Line.Sku, i.Line.IsRecurring, i.IsHardware, i.Sales.RequiredProductId, i.Progress?.DeliveredDate, i.Progress?.DoneDate)).ToList();
-			var charges = await repository.GetQueryable<BillingRecurringCharge>(c => c.OrderId == order.Id).ToDictionaryAsync(c => c.OrderLineId, cancellationToken);
+			// The charges stay locked until the caller commits, so that a run cannot bill one while its start moves.
+			var orderId = order.Id;
+			var charges = (await repository.DbContext.Set<BillingRecurringCharge>().FromSql($"SELECT * FROM bill_recurring_charge WHERE \"OrderId\" = {orderId} ORDER BY \"Id\" FOR UPDATE").ToListAsync(cancellationToken))
+				.ToDictionary(c => c.OrderLineId);
+			var chargeIds = charges.Values.Select(c => c.Id).ToList();
+			// The charges that are on an invoice: their start no longer moves, or days would be billed twice. A void frees them.
+			var onInvoice = chargeIds.Count == 0 ? [] : (await repository.GetQueryable<BillingRecurringChargeMonth>(m => chargeIds.Contains(m.ChargeId)).Select(m => m.ChargeId)
+				.Union(repository.GetQueryable<BillingRecurringFirstDays>(d => chargeIds.Contains(d.ChargeId)).Select(d => d.ChargeId)).ToListAsync(cancellationToken)).ToHashSet();
 			foreach (var item in items.Where(i => i.Line.IsRecurring))
 			{
 				var progress = item.Progress;
 				var start = SalesRules.BillingStart(lines, item.Line.ProductId ?? 0, item.Sales.StartDays, order.IssueDate, progress?.BillingEnabledDate);
 				// A start already set only ever moves to an earlier day.
 				if (start is not { } day || progress?.BillingStartDate <= day) continue;
+				if (charges.TryGetValue(item.Line.Id, out var billed) && onInvoice.Contains(billed.Id)) continue;
 				if (progress == null)
 				{
 					progress = new BillingOrderLineProgress { LineId = item.Line.Id };

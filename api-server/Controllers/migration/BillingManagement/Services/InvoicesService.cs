@@ -48,6 +48,9 @@ namespace api_server.BillingManagement
 		/// <summary>A draft with the one-time lines of an Open or Completed order. One invoice per order.</summary>
 		Task<InvoiceResult<InvoiceDto>> CreateFromOrderAsync(int companyId, int userId, int orderId, CancellationToken cancellationToken);
 
+		/// <summary>Called by signing, inside its transaction: the draft of the new sales order's one-time lines, with the signed figures. Nothing when there is nothing to pay.</summary>
+		Task AddSignedOrderDraftAsync(int userId, BillingDocument order, DateOnly today, DateTime now, CancellationToken cancellationToken);
+
 		/// <summary>A draft with the lines, contact and company of a completed customer job. JobNotFound, JobStep, JobHasInvoice, InvalidBuyer or Invalid on failure.</summary>
 		Task<InvoiceResult<InvoiceDto>> CreateFromJobAsync(int companyId, int userId, int jobId, bool confirmAnother, CancellationToken cancellationToken);
 
@@ -127,6 +130,8 @@ namespace api_server.BillingManagement
 					BilledMonth = d.BilledMonth, JobId = j == null ? null : (int?)j.Id, JobNumber = j == null ? null : (int?)j.Number, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount, IsArchived = d.IsArchived,
 				};
 			if (!query.Archived) rows = rows.Where(r => !r.IsArchived);
+			if (query.Kind == InvoiceRules.KindOneTime) rows = rows.Where(r => r.BilledMonth == null);
+			else if (query.Kind == InvoiceRules.KindMonthly) rows = rows.Where(r => r.BilledMonth != null);
 			if (query.BuyerCompanyId != null) rows = rows.Where(r => r.BuyerCompanyId == query.BuyerCompanyId);
 			var issued = BillingDocumentStatus.Issued;
 			rows = (query.Status ?? InvoiceRules.FilterAll) switch
@@ -434,7 +439,7 @@ namespace api_server.BillingManagement
 			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			var today = await TodayAsync(companyId, cancellationToken);
 			var order = await mRepository.GetQueryable<BillingDocument>(d => d.Id == orderId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Order).AsNoTracking()
-				.Select(d => new { d.StatusId, d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.PaymentTermId, d.DiscountPercent, d.ShippingMethodId, d.ShippingCost, d.ShipToAddress, d.CustomerNote, d.InternalNote, d.Subtotal, d.TaxAmount, d.Total }).FirstOrDefaultAsync(cancellationToken);
+				.FirstOrDefaultAsync(cancellationToken);
 			if (order == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.OrderNotFound);
 			if (order.StatusId == BillingDocumentStatus.Cancelled) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.OrderStatusChanged);
 			var oneTime = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == orderId && !l.IsRecurring).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
@@ -466,10 +471,7 @@ namespace api_server.BillingManagement
 					// Seen after the lock, so a committed parallel create is found here without burning a number; the unique SourceOrderId index is the backstop.
 					if (await Documents().AnyAsync(d => d.SourceOrderId == orderId, cancellationToken)) { failure = InvoiceOutcome.OrderAlreadyInvoiced; return; }
 					var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
-					var doc = NewDraft(companyId, userId, now, today, number, order.BuyerCompanyId, order.BuyerContactUserId, order.TaxRate, order.PaymentTermId!.Value, totals, oneTime.Select((l, i) => new BillingDocumentLine
-					{
-						Position = i + 1, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false,
-					}).ToList(), order.DiscountPercent ?? 0m, order.ShippingMethodId, order.ShippingCost ?? 0m, order.ShipToAddress, order.CustomerNote, order.InternalNote, orderId);
+					var doc = OrderDraft(companyId, userId, now, today, number, order, oneTime, totals);
 					mRepository.Create(doc);
 					try { await mRepository.SaveAsync(cancellationToken); }
 					catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && InvoiceRules.MapConstraint(pg) is { } mapped)
@@ -489,6 +491,26 @@ namespace api_server.BillingManagement
 			if (failure != InvoiceOutcome.Done) return InvoiceResult<InvoiceDto>.Fail(failure);
 			return InvoiceResult<InvoiceDto>.Ok((await ReadAsync(companyId, savedId, cancellationToken))!);
 		}
+
+		public async Task AddSignedOrderDraftAsync(int userId, BillingDocument order, DateOnly today, DateTime now, CancellationToken cancellationToken)
+		{
+			var orderId = order.Id;
+			var oneTime = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == orderId && !l.IsRecurring).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
+			if (oneTime.Count == 0 || order.Total == 0) return;
+			var number = await mNumbers.NextAsync(order.SellerCompanyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
+			// The figures the customer signed.
+			var doc = OrderDraft(order.SellerCompanyId, userId, now, today, number, order, oneTime, new DocumentRules.DocumentTotals(order.Subtotal, 0m, order.TaxAmount, order.Total, 0m));
+			mRepository.Create(doc);
+			await mRepository.SaveAsync(cancellationToken);
+			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
+			await mRepository.SaveAsync(cancellationToken);
+		}
+
+		private static BillingDocument OrderDraft(int companyId, int userId, DateTime now, DateOnly today, string number, BillingDocument order, List<BillingDocumentLine> oneTime, DocumentRules.DocumentTotals totals) =>
+			NewDraft(companyId, userId, now, today, number, order.BuyerCompanyId, order.BuyerContactUserId, order.TaxRate, order.PaymentTermId!.Value, totals, oneTime.Select((l, i) => new BillingDocumentLine
+			{
+				Position = i + 1, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false,
+			}).ToList(), order.DiscountPercent ?? 0m, order.ShippingMethodId, order.ShippingCost ?? 0m, order.ShipToAddress, order.CustomerNote, order.InternalNote, order.Id);
 
 		// ---------------------------------------------------------------- create from a job
 
@@ -692,8 +714,8 @@ namespace api_server.BillingManagement
 					return;
 				}
 				if (doc.SourceOrderId is { } sourceOrder) await SalesMarks.ReleaseSetAsideAsync(mRepository, companyId, sourceOrder, now, cancellationToken);
-				// A voided recurring invoice frees its month: the next run bills it again (D-1).
-				await mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.InvoiceId == id).ExecuteDeleteAsync(cancellationToken);
+				// A voided recurring invoice frees its months and first days: the next run bills them again (D-1).
+				await FreeRecurringAsync(id, cancellationToken);
 				mRepository.Create(NewEvent(id, BillingDocumentEventType.Voided, userId, now, note: reason));
 				// The other invoices are read after the job lock, so two voids at once end right.
 				if (doc.ContextId == BillingDocumentContext.Job && await JobBilling.LockAsync(mRepository, companyId, doc.SourceId!.Value, cancellationToken) is { } job)
@@ -704,6 +726,21 @@ namespace api_server.BillingManagement
 			db.ChangeTracker.Clear();
 			if (failure != InvoiceOutcome.Done) return InvoiceResult<InvoiceDto>.Fail(failure);
 			return InvoiceResult<InvoiceDto>.Ok((await ReadAsync(companyId, id, cancellationToken))!);
+		}
+
+		/// <summary>Removes what an invoice claims of recurring charges, with the charges locked in Id order so that a run cannot cross it.</summary>
+		private async Task FreeRecurringAsync(int invoiceId, CancellationToken cancellationToken)
+		{
+			var firstDays = await mRepository.GetQueryable<BillingRecurringFirstDays>(f => f.InvoiceId == invoiceId).Select(f => f.ChargeId).ToListAsync(cancellationToken);
+			var chargeIds = (await mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.InvoiceId == invoiceId).Select(m => m.ChargeId).ToListAsync(cancellationToken))
+				.Concat(firstDays).Distinct().Order().ToArray();
+			if (chargeIds.Length == 0) return;
+			var charges = await mRepository.DbContext.Set<BillingRecurringCharge>().FromSql($"SELECT * FROM bill_recurring_charge WHERE \"Id\" = ANY({chargeIds}) ORDER BY \"Id\" FOR UPDATE").AsNoTracking().ToListAsync(cancellationToken);
+			await mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.InvoiceId == invoiceId).ExecuteDeleteAsync(cancellationToken);
+			if (firstDays.Count == 0) return;
+			await mRepository.GetQueryable<BillingRecurringFirstDays>(f => f.InvoiceId == invoiceId).ExecuteDeleteAsync(cancellationToken);
+			var lineIds = charges.Where(c => firstDays.Contains(c.Id)).Select(c => c.OrderLineId).ToList();
+			await mRepository.GetQueryable<BillingOrderLineProgress>(p => lineIds.Contains(p.LineId)).ExecuteUpdateAsync(s => s.SetProperty(p => p.FirstDaysBilled, false), cancellationToken);
 		}
 
 		public async Task<InvoiceResult<InvoiceDto>> CloseAsync(int companyId, int userId, int id, InvoiceReasonDto request, CancellationToken cancellationToken)
@@ -829,8 +866,10 @@ namespace api_server.BillingManagement
 				address = loc == null ? null : InvoiceRules.Address(loc.Street, loc.City, loc.State, loc.Zip);
 			}
 			var liveContactName = h.HasContact ? Name(h.ContactInfoFirst, h.ContactInfoLast, h.ContactDisplay, h.ContactFirst, h.ContactLast, h.ContactUserName) : null;
+			var remitTo = await RemitToReader.ReadAsync(mRepository, companyId, cancellationToken);
 			return new InvoiceDto
 			{
+				RemitTo = remitTo,
 				Id = d0.Id, Number = d0.Number, StatusId = d0.StatusId, ShownStatus = DocumentRules.ShownStatus(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today),
 				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id), SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,
 				BilledMonth = d0.BilledMonth, IssueDate = IssueDateOf(d0.StatusId, d0.IssueDate, d0.DueDate), DueDate = d0.DueDate, Total = d0.Total,

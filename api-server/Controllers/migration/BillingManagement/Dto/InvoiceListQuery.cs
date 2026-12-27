@@ -11,6 +11,8 @@ namespace api_server.BillingManagement
 		/// <summary>Only the invoices of this buyer account (item 16, Billing Detail). An id that is not the seller's buyer gives an empty list.</summary>
 		public int? BuyerCompanyId { get; set; }
 		public bool Archived { get; set; }
+		/// <summary>one-time (not of a monthly run) or monthly; null = all. The summary stays that of the whole book.</summary>
+		public string? Kind { get; set; }
 		/// <summary>Only invoices of jobs: the rows, the filtered figures and the summary.</summary>
 		public bool JobsOnly { get; set; }
 		public string? Sort { get; set; }

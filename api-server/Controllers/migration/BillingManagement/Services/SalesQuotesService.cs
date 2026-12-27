@@ -548,6 +548,16 @@ namespace api_server.BillingManagement
 			var ids = lines.Select(l => l.Line.Id).ToList();
 			var progress = await mRepository.GetQueryable<BillingOrderLineProgress>(p => ids.Contains(p.LineId)).AsNoTracking().ToDictionaryAsync(p => p.LineId, cancellationToken);
 			var charges = await mRepository.GetQueryable<BillingRecurringCharge>(c => c.SellerCompanyId == companyId && c.OrderId == order.Id).AsNoTracking().ToDictionaryAsync(c => c.OrderLineId, cancellationToken);
+			var chargeIds = charges.Values.Select(c => c.Id).ToList();
+			var pauses = chargeIds.Count == 0 ? [] : await mRepository.GetQueryable<BillingRecurringPause>(p => chargeIds.Contains(p.ChargeId)).AsNoTracking().ToListAsync(cancellationToken);
+			// The first days that are never billed, by the rule of the run: stopped or cancelled in the start month or before, or cancelled before pauses were recorded.
+			bool NeverBilled(BillingRecurringCharge? charge, DateOnly start)
+			{
+				if (charge == null) return false;
+				var month = DocumentRules.FirstOfMonth(start);
+				var mine = pauses.Where(p => p.ChargeId == charge.Id).ToList();
+				return mine.Any(p => p.FromMonth <= month && (p.ToMonth == null || month < p.ToMonth)) || (order.StatusId == BillingDocumentStatus.Cancelled && mine.Count == 0);
+			}
 			var invoice = await mRepository.GetQueryable<BillingDocument>(i => i.SellerCompanyId == companyId && i.DocumentTypeId == BillingDocumentType.Invoice && i.SourceOrderId == order.Id).AsNoTracking()
 				.OrderByDescending(i => i.Id).Select(i => new { i.Id, i.Number, i.StatusId }).FirstOrDefaultAsync(cancellationToken);
 			return new SalesOrderDto
@@ -563,7 +573,7 @@ namespace api_server.BillingManagement
 						LineId = l.Line.Id, Name = l.Line.Name, Sku = l.Line.Sku, PartNumber = l.Sales.PartNumber, Unit = l.Line.Unit, CategoryId = l.Sales.CategoryId, Quantity = (int)l.Line.Quantity,
 						UnitPrice = l.Line.UnitPrice, LineAmount = l.Line.LineAmount, IsRecurring = l.Line.IsRecurring, DeliveryId = l.Sales.DeliveryId, StartDays = l.Sales.StartDays,
 						ShippedDate = p?.ShippedDate, Carrier = p?.Carrier, TrackingNumber = p?.TrackingNumber, DeliveredDate = p?.DeliveredDate, DoneDate = p?.DoneDate, BillingEnabledDate = p?.BillingEnabledDate,
-						BillingStartDate = p?.BillingStartDate, FirstDaysBilled = p?.BillingStartDate == null ? null : p.FirstDaysBilled, StartMonth = charge?.StartMonth, StoppedFrom = charge?.StoppedFrom,
+						BillingStartDate = p?.BillingStartDate, FirstDaysBilled = p?.BillingStartDate is not { } start || NeverBilled(charge, start) ? null : p.FirstDaysBilled, StartMonth = charge?.StartMonth, StoppedFrom = charge?.StoppedFrom,
 					};
 				}).ToList(),
 			};
