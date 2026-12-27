@@ -90,10 +90,12 @@ namespace api_server.Jobs
 			}).ToList();
 		}
 
-		private async Task<JobTaskDto> ReadAsync(int companyId, int id, CancellationToken cancellationToken)
+		/// <summary>Read after a commit: someone may have deleted the task in that moment.</summary>
+		private async Task<JobResult<JobTaskDto>> ReadAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
 			var rows = await Rows(companyId).Where(r => r.Task.Id == id).ToListAsync(cancellationToken);
-			return (await DtosAsync(rows, await TodayAsync(companyId, cancellationToken), cancellationToken)).Single();
+			if (rows.Count == 0) return JobOutcome.TaskNotFound;
+			return new(JobOutcome.Done, (await DtosAsync(rows, await TodayAsync(companyId, cancellationToken), cancellationToken)).Single());
 		}
 
 		public async Task<JobTaskPageDto> ListAsync(int companyId, string? filter, string? search, int page, CancellationToken cancellationToken)
@@ -207,7 +209,7 @@ namespace api_server.Jobs
 				id = task.Id;
 				return (JobOutcome.Done, true);
 			}, cancellationToken);
-			return result.Outcome == JobOutcome.Done ? new(JobOutcome.Done, await ReadAsync(companyId, id, cancellationToken)) : result;
+			return result.Outcome == JobOutcome.Done ? await ReadAsync(companyId, id, cancellationToken) : result;
 		}
 
 		/// <summary>Locks the task row, checks the version and runs the step, which says whether it changed the task.</summary>
@@ -231,7 +233,7 @@ namespace api_server.Jobs
 				}
 				return (JobOutcome.Done, true);
 			}, cancellationToken);
-			return result.Outcome == JobOutcome.Done ? new(JobOutcome.Done, await ReadAsync(companyId, id, cancellationToken)) : result;
+			return result.Outcome == JobOutcome.Done ? await ReadAsync(companyId, id, cancellationToken) : result;
 		}
 
 		public Task<JobResult<JobTaskDto>> UpdateAsync(int companyId, int id, UpdateJobTaskDto d, CancellationToken cancellationToken) =>
