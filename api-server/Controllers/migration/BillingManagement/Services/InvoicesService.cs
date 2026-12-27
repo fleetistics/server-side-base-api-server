@@ -1,13 +1,16 @@
-using api_server.CompanySettings;
+﻿using api_server.CompanySettings;
+using api_server.Jobs;
 using db_model.AccountManagement;
 using db_model.BillingManagement;
 using db_model.Companies;
 using db_model.Companies.refs;
 using db_model.Contacts;
+using db_model.Jobs;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Globalization;
 
 namespace api_server.BillingManagement
 {
@@ -16,16 +19,16 @@ namespace api_server.BillingManagement
 		/// <summary>Today in the seller's zone, the rate about to be copied, the payment methods and the terms.</summary>
 		Task<InvoiceSettingsDto> GetSettingsAsync(int companyId, CancellationToken cancellationToken);
 
-		/// <summary>One page of the seller's invoices with the KPI summary of the whole book. Empty for the public company.</summary>
+		/// <summary>One page of the seller's invoices with the KPI summary of the whole book, or of the job invoices with <c>JobsOnly</c>.</summary>
 		Task<InvoiceListDto> ListAsync(int companyId, InvoiceListQuery query, CancellationToken cancellationToken);
 
-		/// <summary>InvoiceNotFound on failure (also another seller's invoice and the public company).</summary>
+		/// <summary>InvoiceNotFound on failure (also another seller's invoice).</summary>
 		Task<InvoiceResult<InvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
 
 		/// <summary>NoCompany, InvalidBuyer or InvalidContact on failure; a failure saves nothing and burns no number.</summary>
 		Task<InvoiceResult<InvoiceDto>> CreateAsync(int companyId, int userId, InvoiceCreateDto request, CancellationToken cancellationToken);
 
-		/// <summary>Replaces a draft. NoCompany, InvoiceNotFound, InvoiceStatusChanged, InvoiceChanged, Invalid, InvalidBuyer, InvalidContact or InvalidProduct on failure.</summary>
+		/// <summary>Replaces a draft. InvoiceNotFound, InvoiceStatusChanged, InvoiceChanged, Invalid, InvalidBuyer, InvalidContact or InvalidProduct on failure.</summary>
 		Task<InvoiceResult<InvoiceDto>> UpdateAsync(int companyId, int userId, int id, InvoicePutDto request, CancellationToken cancellationToken);
 
 		/// <summary>Draft to Issued, with the buyer snapshot and the due date.</summary>
@@ -44,6 +47,12 @@ namespace api_server.BillingManagement
 
 		/// <summary>A draft with the one-time lines of an Open or Completed order. One invoice per order.</summary>
 		Task<InvoiceResult<InvoiceDto>> CreateFromOrderAsync(int companyId, int userId, int orderId, CancellationToken cancellationToken);
+
+		/// <summary>A draft with the lines, contact and company of a completed customer job. JobNotFound, JobStep, JobHasInvoice, InvalidBuyer or Invalid on failure.</summary>
+		Task<InvoiceResult<InvoiceDto>> CreateFromJobAsync(int companyId, int userId, int jobId, bool confirmAnother, CancellationToken cancellationToken);
+
+		/// <summary>Up to 20 jobs that can be invoiced, highest number first.</summary>
+		Task<InvoiceableJobListDto> InvoiceableJobsAsync(int companyId, string? search, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -87,6 +96,8 @@ namespace api_server.BillingManagement
 			public int? SourceOrderId { get; set; }
 			public string? SourceOrderNumber { get; set; }
 			public DateOnly? BilledMonth { get; set; }
+			public int? JobId { get; set; }
+			public int? JobNumber { get; set; }
 			public DateOnly IssueDate { get; set; }
 			public DateOnly? DueDate { get; set; }
 			public decimal Total { get; set; }
@@ -99,20 +110,21 @@ namespace api_server.BillingManagement
 		{
 			var page = query.Page;
 			var pageSize = query.PageSize;
-			if (companyId == CompanyConsts.PublicCompanyId)
-				return new InvoiceListDto { Items = [], TotalMatching = 0, Page = page, PageSize = pageSize, Today = DateOnly.FromDateTime(mTime.GetUtcNow().UtcDateTime), Summary = new InvoiceSummaryDto { TotalOutstanding = 0, OpenCount = 0, PastDueCount = 0, PastDueAmount = 0, PaidThisMonthAmount = 0, PaidThisMonthCount = 0 }, Filtered = new InvoiceFilteredSummaryDto { Invoices = 0, Billed = 0, Outstanding = 0, PastDue = 0 } };
 			// Query 1: the zone.
 			var today = await TodayAsync(companyId, cancellationToken);
 			var orders = mRepository.GetQueryable<BillingDocument>(o => o.DocumentTypeId == BillingDocumentType.Order).AsNoTracking();
+			var jobs = mRepository.GetQueryable<Job>(j => j.CompanyId == companyId).AsNoTracking();
 			var rows =
-				from d in Invoices(companyId).AsNoTracking()
+				from d in Invoices(companyId).Where(d => !query.JobsOnly || d.ContextId == BillingDocumentContext.Job).AsNoTracking()
 				join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
 				join o0 in orders on d.SourceOrderId equals (int?)o0.Id into os
 				from o in os.DefaultIfEmpty()
+				join j0 in jobs on (d.ContextId == BillingDocumentContext.Job ? d.SourceId : null) equals (int?)j0.Id into js
+				from j in js.DefaultIfEmpty()
 				select new ListRow
 				{
 					Id = d.Id, Number = d.Number, StatusId = d.StatusId, BuyerCompanyId = d.BuyerCompanyId, BuyerName = d.BuyerName ?? c.Name, SourceOrderId = d.SourceOrderId, SourceOrderNumber = o == null ? null : o.Number,
-					BilledMonth = d.BilledMonth, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount, IsArchived = d.IsArchived,
+					BilledMonth = d.BilledMonth, JobId = j == null ? null : (int?)j.Id, JobNumber = j == null ? null : (int?)j.Number, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount, IsArchived = d.IsArchived,
 				};
 			if (!query.Archived) rows = rows.Where(r => !r.IsArchived);
 			if (query.BuyerCompanyId != null) rows = rows.Where(r => r.BuyerCompanyId == query.BuyerCompanyId);
@@ -130,7 +142,8 @@ namespace api_server.BillingManagement
 				_ => rows,
 			};
 			var term = InvoiceRules.Normalize(query.Search)?.ToLowerInvariant();
-			if (term != null) rows = rows.Where(r => r.Number.ToLower().Contains(term) || r.BuyerName.ToLower().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLower().Contains(term)));
+			if (term != null) rows = rows.Where(r => r.Number.ToLower().Contains(term) || r.BuyerName.ToLower().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLower().Contains(term))
+				|| (r.JobNumber != null && ("job-" + r.JobNumber.ToString()).Contains(term)));
 			var desc = query.Descending;
 			var ordered = (query.Sort ?? InvoiceRules.SortDate) switch
 			{
@@ -153,7 +166,9 @@ namespace api_server.BillingManagement
 			var found = total == 0 ? [] : await ordered.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
 
 			// Query 4: the KPI figures, one aggregate over the open invoices.
-			var open = await BillingBalanceReader.Open(Documents().AsNoTracking(), companyId).GroupBy(d => 1).Select(g => new
+			var openInvoices = BillingBalanceReader.Open(Documents().AsNoTracking(), companyId);
+			if (query.JobsOnly) openInvoices = openInvoices.Where(d => d.ContextId == BillingDocumentContext.Job);
+			var open = await openInvoices.GroupBy(d => 1).Select(g => new
 			{
 				Outstanding = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount),
 				Count = g.Count(),
@@ -164,7 +179,13 @@ namespace api_server.BillingManagement
 			// Query 5: paid this month (payments dated in the seller's current month).
 			var monthStart = DocumentRules.FirstOfMonth(today);
 			var monthEnd = monthStart.AddMonths(1);
-			var paid = await mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking()
+			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
+			if (query.JobsOnly)
+			{
+				var jobInvoices = JobBilling.Invoices(mRepository, companyId).Select(d => d.Id);
+				payments = payments.Where(p => jobInvoices.Contains(p.InvoiceId));
+			}
+			var paid = await payments
 				.GroupBy(p => 1).Select(g => new { Amount = g.Sum(p => p.Amount), Count = g.Count() }).FirstOrDefaultAsync(cancellationToken);
 
 			return new InvoiceListDto
@@ -172,7 +193,7 @@ namespace api_server.BillingManagement
 				Items = found.Select(r => new InvoiceListItemDto
 				{
 					Id = r.Id, Number = r.Number, StatusId = r.StatusId, ShownStatus = DocumentRules.ShownStatus(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount, r.DueDate, today),
-					BuyerCompanyId = r.BuyerCompanyId, BuyerName = r.BuyerName, SourceKind = SourceKindOf(r.SourceOrderId, r.BilledMonth), SourceOrderId = r.SourceOrderId, SourceOrderNumber = r.SourceOrderNumber,
+					BuyerCompanyId = r.BuyerCompanyId, BuyerName = r.BuyerName, SourceKind = SourceKindOf(r.SourceOrderId, r.BilledMonth, r.JobId), SourceOrderId = r.SourceOrderId, SourceOrderNumber = r.SourceOrderNumber, JobId = r.JobId, JobNumber = r.JobNumber,
 					BilledMonth = r.BilledMonth, IssueDate = IssueDateOf(r.StatusId, r.IssueDate, r.DueDate), DueDate = r.DueDate, Total = r.Total,
 					Balance = DocumentRules.BalanceOf(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount), DaysPastDue = DaysPastDue(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount, r.DueDate, today), IsArchived = r.IsArchived,
 				}).ToList(),
@@ -186,7 +207,7 @@ namespace api_server.BillingManagement
 			};
 		}
 
-		private static string SourceKindOf(int? sourceOrderId, DateOnly? billedMonth) => sourceOrderId != null ? "order" : billedMonth != null ? "recurring" : "manual";
+		private static string SourceKindOf(int? sourceOrderId, DateOnly? billedMonth, int? jobId) => sourceOrderId != null ? "order" : billedMonth != null ? "recurring" : jobId != null ? "job" : "manual";
 
 		/// <summary>A draft has no issue date yet (its IssueDate is its creation day); every issued, void-after-issue or closed invoice has one. A void draft has no due date either.</summary>
 		private static DateOnly? IssueDateOf(short statusId, DateOnly issueDate, DateOnly? dueDate) =>
@@ -197,7 +218,6 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var dto = await ReadAsync(companyId, id, cancellationToken);
 			return dto == null ? InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound) : InvoiceResult<InvoiceDto>.Ok(dto);
 		}
@@ -278,7 +298,6 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> UpdateAsync(int companyId, int userId, int id, InvoicePutDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			var db = mRepository.DbContext;
 			var failure = InvoiceOutcome.Done;
 			IReadOnlyDictionary<string, string[]>? failureErrors = null;
@@ -300,6 +319,12 @@ namespace api_server.BillingManagement
 
 					var body = request.Lines!;
 					var buyerChanged = request.BuyerCompanyId != doc.BuyerCompanyId;
+					if (doc.ContextId == BillingDocumentContext.Job && (buyerChanged || request.BuyerContactUserId != doc.BuyerContactUserId))
+					{
+						failure = InvoiceOutcome.Invalid;
+						failureErrors = new Dictionary<string, string[]> { [buyerChanged ? "BuyerCompanyId" : "BuyerContactUserId"] = ["The customer of an invoice made from a job cannot be changed."] };
+						return;
+					}
 					if (buyerChanged && (doc.SourceOrderId != null || doc.BilledMonth != null))
 					{
 						failure = InvoiceOutcome.Invalid;
@@ -365,10 +390,9 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> DuplicateAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			var source = await Invoices(companyId).Where(d => d.Id == id).AsNoTracking().Select(d => new
 			{
-				d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.PaymentTermId, d.DiscountPercent, d.ShippingMethodId, d.ShippingCost, d.ShipToAddress, d.CustomerNote, d.InternalNote,
+				d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.PaymentTermId, d.DiscountPercent, d.ShippingMethodId, d.ShippingCost, d.ShipToAddress, d.CustomerNote, d.InternalNote, d.ContextId, d.SourceId,
 			}).FirstOrDefaultAsync(cancellationToken);
 			if (source == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
@@ -387,6 +411,8 @@ namespace api_server.BillingManagement
 				{
 					Position = l.Position, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false,
 				}).ToList(), source.DiscountPercent ?? 0m, source.ShippingMethodId, source.ShippingCost ?? 0m, source.ShipToAddress, source.CustomerNote, source.InternalNote);
+				doc.ContextId = source.ContextId;
+				doc.SourceId = source.SourceId;
 				mRepository.Create(doc);
 				await mRepository.SaveAsync(cancellationToken);
 				mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
@@ -458,15 +484,113 @@ namespace api_server.BillingManagement
 			return InvoiceResult<InvoiceDto>.Ok((await ReadAsync(companyId, savedId, cancellationToken))!);
 		}
 
+		// ---------------------------------------------------------------- create from a job
+
+		private static string JobRefusal(Job job)
+		{
+			var name = $"JOB-{job.Number}";
+			if (job.KindId != JobKind.Customer) return $"{name} is work for your company and is not invoiced.";
+			return job.StepId switch
+			{
+				JobStep.OnHold => $"{name} is on hold. Complete it before you issue the invoice.",
+				JobStep.ReturnVisit => $"{name} needs a return visit. Complete it before you issue the invoice.",
+				JobStep.Cancelled => $"{name} is cancelled.",
+				JobStep.Closed => $"{name} is closed.",
+				_ => $"{name} is not completed yet. Complete it before you invoice it.",
+			};
+		}
+
+		public async Task<InvoiceResult<InvoiceDto>> CreateFromJobAsync(int companyId, int userId, int jobId, bool confirmAnother, CancellationToken cancellationToken)
+		{
+			var today = await TodayAsync(companyId, cancellationToken);
+			var now = mTime.GetUtcNow().UtcDateTime;
+			var db = mRepository.DbContext;
+			InvoiceResult<InvoiceDto>? failed = null;
+			var savedId = 0;
+			await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+			{
+				db.ChangeTracker.Clear();
+				failed = null;
+				savedId = 0;
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				InvoiceResult<InvoiceDto> Refuse(InvoiceOutcome outcome, string? message = null) => InvoiceResult<InvoiceDto>.Fail(outcome, message: message);
+
+				// The job stays locked until the commit, so two creates at once see each other.
+				var job = await JobBilling.LockAsync(mRepository, companyId, jobId, cancellationToken);
+				if (job == null) { failed = Refuse(InvoiceOutcome.JobNotFound); return; }
+				if (!JobBilling.CanInvoice(job.KindId, job.StepId)) { failed = Refuse(InvoiceOutcome.JobStep, JobRefusal(job)); return; }
+				if (!confirmAnother)
+				{
+					var numbers = await JobBilling.Invoices(mRepository, companyId).Where(d => d.SourceId == jobId && d.StatusId != BillingDocumentStatus.Void)
+						.OrderBy(d => d.Id).Select(d => d.Number).ToListAsync(cancellationToken);
+					if (numbers.Count > 0) { failed = Refuse(InvoiceOutcome.JobHasInvoice, $"JOB-{job.Number} already has {string.Join(", ", numbers)}."); return; }
+				}
+
+				// The buyer need not be in the account book, and there is no rule for the public company (P6).
+				var buyerCompanyId = job.ContactCompanyId ?? (await JobContacts.FindAsync(mRepository, companyId, userId, job.ContactUserId, cancellationToken))?.CompanyId;
+				if (buyerCompanyId == null) { failed = Refuse(InvoiceOutcome.InvalidBuyer, "This contact has no company. Add it in Contacts first."); return; }
+				if (buyerCompanyId == companyId) { failed = Refuse(InvoiceOutcome.InvalidBuyer, "This contact belongs to your own company, which is not invoiced."); return; }
+
+				var jobLines = await mRepository.GetQueryable<JobLine>(l => l.JobId == jobId).AsNoTracking().OrderBy(l => l.Position).ThenBy(l => l.Id).ToListAsync(cancellationToken);
+				var tooDear = jobLines.FirstOrDefault(l => l.Rate > QuoteLimits.MaxPrice);
+				if (tooDear != null) { failed = Refuse(InvoiceOutcome.Invalid, $"The rate of \"{tooDear.Text}\" is above 1,000,000.00, the most an invoice line can hold. Change it on the job."); return; }
+				var lines = jobLines.Select((l, i) => new BillingDocumentLine
+				{
+					Position = i + 1, Sku = "", Name = JobText.Cut(l.Text, ProductLimits.Name)!, Description = l.Text.Length > ProductLimits.Name ? l.Text : null, Unit = "",
+					Quantity = l.Quantity, UnitPrice = l.Rate, LineAmount = DocumentRules.LineAmount(l.Quantity, l.Rate), IsRecurring = false,
+				}).ToList();
+				if (lines.Count == 0)
+					lines.Add(new BillingDocumentLine { Position = 1, Sku = "", Name = JobText.Cut(job.Title, ProductLimits.Name)!, Unit = "", Quantity = 1m, UnitPrice = 0m, LineAmount = 0m, IsRecurring = false });
+
+				var account = await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && a.CompanyId == buyerCompanyId.Value).AsNoTracking()
+					.Select(a => new BuyerRow(a.TaxExempt, a.PaymentTermId)).FirstOrDefaultAsync(cancellationToken);
+				var taxRate = account?.TaxExempt == true ? 0m : (await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken)).Rate;
+				var totals = DocumentRules.Totals(lines.Select(l => new DocumentRules.MoneyLine(l.LineAmount, false, l.Unit)).ToList(), 0m, 0m, taxRate);
+
+				var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
+				var doc = NewDraft(companyId, userId, now, today, number, buyerCompanyId.Value, job.ContactUserId, taxRate, account?.PaymentTermId ?? BillingPaymentTerm.Net30, totals, lines);
+				doc.ContextId = BillingDocumentContext.Job;
+				doc.SourceId = jobId;
+				mRepository.Create(doc);
+				await mRepository.SaveAsync(cancellationToken);
+				mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
+				await mRepository.SaveAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
+				savedId = doc.Id;
+			});
+			db.ChangeTracker.Clear();
+			return failed ?? InvoiceResult<InvoiceDto>.Ok((await ReadAsync(companyId, savedId, cancellationToken))!);
+		}
+
+		public async Task<InvoiceableJobListDto> InvoiceableJobsAsync(int companyId, string? search, CancellationToken cancellationToken)
+		{
+			const int limit = 20;
+			var jobs = mRepository.GetQueryable<Job>(j => j.CompanyId == companyId && j.KindId == JobKind.Customer
+				&& (j.StepId == JobStep.Completed || j.StepId == JobStep.Invoiced || j.StepId == JobStep.Paid)).AsNoTracking();
+			if (JobText.Clean(search) is { } text)
+			{
+				var like = "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+				// "JOB-1001" or "1001" finds the job's number.
+				var digits = text.StartsWith("JOB-", StringComparison.OrdinalIgnoreCase) ? text[4..] : text;
+				var number = int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
+				jobs = jobs.Where(j => j.Number == number
+					|| EF.Functions.ILike(EF.Functions.Collate(j.Title, "default"), like)
+					|| EF.Functions.ILike(EF.Functions.Collate(j.ContactName, "default"), like)
+					|| EF.Functions.ILike(EF.Functions.Collate(j.CompanyName!, "default"), like));
+			}
+			var rows = await jobs.OrderByDescending(j => j.Number).Take(limit + 1)
+				.Select(j => new InvoiceableJobDto { Id = j.Id, Number = j.Number, Title = j.Title, ContactName = j.ContactName, CompanyName = j.CompanyName, StepId = j.StepId }).ToListAsync(cancellationToken);
+			return new InvoiceableJobListDto { Items = rows.Take(limit).ToList(), HasMore = rows.Count > limit };
+		}
+
 		// ---------------------------------------------------------------- issue, void, close, archive
 
 		public async Task<InvoiceResult<InvoiceDto>> IssueAsync(int companyId, int userId, int id, InvoiceIssueDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			var today = await TodayAsync(companyId, cancellationToken);
 			var doc = await Invoices(companyId).Where(d => d.Id == id).AsNoTracking().Select(d => new
 			{
-				d.StatusId, d.LatestUpdate, d.BuyerCompanyId, d.BuyerContactUserId, d.PaymentTermId, d.Total,
+				d.StatusId, d.LatestUpdate, d.BuyerCompanyId, d.BuyerContactUserId, d.PaymentTermId, d.Total, d.ContextId, d.SourceId, d.Number,
 			}).FirstOrDefaultAsync(cancellationToken);
 			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			if (doc.StatusId != BillingDocumentStatus.Draft) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceStatusChanged);
@@ -499,6 +623,7 @@ namespace api_server.BillingManagement
 
 			var db = mRepository.DbContext;
 			var failure = InvoiceOutcome.Done;
+			string? refusal = null;
 			await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
 			{
 				db.ChangeTracker.Clear();
@@ -514,19 +639,32 @@ namespace api_server.BillingManagement
 					failure = await Invoices(companyId).AnyAsync(d => d.Id == id && d.StatusId == BillingDocumentStatus.Draft, cancellationToken) ? InvoiceOutcome.InvoiceChanged : InvoiceOutcome.InvoiceStatusChanged;
 					return;
 				}
+				// Lock order: the invoice (the update above), then the job. Leaving without a commit takes the issue back.
+				if (doc.ContextId == BillingDocumentContext.Job)
+				{
+					var job = await JobBilling.LockAsync(mRepository, companyId, doc.SourceId!.Value, cancellationToken);
+					if (job == null) { failure = InvoiceOutcome.JobNotFound; return; }
+					if (!JobBilling.CanInvoice(job.KindId, job.StepId))
+					{
+						failure = InvoiceOutcome.JobStep;
+						refusal = JobRefusal(job);
+						return;
+					}
+					await JobBilling.SettleAsync(mRepository, job, userId, now, $"Invoice {doc.Number} issued", cancellationToken);
+				}
 				mRepository.Create(NewEvent(id, BillingDocumentEventType.Issued, userId, now));
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 			});
 			db.ChangeTracker.Clear();
-			if (failure != InvoiceOutcome.Done) return InvoiceResult<InvoiceDto>.Fail(failure);
+			if (failure != InvoiceOutcome.Done) return InvoiceResult<InvoiceDto>.Fail(failure, message: refusal);
 			return InvoiceResult<InvoiceDto>.Ok((await ReadAsync(companyId, id, cancellationToken))!);
 		}
 
 		public async Task<InvoiceResult<InvoiceDto>> VoidAsync(int companyId, int userId, int id, InvoiceReasonDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
-			if (!await Invoices(companyId).AnyAsync(d => d.Id == id, cancellationToken)) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
+			var doc = await Invoices(companyId).Where(d => d.Id == id).AsNoTracking().Select(d => new { d.ContextId, d.SourceId, d.Number }).FirstOrDefaultAsync(cancellationToken);
+			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var reason = InvoiceRules.Normalize(request.Reason)!;
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var db = mRepository.DbContext;
@@ -548,6 +686,9 @@ namespace api_server.BillingManagement
 				// A voided recurring invoice frees its month: the next run bills it again (D-1).
 				await mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.InvoiceId == id).ExecuteDeleteAsync(cancellationToken);
 				mRepository.Create(NewEvent(id, BillingDocumentEventType.Voided, userId, now, note: reason));
+				// The other invoices are read after the job lock, so two voids at once end right.
+				if (doc.ContextId == BillingDocumentContext.Job && await JobBilling.LockAsync(mRepository, companyId, doc.SourceId!.Value, cancellationToken) is { } job)
+					await JobBilling.SettleAsync(mRepository, job, userId, now, $"Invoice {doc.Number} voided", cancellationToken);
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 			});
@@ -558,7 +699,6 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> CloseAsync(int companyId, int userId, int id, InvoiceReasonDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			if (!await Invoices(companyId).AnyAsync(d => d.Id == id, cancellationToken)) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var reason = InvoiceRules.Normalize(request.Reason)!;
 			var now = mTime.GetUtcNow().UtcDateTime;
@@ -586,7 +726,6 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> SetArchivedAsync(int companyId, int userId, int id, bool archived, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			if (!await Invoices(companyId).AnyAsync(d => d.Id == id, cancellationToken)) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var db = mRepository.DbContext;
@@ -650,6 +789,8 @@ namespace api_server.BillingManagement
 						   }).SingleOrDefaultAsync(cancellationToken);
 			if (h == null) return null;
 			var d0 = h.Doc;
+			var jobRow = d0.ContextId != BillingDocumentContext.Job ? null
+				: await mRepository.GetQueryable<Job>(j => j.CompanyId == companyId && j.Id == d0.SourceId).AsNoTracking().Select(j => new { j.Id, j.Number }).SingleOrDefaultAsync(cancellationToken);
 			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
 			var payments = await (from p in mRepository.GetQueryable<BillingPayment>(p => p.InvoiceId == id).AsNoTracking()
 								  join m in mRepository.GetQueryable<BillingPaymentMethod>().AsNoTracking() on p.MethodId equals m.Id
@@ -679,7 +820,7 @@ namespace api_server.BillingManagement
 			return new InvoiceDto
 			{
 				Id = d0.Id, Number = d0.Number, StatusId = d0.StatusId, ShownStatus = DocumentRules.ShownStatus(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today),
-				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth), SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber,
+				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id), SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,
 				BilledMonth = d0.BilledMonth, IssueDate = IssueDateOf(d0.StatusId, d0.IssueDate, d0.DueDate), DueDate = d0.DueDate, Total = d0.Total,
 				Balance = DocumentRules.BalanceOf(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount), DaysPastDue = DaysPastDue(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today), IsArchived = d0.IsArchived,
 				SellerName = h.SellerName, BuyerContactUserId = d0.BuyerContactUserId, BuyerContactName = isSnapshot ? d0.BuyerContactName : liveContactName, BuyerContactEmail = isSnapshot ? d0.BuyerContactEmail : h.ContactEmail,

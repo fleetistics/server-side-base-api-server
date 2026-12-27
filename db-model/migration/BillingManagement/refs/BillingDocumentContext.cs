@@ -1,6 +1,6 @@
 namespace db_model.BillingManagement
 {
-	/// <summary>Where a <see cref="BillingDocument"/> belongs. Platform: the Billing pages. Job: job quotes, seen by the Jobs area only.</summary>
+	/// <summary>Where a <see cref="BillingDocument"/> belongs. Platform: the Billing pages. Job: job quotes, seen by the Jobs area only, and job invoices, which the Billing invoice pages show and count too.</summary>
 	public class BillingDocumentContext
 	{
 		public const short Platform = 1;

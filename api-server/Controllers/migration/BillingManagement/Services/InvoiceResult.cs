@@ -42,11 +42,17 @@ namespace api_server.BillingManagement
 		OrderNothingToInvoice,
 		/// <summary>409 <c>ChargeStatusChanged</c>.</summary>
 		ChargeStatusChanged,
+		/// <summary>404 <c>JobNotFound</c>.</summary>
+		JobNotFound,
+		/// <summary>409 <c>JobStep</c>: the job is not at a step that allows the invoice.</summary>
+		JobStep,
+		/// <summary>409 <c>JobHasInvoice</c>: the job has an invoice that is not void, and no confirmation was sent.</summary>
+		JobHasInvoice,
 	}
 
-	public sealed record InvoiceResult<T>(InvoiceOutcome Outcome, T? Value = default, IReadOnlyDictionary<string, string[]>? Errors = null)
+	public sealed record InvoiceResult<T>(InvoiceOutcome Outcome, T? Value = default, IReadOnlyDictionary<string, string[]>? Errors = null, string? Message = null)
 	{
 		public static InvoiceResult<T> Ok(T value) => new(InvoiceOutcome.Done, value);
-		public static InvoiceResult<T> Fail(InvoiceOutcome outcome, IReadOnlyDictionary<string, string[]>? errors = null) => new(outcome, default, errors);
+		public static InvoiceResult<T> Fail(InvoiceOutcome outcome, IReadOnlyDictionary<string, string[]>? errors = null, string? message = null) => new(outcome, default, errors, message);
 	}
 }

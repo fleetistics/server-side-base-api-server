@@ -11,7 +11,7 @@ namespace db_model.BillingManagement
 		public int SellerCompanyId { get; set; }
 		/// <summary>A <see cref="BillingDocumentType"/> id.</summary>
 		public short DocumentTypeId { get; set; }
-		/// <summary>A <see cref="BillingDocumentContext"/> id (Platform now).</summary>
+		/// <summary>A <see cref="BillingDocumentContext"/> id. A document of a job has the job as <see cref="SourceId"/>.</summary>
 		public short ContextId { get; set; }
 		/// <summary>The document this one came from (quote to order and so on). No foreign key: its target depends on the context.</summary>
 		public int? SourceId { get; set; }

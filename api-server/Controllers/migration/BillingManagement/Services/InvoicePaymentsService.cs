@@ -8,10 +8,10 @@ namespace api_server.BillingManagement
 {
 	public interface IInvoicePaymentsService
 	{
-		/// <summary>NoCompany, InvoiceNotFound, Invalid, InvoiceStatusChanged or AmountExceedsBalance on failure; a failure saves nothing and burns no number.</summary>
+		/// <summary>InvoiceNotFound, Invalid, InvoiceStatusChanged or AmountExceedsBalance on failure; a failure saves nothing and burns no number.</summary>
 		Task<InvoiceResult<InvoiceDto>> RecordAsync(int companyId, int userId, int invoiceId, PaymentCreateDto request, CancellationToken cancellationToken);
 
-		/// <summary>NoCompany, InvoiceNotFound, PaymentNotFound, PaymentStatusChanged or InvoiceStatusChanged on failure.</summary>
+		/// <summary>InvoiceNotFound, PaymentNotFound, PaymentStatusChanged or InvoiceStatusChanged on failure.</summary>
 		Task<InvoiceResult<InvoiceDto>> VoidAsync(int companyId, int userId, int invoiceId, int paymentId, InvoiceReasonDto request, CancellationToken cancellationToken);
 	}
 
@@ -33,7 +33,6 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> RecordAsync(int companyId, int userId, int invoiceId, PaymentCreateDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			var today = CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _);
 			var doc = await Invoices(companyId).Where(d => d.Id == invoiceId).AsNoTracking().Select(d => new { d.StatusId, d.BuyerCompanyId, d.IssueDate, d.Total, d.PaidAmount, d.WrittenOffAmount }).FirstOrDefaultAsync(cancellationToken);
 			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
@@ -88,7 +87,6 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> VoidAsync(int companyId, int userId, int invoiceId, int paymentId, InvoiceReasonDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			if (!await Invoices(companyId).AnyAsync(d => d.Id == invoiceId, cancellationToken)) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var payment = await mRepository.GetQueryable<BillingPayment>(p => p.Id == paymentId && p.InvoiceId == invoiceId && p.SellerCompanyId == companyId).AsNoTracking().Select(p => new { p.Amount }).FirstOrDefaultAsync(cancellationToken);
 			if (payment == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.PaymentNotFound);

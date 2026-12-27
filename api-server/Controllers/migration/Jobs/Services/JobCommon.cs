@@ -63,10 +63,11 @@ namespace api_server.Jobs
 			return b <= done || b == a + 1;
 		}
 
-		/// <summary>Quote, Invoiced and Paid are set by the records that make them, never by hand.</summary>
+		/// <summary>Quote, Invoiced and Paid are set by the records that make them, never by hand. An invoiced job goes back to Completed only when its invoice is voided.</summary>
 		public static bool ByHand(short to) => to is not (JobStep.Quoted or JobStep.Invoiced or JobStep.Paid);
 
-		public static bool Allowed(short kind, short from, short to) => ByHand(to) && CanMove(kind, from, to);
+		public static bool Allowed(short kind, short from, short to) =>
+			ByHand(to) && !(from == JobStep.Invoiced && to == JobStep.Completed) && CanMove(kind, from, to);
 
 		public static List<short> AllowedFrom(short kind, short from) =>
 			Enumerable.Range(1, Names.Length).Select(i => (short)i).Where(to => Allowed(kind, from, to)).ToList();
