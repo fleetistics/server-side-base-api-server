@@ -19,6 +19,9 @@ namespace api_server.BillingManagement
 		/// <summary>The caller's recurring charges from one seller. SellerNotFound on failure.</summary>
 		Task<PurchaseResult<PurchaseSubscriptionDto>> GetSubscriptionAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken);
 
+		/// <summary>The monthly total and the number of the caller's active recurring charges, per seller.</summary>
+		Task<Dictionary<int, (decimal MonthlyTotal, int ActiveCount)>> PlansAsync(int companyId, CancellationToken cancellationToken);
+
 		/// <summary>The caller's account with one seller: plans, next invoice, billing details and open balance. SellerNotFound on failure.</summary>
 		Task<PurchaseResult<PurchaseAccountDto>> GetAccountAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken);
 
@@ -97,15 +100,25 @@ namespace api_server.BillingManagement
 				return new PurchaseChargeDto
 				{
 					Id = c.Id, Sku = c.Sku, Name = c.Name, Quantity = c.Quantity, Unit = c.Unit, UnitPrice = c.UnitPrice, Period = period, Amount = period == PurchaseRules.PeriodYear ? c.LineAmount : c.MonthlyAmount,
-					MonthlyAmount = c.MonthlyAmount, StartMonth = c.StartMonth, NextBill = PurchaseRules.NextBill(c.StartMonth, c.StoppedFrom, claims.GetValueOrDefault(c.Id) ?? [], pauses.GetValueOrDefault(c.Id)), IsActive = c.StoppedFrom == null, StoppedFrom = c.StoppedFrom,
+					MonthlyAmount = c.MonthlyAmount, StartMonth = c.StartMonth, NextBill = PurchaseRules.NextBill(c.StartMonth, c.StoppedFrom, claims.GetValueOrDefault(c.Id) ?? [], pauses.GetValueOrDefault(c.Id)), IsActive = PurchaseRules.IsActiveCharge(c.StoppedFrom), StoppedFrom = c.StoppedFrom,
 				};
 			}).OrderByDescending(c => c.IsActive).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.Id).ToList();
-			var active = charges.Where(c => c.StoppedFrom == null).ToList();
+			var active = charges.Where(c => PurchaseRules.IsActiveCharge(c.StoppedFrom)).ToList();
 			return PurchaseResult<PurchaseSubscriptionDto>.Ok(new PurchaseSubscriptionDto
 			{
 				SellerCompanyId = sellerId, SellerName = seller.Value.Name, MonthlyTotal = active.Sum(c => c.MonthlyAmount),
 				Licenses = active.Where(c => c.CategoryId == ProductCategory.Subscription).Sum(c => c.Quantity), ActiveCount = active.Count, Charges = rows,
 			});
+		}
+
+		public async Task<Dictionary<int, (decimal MonthlyTotal, int ActiveCount)>> PlansAsync(int companyId, CancellationToken cancellationToken)
+		{
+			// The charges of the subscription read: those with their order line.
+			var rows = await (from c in mRepository.GetQueryable<BillingRecurringCharge>(c => c.BuyerCompanyId == companyId).AsNoTracking().Where(PurchaseRules.ChargeIsActive)
+							  join l in mRepository.GetQueryable<BillingDocumentLine>().AsNoTracking() on c.OrderLineId equals l.Id
+							  group c.MonthlyAmount by c.SellerCompanyId into g
+							  select new { g.Key, Total = g.Sum(), Count = g.Count() }).ToListAsync(cancellationToken);
+			return rows.ToDictionary(r => r.Key, r => (r.Total, r.Count));
 		}
 
 		public async Task<PurchaseResult<PurchaseAccountDto>> GetAccountAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)

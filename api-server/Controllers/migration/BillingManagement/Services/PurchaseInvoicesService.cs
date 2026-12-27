@@ -11,6 +11,9 @@ namespace api_server.BillingManagement
 		/// <summary>One page of the caller's visible invoices with the KPI figures.</summary>
 		Task<PurchaseInvoiceListDto> ListAsync(int companyId, PurchaseInvoiceListQuery query, CancellationToken cancellationToken);
 
+		/// <summary>BalanceDue, PastDueCount and PastDueAmount of <see cref="ListAsync"/> without filters, summed in the database.</summary>
+		Task<(decimal BalanceDue, int PastDueCount, decimal PastDueAmount)> OutstandingAsync(int companyId, CancellationToken cancellationToken);
+
 		/// <summary>InvoiceNotFound on failure (also another buyer's invoice, a draft and a never-issued void invoice).</summary>
 		Task<PurchaseResult<PurchaseInvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
 	}
@@ -117,6 +120,24 @@ namespace api_server.BillingManagement
 			ordered = desc ? ordered.ThenByDescending(r => r.Id) : ordered.ThenBy(r => r.Id);
 			var found = ordered.Skip((page - 1) * pageSize).Take(pageSize).ToList();
 			return new PurchaseInvoiceListDto { Items = found.Select(r => ToItem(r, todays[r.SellerCompanyId])).ToList(), TotalMatching = list.Count, Page = page, PageSize = pageSize, Summary = summary };
+		}
+
+		public async Task<(decimal BalanceDue, int PastDueCount, decimal PastDueAmount)> OutstandingAsync(int companyId, CancellationToken cancellationToken)
+		{
+			// Only an issued invoice has a balance (DocumentRules.BalanceOf); it is past due with a balance above zero and a due date before the seller's today (ShownStatus).
+			var groups = await Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible).Where(d => d.StatusId == BillingDocumentStatus.Issued)
+				.GroupBy(d => new { d.SellerCompanyId, d.DueDate })
+				.Select(g => new
+				{
+					g.Key.SellerCompanyId,
+					g.Key.DueDate,
+					Balance = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount),
+					Open = g.Count(d => d.Total - d.PaidAmount - d.WrittenOffAmount > 0),
+					OpenBalance = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount > 0 ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
+				}).ToListAsync(cancellationToken);
+			var todays = await TodaysAsync(groups.Select(g => g.SellerCompanyId), cancellationToken);
+			var past = groups.Where(g => g.DueDate is { } due && due < todays[g.SellerCompanyId]).ToList();
+			return (groups.Sum(g => g.Balance), past.Sum(g => g.Open), past.Sum(g => g.OpenBalance));
 		}
 
 		public async Task<PurchaseResult<PurchaseInvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
