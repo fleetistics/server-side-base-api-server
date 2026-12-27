@@ -3262,6 +3262,38 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingDocumentTerms", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("TermsVersionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_document_terms_DocumentId");
+
+                    b.HasIndex("TermsVersionId")
+                        .HasDatabaseName("IX_bill_document_terms_TermsVersionId");
+
+                    b.ToTable("bill_document_terms", (string)null);
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingDocumentType", b =>
                 {
                     b.Property<short>("Id")
@@ -3845,6 +3877,77 @@ namespace main_database.Migrations
                             Id = (short)4,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Pickup"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTermsVersion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("SellerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<short>("SourceId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Text")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .UseCollation("case_insensitive");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("IX_bill_terms_version_CreatedByUserId");
+
+                    b.HasIndex("SellerCompanyId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_terms_version_version");
+
+                    b.ToTable("bill_terms_version", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_terms_version_content", "(\"SourceId\" = 1 AND \"Text\" IS NOT NULL AND \"FileName\" IS NULL) OR (\"SourceId\" = 2 AND \"FileName\" IS NOT NULL AND \"Text\" IS NULL)");
                         });
                 });
 
@@ -19391,6 +19494,21 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingDocumentTerms", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.BillingTermsVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TermsVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingPayment", b =>
                 {
                     b.HasOne("db_model.Companies.Company", null)
@@ -19516,6 +19634,21 @@ namespace main_database.Migrations
                     b.HasOne("db_model.BillingManagement.BillingDocument", null)
                         .WithMany()
                         .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTermsVersion", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SellerCompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
