@@ -24,6 +24,8 @@ namespace api_server.Jobs
 		QuoteChanged,
 		/// <summary>A new expiry date is needed first.</summary>
 		QuoteExpired,
+		TaskNotFound,
+		TaskChanged,
 	}
 
 	public sealed record JobResult<T>(JobOutcome Outcome, T? Value = default, IDictionary<string, string[]>? Errors = null, string? Message = null)
