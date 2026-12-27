@@ -61,6 +61,18 @@ namespace api_server.FleetManagement
 			return r;
 		}
 
+		public static IEnumerable<ValidationResult> Validate(WorkOrderFromServicesDto d)
+		{
+			// The asset comes from the services.
+			var r = Validate((WorkOrderCreateDto)d).Where(x => !x.MemberNames.Contains("AssetId")).ToList();
+			if (d.ScheduleIds == null || d.ScheduleIds.Count == 0) Add(r, "ScheduleIds", "Choose a service.");
+			else if (d.ScheduleIds.Count > ServiceScheduleLimits.PageSize) Add(r, "ScheduleIds", $"At most {ServiceScheduleLimits.PageSize} services fit one order.");
+			if (d.Archive is { } archive && (archive.Count > ServiceScheduleLimits.PageSize || archive.Any(a => a == null || string.IsNullOrWhiteSpace(a.Version))))
+				Add(r, "Archive", "Each order to archive needs its Id and Version.");
+			if (d.StatusId is not (null or WorkOrderStatus.Draft or WorkOrderStatus.Approved) && !r.Any(x => x.MemberNames.Contains("StatusId"))) Add(r, "StatusId", "A new order for services is a Draft or Approved.");
+			return r;
+		}
+
 		public static IEnumerable<ValidationResult> Validate(WorkOrderPatchDto d)
 		{
 			var r = new List<ValidationResult>();
