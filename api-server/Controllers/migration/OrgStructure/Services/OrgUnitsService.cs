@@ -35,6 +35,8 @@ namespace api_server.OrgStructure
 		HasAdminAssignments,
 		/// <summary>The unit holds assets (step 8). 409 <c>HasAssets</c>: move them first.</summary>
 		HasAssets,
+		/// <summary>The unit holds stock items. 409 <c>HasStock</c>.</summary>
+		HasStock,
 		/// <summary>The unit is named as From or To in a transfer or loan (step 7). 409 <c>HasTransfers</c>: the history refers to it.</summary>
 		HasTransfers,
 		/// <summary>The unit holds assets, which need a Branch, so its level cannot change away from Branch (step 8). 409, field LevelId.</summary>
@@ -176,7 +178,7 @@ namespace api_server.OrgStructure
 
 		/// <remarks>
 		/// A unit is deleted for real, not soft-deleted, although other tables will refer to units (db-structure.md 11.1). That is safe because every table that
-		/// points at a unit (members, transfers, assets: steps 6 to 8) does so with a Restrict FK: a unit that anything refers to can never be deleted, only
+		/// points at a unit (members, transfers, assets, stock items: steps 6 to 8 and AID-68) does so with a Restrict FK: a unit that anything refers to can never be deleted, only
 		/// deactivated. So only a unit with no history can be deleted. Today the only reference is a child unit (HasChildren, inactive children count).
 		/// </remarks>
 		public async Task<OrgOutcome> DeleteAsync(int companyId, int unitId, CancellationToken cancellationToken)
@@ -237,6 +239,7 @@ namespace api_server.OrgStructure
 			(PostgresErrorCodes.ForeignKeyViolation, "FK_org_unit_org_unit_ParentId") => OrgOutcome.HasChildren,
 			(PostgresErrorCodes.ForeignKeyViolation, "FK_org_user2org_unit_org_unit_OrgUnitId") => OrgOutcome.HasMembers,
 			(PostgresErrorCodes.ForeignKeyViolation, "FK_asset_company_asset_org_unit_OrgUnitId") => OrgOutcome.HasAssets,
+			(PostgresErrorCodes.ForeignKeyViolation, "FK_stock_item_org_unit_OrgUnitId") => OrgOutcome.HasStock,
 			(PostgresErrorCodes.ForeignKeyViolation, "FK_org_transfer_org_unit_FromOrgUnitId") => OrgOutcome.HasTransfers,
 			(PostgresErrorCodes.ForeignKeyViolation, "FK_org_transfer_org_unit_ToOrgUnitId") => OrgOutcome.HasTransfers,
 			_ => null,

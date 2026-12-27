@@ -9,7 +9,7 @@ namespace api_server.OrgStructure
 	/// Errors: 404 <c>OrgUnitNotFound</c>; 400 <c>RootLocked</c>, <c>ParentRequired</c>, <c>ParentNotFound</c>, <c>ParentLevelTooLow</c>, <c>ParentInactive</c>,
 	/// <c>ParentIsDescendant</c> (errors.ParentId), <c>ChildLevelTooHigh</c> (errors.LevelId), <c>ValidationFailed</c>; 409 <c>RootExists</c>, <c>HasChildren</c>,
 	/// <c>NameTaken</c> (errors.Name), <c>CodeTaken</c> (errors.Code), <c>OrgUnitChanged</c>,
-	/// <c>HasMembers</c> (the unit has role assignments), <c>HasAssets</c> (the unit holds assets), <c>HasTransfers</c> (the unit is named in a transfer or loan), <c>AssetsNeedBranch</c> (errors.LevelId: a unit that holds assets stays a Branch), <c>HasAdminAssignments</c> (errors.LevelId: an admin role keeps the unit's level).
+	/// <c>HasMembers</c> (the unit has role assignments), <c>HasAssets</c> (the unit holds assets), <c>HasStock</c> (the unit holds stock items), <c>HasTransfers</c> (the unit is named in a transfer or loan), <c>AssetsNeedBranch</c> (errors.LevelId: a unit that holds assets stays a Branch), <c>HasAdminAssignments</c> (errors.LevelId: an admin role keeps the unit's level).
 	/// </summary>
 	public class OrgUnitsController : AuthAPIController
 	{
@@ -79,6 +79,7 @@ namespace api_server.OrgStructure
 				OrgOutcome.HasChildren => Fail(StatusCodes.Status409Conflict, nameof(OrgOutcome.HasChildren), message ?? "This unit has child levels. Move or delete them first."),
 				OrgOutcome.HasMembers => Fail(StatusCodes.Status409Conflict, nameof(OrgOutcome.HasMembers), message ?? "This unit has role assignments. Remove them first."),
 				OrgOutcome.HasAssets => Fail(StatusCodes.Status409Conflict, nameof(OrgOutcome.HasAssets), message ?? "This unit has assets. Move them first."),
+				OrgOutcome.HasStock => Fail(StatusCodes.Status409Conflict, nameof(OrgOutcome.HasStock), message ?? "This unit has stock items (archived ones count too). Move them to another branch first."),
 				OrgOutcome.HasTransfers => Fail(StatusCodes.Status409Conflict, nameof(OrgOutcome.HasTransfers), message ?? "This unit is part of a transfer or loan history, so it cannot be deleted. Deactivate it instead."),
 				OrgOutcome.AssetsNeedBranch => Field(StatusCodes.Status409Conflict, "LevelId", "Move its assets before changing the level."),
 				OrgOutcome.HasAdminAssignments => Field(StatusCodes.Status409Conflict, "LevelId", "Remove its admin assignments before changing the level."),
