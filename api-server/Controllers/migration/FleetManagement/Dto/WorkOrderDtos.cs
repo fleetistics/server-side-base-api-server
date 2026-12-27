@@ -143,7 +143,7 @@ namespace api_server.FleetManagement
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => WorkOrderRules.Validate(this);
 	}
 
-	/// <summary>Only the fields sent change. Version is the order's as loaded. ActionId (1 Schedule, 2 Send to Technician, 3 Complete, 4 Archive) replaces a sent status.</summary>
+	/// <summary>Only the fields sent change. Version is the order's as loaded. ActionId (1 Schedule, 2 Send to Technician, 3 Complete, 4 Archive) runs after a sent status, it does not replace it.</summary>
 	public class WorkOrderPatchDto : IValidatableObject
 	{
 		public string? Version { get; set; }

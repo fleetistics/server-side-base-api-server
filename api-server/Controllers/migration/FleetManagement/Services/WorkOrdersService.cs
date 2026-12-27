@@ -335,7 +335,7 @@ namespace api_server.FleetManagement
 		private static void Apply(FleetWorkOrder order, WorkOrderPatchDto r)
 		{
 			if (r.Title.IsSet) order.Title = r.Title.Value!.Trim();
-			if (r.StatusId.IsSet && r.ActionId == null) order.StatusId = r.StatusId.Value;
+			if (r.StatusId.IsSet) order.StatusId = r.StatusId.Value;
 			if (r.PriorityId.IsSet) order.PriorityId = r.PriorityId.Value;
 			if (r.SourceId.IsSet) order.SourceId = r.SourceId.Value;
 			if (r.CategoryId.IsSet) order.CategoryId = r.CategoryId.Value;
