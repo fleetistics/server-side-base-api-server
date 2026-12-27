@@ -4,6 +4,10 @@ namespace db_model.AuditLogs
 	public static class AuditActionTypeSeed
 	{
 		public const short SessionSignedOut = 48;
+		public const short SignupApproved = 49;
+		public const short SignupBlocked = 50;
+		public const short SignupUnblocked = 51;
+		public const short SignupSettingsChanged = 52;
 
 		public static AuditActionType[] All() =>
 		[
@@ -55,6 +59,10 @@ namespace db_model.AuditLogs
 			new AuditActionType { Id = 46, CategoryId = 6, Name = "Subscription auto-renewed" },
 			new AuditActionType { Id = 47, CategoryId = 6, Name = "Account lockout triggered" },
 			new AuditActionType { Id = SessionSignedOut, CategoryId = 1, Name = "Session signed out" },
+			new AuditActionType { Id = SignupApproved, CategoryId = 3, Name = "Signup approved" },
+			new AuditActionType { Id = SignupBlocked, CategoryId = 3, Name = "Signup blocked" },
+			new AuditActionType { Id = SignupUnblocked, CategoryId = 3, Name = "Signup unblocked" },
+			new AuditActionType { Id = SignupSettingsChanged, CategoryId = 2, Name = "Signup review settings changed" },
 		];
 	}
 }

@@ -68,6 +68,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createRoadsideModel(modelBuilder);
 			createCitizenManagerModel(modelBuilder);
 			createRideshareModel(modelBuilder);
+			createSignupReviewModel(modelBuilder);
 		}
 	}
 }
