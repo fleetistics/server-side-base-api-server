@@ -149,15 +149,16 @@ namespace api_server.FleetManagement
 						SharedByUserId = userId, SharedDate = now, StatusId = IncidentShareStatus.Sending, EmailRef = emailRef,
 					});
 				}
-				// One save: the shares and their emails.
-				await mRepository.SaveAsync(cancellationToken);
 			}
+			// Only around the emails: a failed save is not "email is not available".
 			catch (InvalidOperationException e)
 			{
 				mRepository.DbContext.ChangeTracker.Clear();
 				mLogger.LogWarning(e, "Incident {IncidentId} could not be shared: email is not available", incidentId);
 				return IncidentShareOutcome.EmailNotAvailable;
 			}
+			// One save: the shares and their emails.
+			await mRepository.SaveAsync(cancellationToken);
 			mLogger.LogInformation("Incident {IncidentId} was shared with {Count} departments", incidentId, departments.Count);
 			return IncidentShareOutcome.Done;
 		}
