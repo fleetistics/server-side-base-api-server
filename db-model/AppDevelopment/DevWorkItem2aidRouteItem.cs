@@ -4,7 +4,7 @@ using System.Text;
 
 namespace db_model.AppDevelopment
 {
-    public class DevWorkItem2aidRouteItem
+    public class DevWorkItem2AidRouteItem
     {
         public int DevWorkItemId { get; set; }
         public int AidRouteItemId { get; set; }

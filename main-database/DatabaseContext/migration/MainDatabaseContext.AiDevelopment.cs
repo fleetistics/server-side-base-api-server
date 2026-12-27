@@ -55,14 +55,22 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<ApplicationMenuItem>().WithMany().HasForeignKey(e => e.ApplicationMenuItemId).OnDelete(DeleteBehavior.SetNull);
 			});
 
+			modelBuilder.Entity<AidArea>(entity =>
+			{
+				entity.ToTable("aid_area");
+				entity.HasKey(e => e.Id);
+			});
+
 			modelBuilder.Entity<aidRouteItem>(entity =>
 			{
 				entity.ToTable("aid_route_item");
 				entity.HasKey(e => e.Id);
 				entity.HasIndex(e => e.AiDesignId);
 				entity.HasIndex(e => e.AiDesignUpdateId);
+				entity.HasIndex(e => e.AiDesignAreaId);
 				entity.HasOne<AiDesign>().WithMany().HasForeignKey(e => e.AiDesignId).OnDelete(DeleteBehavior.Cascade);
 				entity.HasOne<AiDesignUpdate>().WithMany().HasForeignKey(e => e.AiDesignUpdateId).OnDelete(DeleteBehavior.NoAction);
+				entity.HasOne<AidArea>().WithMany().HasForeignKey(e => e.AiDesignAreaId).OnDelete(DeleteBehavior.SetNull);
 			});
 
 			// No unique index: replaced and removed links stay next to the active one.

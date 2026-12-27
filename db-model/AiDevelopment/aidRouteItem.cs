@@ -18,7 +18,8 @@ namespace db_model.AiDevelopment
         public short UpdateKind { get; set; }
         public string? UpdatedBy { get; set; }
 
-
+        public short? AiDesignAreaId { get; set; }
+        public short? MigrationStage { get; set; }
         public short StatusId { get; set; }
         public DateTime LatestUpdate { get; set; }
     }

@@ -9,5 +9,6 @@ namespace db_model.AppStructure
         public const short Processed = 1;
         public const short Migrated = 2;
         public const short Ignored = 3;
+        public const short Removed = 4;
     }
 }

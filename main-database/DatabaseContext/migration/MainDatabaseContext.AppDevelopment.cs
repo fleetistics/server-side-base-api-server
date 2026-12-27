@@ -35,7 +35,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<aidComponent>().WithMany().HasForeignKey(e => e.AidComponentId).OnDelete(DeleteBehavior.Cascade);
 			});
 
-			modelBuilder.Entity<DevWorkItem2aidRouteItem>(entity =>
+			modelBuilder.Entity<DevWorkItem2AidRouteItem>(entity =>
 			{
 				entity.ToTable("dev_work_item2aid_route_item");
 				entity.HasKey(e => new { e.DevWorkItemId, e.AidRouteItemId });

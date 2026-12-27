@@ -142,6 +142,7 @@ namespace api_server.core
 				.AddScoped<api_server.Training.ITrainingDashboardService, api_server.Training.TrainingDashboardService>()
 				.AddScoped<api_server.Training.ITrainingAdminService, api_server.Training.TrainingAdminService>()
 				.AddScoped<api_server.AuditLogs.IAuditLogService, api_server.AuditLogs.AuditLogService>()
+				.AddScoped<api_server.DesignComponents.IDesignComponentsService, api_server.DesignComponents.DesignComponentsService>()
 				.AddSingleton<MediaUrlResolver>()
 				.AddSingleton<MediaPreviewService>()
 				.AddSingleton<IMediaPreviewQueue>(sp => sp.GetRequiredService<MediaPreviewService>())
