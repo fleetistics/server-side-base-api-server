@@ -16,6 +16,9 @@ namespace api_server.Jobs
 		public short StatusId { get; set; }
 		public int? JobId { get; set; }
 		public int? JobNumber { get; set; }
+		/// <summary>The newest quote of the request.</summary>
+		public int? QuoteId { get; set; }
+		public string? QuoteNumber { get; set; }
 	}
 
 	public sealed class JobRequestPageDto
@@ -84,6 +87,8 @@ namespace api_server.Jobs
 		public short StatusId { get; set; }
 		public int? JobId { get; set; }
 		public int? JobNumber { get; set; }
+		public int? QuoteId { get; set; }
+		public string? QuoteNumber { get; set; }
 		public int Version { get; set; }
 		public required List<JobHistoryDto> History { get; set; }
 	}
@@ -192,6 +197,7 @@ namespace api_server.Jobs
 		public int Version { get; set; }
 		public required List<JobLineDto> Lines { get; set; }
 		public required List<JobHistoryDto> History { get; set; }
+		public required List<JobQuoteLinkDto> Quotes { get; set; }
 		/// <summary>The steps the job can be moved to by hand now.</summary>
 		public required List<short> AllowedSteps { get; set; }
 		/// <summary>False when closed or cancelled.</summary>

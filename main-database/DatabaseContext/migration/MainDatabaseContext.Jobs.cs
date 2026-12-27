@@ -1,4 +1,5 @@
 using db_model.Assets;
+using db_model.BillingManagement;
 using db_model.Companies;
 using db_model.Jobs;
 using db_model.UserManagement;
@@ -100,6 +101,29 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				});
 				entity.Property(e => e.Note).HasMaxLength(JobLimits.Note);
 				entity.HasOne<Job>().WithMany().HasForeignKey(e => e.JobId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<JobQuoteInfo>(entity =>
+			{
+				entity.ToTable("job_quote_info");
+				entity.HasKey(e => e.DocumentId);
+				entity.Property(e => e.DocumentId).ValueGeneratedNever();
+				entity.Property(e => e.Title).HasMaxLength(JobLimits.Title);
+				entity.Property(e => e.Item).HasMaxLength(JobLimits.Item);
+				entity.HasIndex(e => e.RequestId);
+				entity.HasOne<BillingDocument>().WithOne().HasForeignKey<JobQuoteInfo>(e => e.DocumentId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<JobRequest>().WithMany().HasForeignKey(e => e.RequestId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<JobQuoteEvent>(entity =>
+			{
+				entity.ToTable("job_quote_event", t =>
+				{
+					t.HasCheckConstraint("CK_job_quote_event_TypeId", "\"TypeId\" BETWEEN 1 AND 6");
+				});
+				entity.Property(e => e.Note).HasMaxLength(JobLimits.Note);
+				entity.HasOne<BillingDocument>().WithMany().HasForeignKey(e => e.DocumentId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
 			});
 

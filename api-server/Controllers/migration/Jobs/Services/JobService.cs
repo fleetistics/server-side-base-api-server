@@ -31,8 +31,10 @@ namespace api_server.Jobs
 			// A deleted request is not linked any more.
 			var requestNumber = job.RequestId == null ? null
 				: await repository.GetQueryable<JobRequest>(r => r.CompanyId == companyId && r.Id == job.RequestId && !r.IsDeleted).AsNoTracking().Select(r => (int?)r.Number).SingleOrDefaultAsync(cancellationToken);
+			var quotes = await JobQuoteLinks.OfJobAsync(repository, companyId, id, cancellationToken);
 			return new(JobOutcome.Done, new JobDto
 			{
+				Quotes = quotes,
 				Id = job.Id, Number = job.Number, KindId = job.KindId, StepId = job.StepId, HeldFromStepId = job.HeldFromStepId, HoldReason = job.HoldReason, Title = job.Title,
 				ContactUserId = job.ContactUserId, ContactName = job.ContactName, CompanyName = job.CompanyName, Phone = phone, Email = email,
 				SiteLabel = job.SiteLabel, Street = job.Street, City = job.City, State = job.State, Zip = job.Zip, Item = job.Item,
@@ -58,7 +60,8 @@ namespace api_server.Jobs
 				if (job == null) return (JobOutcome.JobNotFound, false);
 				if (job.Version != version) return (JobOutcome.JobChanged, false);
 				if (await step(job) is { } refused) return (refused, false);
-				job.Version++;
+				// A step raises the version itself.
+				if (job.Version == version) job.Version++;
 				await repository.SaveAsync(cancellationToken);
 				return (JobOutcome.Done, true);
 			}, cancellationToken);
@@ -189,18 +192,7 @@ namespace api_server.Jobs
 					if (d.PlannedDate != null || d.PlannedTime != null || d.AssigneeUserId != null)
 						schedule = string.Create(CultureInfo.InvariantCulture, $"{date:yyyy-MM-dd} {at:HH:mm}");
 				}
-				if (JobSteps.IsSide(to))
-				{
-					if (!JobSteps.IsSide(from)) job.HeldFromStepId = from;
-					job.HoldReason = note;
-				}
-				else
-				{
-					job.HeldFromStepId = null;
-					job.HoldReason = null;
-				}
-				job.StepId = to;
-				repository.Create(new JobEvent { JobId = id, TypeId = JobEventType.Step, FromStepId = from, ToStepId = to, UserId = userId, Date = time.GetUtcNow().UtcDateTime, Note = note ?? schedule });
+				JobMoves.Write(repository, job, to, userId, time.GetUtcNow().UtcDateTime, note, note ?? schedule);
 				return null;
 			}, cancellationToken);
 	}

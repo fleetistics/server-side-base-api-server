@@ -18,6 +18,12 @@ namespace api_server.Jobs
 		JobNotFound,
 		JobStep,
 		JobChanged,
+		QuoteNotFound,
+		/// <summary>The step does not fit the quote's status.</summary>
+		QuoteStatus,
+		QuoteChanged,
+		/// <summary>A new expiry date is needed first.</summary>
+		QuoteExpired,
 	}
 
 	public sealed record JobResult<T>(JobOutcome Outcome, T? Value = default, IDictionary<string, string[]>? Errors = null, string? Message = null)
@@ -67,6 +73,31 @@ namespace api_server.Jobs
 
 		/// <summary>The steps in which the planned day, time and person cannot be emptied.</summary>
 		public static bool NeedsSchedule(short step) => step is JobStep.Scheduled or JobStep.Dispatched or JobStep.EnRoute or JobStep.OnSite;
+	}
+
+	public static class JobMoves
+	{
+		/// <summary>
+		/// Writes a step on a tracked job: the step, what it was held from, the version and the history. The caller locks the job, checks that the move
+		/// is allowed and saves.
+		/// </summary>
+		public static void Write(IRepository repository, Job job, short to, int userId, DateTime now, string? reason, string? eventNote)
+		{
+			var from = job.StepId;
+			if (JobSteps.IsSide(to))
+			{
+				if (!JobSteps.IsSide(from)) job.HeldFromStepId = from;
+				job.HoldReason = reason;
+			}
+			else
+			{
+				job.HeldFromStepId = null;
+				job.HoldReason = null;
+			}
+			job.StepId = to;
+			job.Version++;
+			repository.Create(new JobEvent { JobId = job.Id, TypeId = JobEventType.Step, FromStepId = from, ToStepId = to, UserId = userId, Date = now, Note = JobText.Cut(eventNote, JobLimits.Note) });
+		}
 	}
 
 	public static class JobNumbers

@@ -59,7 +59,7 @@ namespace api_server.BillingManagement
 			if (companyId == CompanyConsts.PublicCompanyId) return [];
 			var today = await TodayAsync(companyId, cancellationToken);
 			// One query: the quotes with the buyer company and contact (names composed in memory).
-			var rows = await (from d in mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote).AsNoTracking()
+			var rows = await (from d in mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).AsNoTracking()
 							  join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
 							  join u in mRepository.GetQueryable<User>().AsNoTracking() on d.BuyerContactUserId equals (int?)u.Id
 							  join i in mRepository.GetQueryable<UserInfo>().AsNoTracking() on u.Id equals i.UserId into infos
@@ -153,7 +153,8 @@ namespace api_server.BillingManagement
 					// The 404 comes first, so another seller's quote never answers 409; then status, then version.
 					// The row is locked (FOR UPDATE): a parallel edit waits for the winner's commit, then fails the status or version check.
 					var quoteType = BillingDocumentType.Quote;
-					var doc = (await db.Set<BillingDocument>().FromSql($"SELECT * FROM bill_document WHERE \"Id\" = {id} AND \"SellerCompanyId\" = {companyId} AND \"DocumentTypeId\" = {quoteType} FOR UPDATE").ToListAsync(cancellationToken)).SingleOrDefault();
+					var platform = BillingDocumentContext.Platform;
+					var doc = (await db.Set<BillingDocument>().FromSql($"SELECT * FROM bill_document WHERE \"Id\" = {id} AND \"SellerCompanyId\" = {companyId} AND \"DocumentTypeId\" = {quoteType} AND \"ContextId\" = {platform} FOR UPDATE").ToListAsync(cancellationToken)).SingleOrDefault();
 					if (doc == null) { failure = QuoteOutcome.QuoteNotFound; return; }
 					if (doc.StatusId != BillingDocumentStatus.Draft) { failure = QuoteOutcome.QuoteStatusChanged; return; }
 					if (request.Version != DocumentRules.VersionOf(doc.LatestUpdate)) { failure = QuoteOutcome.QuoteChanged; return; }
@@ -227,7 +228,7 @@ namespace api_server.BillingManagement
 			if (companyId == CompanyConsts.PublicCompanyId) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.NoCompany);
 			var db = mRepository.DbContext;
 			db.ChangeTracker.Clear();
-			var doc = await mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote).SingleOrDefaultAsync(cancellationToken);
+			var doc = await mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).SingleOrDefaultAsync(cancellationToken);
 			if (doc == null) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteNotFound);
 			if (doc.StatusId != BillingDocumentStatus.Draft) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteStatusChanged);
 			if (request.Version != DocumentRules.VersionOf(doc.LatestUpdate)) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteChanged);
@@ -243,7 +244,7 @@ namespace api_server.BillingManagement
 			if (companyId == CompanyConsts.PublicCompanyId) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.NoCompany);
 			var db = mRepository.DbContext;
 			db.ChangeTracker.Clear();
-			var doc = await mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote).SingleOrDefaultAsync(cancellationToken);
+			var doc = await mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).SingleOrDefaultAsync(cancellationToken);
 			if (doc == null) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteNotFound);
 			if (doc.StatusId != BillingDocumentStatus.Sent) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteStatusChanged);
 			doc.StatusId = BillingDocumentStatus.Declined;
@@ -304,7 +305,7 @@ namespace api_server.BillingManagement
 		private async Task<QuoteDto?> ReadAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
-			var h = await (from d in mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote).AsNoTracking()
+			var h = await (from d in mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).AsNoTracking()
 						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
 						   join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
 						   join u in mRepository.GetQueryable<User>().AsNoTracking() on d.BuyerContactUserId equals (int?)u.Id

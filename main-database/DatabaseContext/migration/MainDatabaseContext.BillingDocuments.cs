@@ -44,7 +44,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedNever();
 				entity.Property(e => e.Name).HasMaxLength(30);
-				entity.HasData(new BillingDocumentContext { Id = BillingDocumentContext.Platform, Name = "Platform" });
+				entity.HasData(new BillingDocumentContext { Id = BillingDocumentContext.Platform, Name = "Platform" }, new BillingDocumentContext { Id = BillingDocumentContext.Job, Name = "Job" });
 			});
 
 			modelBuilder.Entity<BillingDocument>(entity =>
