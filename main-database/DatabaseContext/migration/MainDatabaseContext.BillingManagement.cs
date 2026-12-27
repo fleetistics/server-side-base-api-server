@@ -17,6 +17,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createBillingSalesModel(modelBuilder);
 			createBillingRecurringModel(modelBuilder);
 			createBillingContactModel(modelBuilder);
+			createBillingSignatureModel(modelBuilder);
 			modelBuilder.Entity<ProductCategory>(entity =>
 			{
 				entity.ToTable("bill_product_category");
