@@ -22,6 +22,13 @@ namespace api_server.BillingManagement
 		public string? ContactName { get; set; }
 		public string? ContactEmail { get; set; }
 		public string? Address { get; set; }
+		/// <summary>From the billing contact only.</summary>
+		public string? ContactPhone { get; set; }
+		public string? PurchaseOrderNumber { get; set; }
+		/// <summary>Where to pay this seller; null when it entered nothing.</summary>
+		public InvoiceRemitToDto? RemitTo { get; set; }
+		/// <summary>The newest payment that is neither void nor account credit; null when there is none.</summary>
+		public PurchaseLastPaymentDto? LastPayment { get; set; }
 		public required string PaymentTermName { get; set; }
 		public required bool TaxExempt { get; set; }
 		public required decimal OpenBalance { get; set; }
@@ -65,7 +72,20 @@ namespace api_server.BillingManagement
 		public required int DaysOverdue { get; set; }
 	}
 
-	public class PurchasePaymentsQuery : PurchaseSellerQuery
+	public class PurchaseLastPaymentDto
+	{
+		public required DateOnly PaymentDate { get; set; }
+		public required decimal Amount { get; set; }
+	}
+
+	/// <summary>Which payments: one seller, one calendar year or all.</summary>
+	public class PurchasePaymentExportQuery : PurchaseSellerQuery
+	{
+		[Range(2000, 2100, ErrorMessage = "Year must be between 2000 and 2100.")]
+		public int? Year { get; set; }
+	}
+
+	public class PurchasePaymentsQuery : PurchasePaymentExportQuery
 	{
 		[Range(1, int.MaxValue, ErrorMessage = "Page must be 1 or more.")]
 		public int Page { get; set; } = 1;
@@ -80,8 +100,10 @@ namespace api_server.BillingManagement
 		public required int TotalMatching { get; set; }
 		public required int Page { get; set; }
 		public required int PageSize { get; set; }
-		/// <summary>Money received over all pages: void payments and account credit are not counted.</summary>
+		/// <summary>Money received over all pages of the chosen year: void payments and account credit are not counted.</summary>
 		public required decimal Received { get; set; }
+		/// <summary>The years that have payments, newest first, whatever the filter.</summary>
+		public required List<int> Years { get; set; }
 	}
 
 	public class PurchaseAccountPaymentDto
@@ -95,6 +117,8 @@ namespace api_server.BillingManagement
 		public required string InvoiceNumber { get; set; }
 		public required bool IsVoid { get; set; }
 		public required bool IsCredit { get; set; }
+		/// <summary>Received, Void, or Credit for account credit (not money received).</summary>
+		public required string Status { get; set; }
 		/// <summary>Neither void nor account credit.</summary>
 		public required bool HasReceipt { get; set; }
 	}

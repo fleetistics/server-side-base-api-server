@@ -634,17 +634,10 @@ namespace api_server.BillingManagement
 			if (doc.Total <= 0) errors["Total"] = ["The total must be above 0."];
 			if (errors.Count > 0) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.Invalid, errors);
 
-			// The snapshot (O-4): the buyer company's name, the first billing location (by id) and the contact's name and email, each cut to its column so Issue never fails on length.
+			// The snapshot (O-4): the buyer company's name and what BuyerCopyAsync gives, each cut to its column so Issue never fails on length.
 			var company = await mRepository.GetQueryable<Company>(c => c.Id == doc.BuyerCompanyId).AsNoTracking().Select(c => c.Name).FirstAsync(cancellationToken);
-			var location = await mRepository.GetQueryable<CompanyLocation>(l => l.CompanyId == doc.BuyerCompanyId && l.IsBilling).AsNoTracking().OrderBy(l => l.Id).Select(l => new { l.Street, l.City, l.State, l.Zip }).FirstOrDefaultAsync(cancellationToken);
-			var person = doc.BuyerContactUserId == null ? null : await (from u in mRepository.GetQueryable<User>(u => u.Id == doc.BuyerContactUserId).AsNoTracking()
-				join i0 in mRepository.GetQueryable<UserInfo>().AsNoTracking() on u.Id equals i0.UserId into infos
-				from i in infos.DefaultIfEmpty()
-				select new { u.DisplayName, u.FirstName, u.LastName, u.UserName, u.Email, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName }).FirstOrDefaultAsync(cancellationToken);
 			var buyerName = InvoiceRules.Cut(company, InvoiceLimits.BuyerName) ?? company;
-			var address = location == null ? null : InvoiceRules.Cut(InvoiceRules.Address(location.Street, location.City, location.State, location.Zip), InvoiceLimits.BuyerAddress);
-			var contactName = person == null ? null : InvoiceRules.Cut(QuoteRules.PersonName(person.InfoFirst, person.InfoLast, person.DisplayName, person.FirstName, person.LastName, person.UserName), InvoiceLimits.BuyerContactName);
-			var contactEmail = person == null ? null : InvoiceRules.Cut(person.Email, InvoiceLimits.BuyerContactEmail);
+			var (contactName, contactEmail, address) = await BuyerCopyAsync(doc.BuyerCompanyId, doc.BuyerContactUserId, cancellationToken);
 			var dueDate = DocumentRules.DueDate(issueDate, doc.PaymentTermId!.Value);
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var readVersion = doc.LatestUpdate;
@@ -795,11 +788,35 @@ namespace api_server.BillingManagement
 			return InvoiceResult<InvoiceDto>.Ok((await ReadAsync(companyId, id, cancellationToken))!);
 		}
 
+		// ---------------------------------------------------------------- the buyer's copy
+
+		/// <summary>
+		/// The contact and address an invoice of the buyer gets: what Issue stores and what a draft shows before it. The person the seller chose wins over the buyer's billing contact; the billing
+		/// contact's address wins over the first billing location (by id). Without a billing contact row: the chosen person and the location.
+		/// </summary>
+		private async Task<(string? Name, string? Email, string? Address)> BuyerCopyAsync(int buyerCompanyId, int? contactUserId, CancellationToken cancellationToken)
+		{
+			var billing = await BuyerContactReader.ReadAsync(mRepository, buyerCompanyId, cancellationToken);
+			var person = contactUserId == null ? null : await (from u in mRepository.GetQueryable<User>(u => u.Id == contactUserId).AsNoTracking()
+				join i0 in mRepository.GetQueryable<UserInfo>().AsNoTracking() on u.Id equals i0.UserId into infos
+				from i in infos.DefaultIfEmpty()
+				select new { u.DisplayName, u.FirstName, u.LastName, u.UserName, u.Email, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName }).FirstOrDefaultAsync(cancellationToken);
+			var address = billing?.Address;
+			if (address == null)
+			{
+				var location = await mRepository.GetQueryable<CompanyLocation>(l => l.CompanyId == buyerCompanyId && l.IsBilling).AsNoTracking().OrderBy(l => l.Id).Select(l => new { l.Street, l.City, l.State, l.Zip }).FirstOrDefaultAsync(cancellationToken);
+				address = location == null ? null : InvoiceRules.Address(location.Street, location.City, location.State, location.Zip);
+			}
+			var name = person == null ? billing?.Name : QuoteRules.PersonName(person.InfoFirst, person.InfoLast, person.DisplayName, person.FirstName, person.LastName, person.UserName);
+			var email = person == null ? billing?.Email : person.Email;
+			return (InvoiceRules.Cut(name, InvoiceLimits.BuyerContactName), InvoiceRules.Cut(email, InvoiceLimits.BuyerContactEmail), InvoiceRules.Cut(address, InvoiceLimits.BuyerAddress));
+		}
+
 		// ---------------------------------------------------------------- read one
 
 		private static string Name(string? infoFirst, string? infoLast, string? display, string? first, string? last, string? userName) => QuoteRules.PersonName(infoFirst, infoLast, display, first, last, userName);
 
-		/// <summary>Five queries: the zone; the header with every name; the lines; the payments with method and creator; the events with type, user and payment number. A draft adds a sixth for the buyer's live billing address. Null when there is no such invoice of this seller.</summary>
+		/// <summary>Five queries: the zone; the header with every name; the lines; the payments with method and creator; the events with type, user and payment number. A draft adds the reads of <see cref="BuyerCopyAsync"/>. Null when there is no such invoice of this seller.</summary>
 		private async Task<InvoiceDto?> ReadAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
@@ -809,10 +826,6 @@ namespace api_server.BillingManagement
 			var h = await (from d in Invoices(companyId).Where(d => d.Id == id).AsNoTracking()
 						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
 						   join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
-						   join u0 in users on d.BuyerContactUserId equals (int?)u0.Id into us
-						   from u in us.DefaultIfEmpty()
-						   join i0 in infos on d.BuyerContactUserId equals (int?)i0.UserId into uis
-						   from ui in uis.DefaultIfEmpty()
 						   join t in mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking() on d.PaymentTermId equals (short?)t.Id
 						   join m0 in mRepository.GetQueryable<BillingShippingMethod>().AsNoTracking() on d.ShippingMethodId equals (short?)m0.Id into methods
 						   from m in methods.DefaultIfEmpty()
@@ -829,8 +842,6 @@ namespace api_server.BillingManagement
 						   select new
 						   {
 							   Doc = d, SellerName = s.Name, LiveName = c.Name, TermName = t.Name, MethodName = m == null ? null : m.Name, OrderNumber = o == null ? null : o.Number,
-							   HasContact = u != null, ContactDisplay = u == null ? null : u.DisplayName, ContactFirst = u == null ? null : u.FirstName, ContactLast = u == null ? null : u.LastName, ContactUserName = u == null ? null : u.UserName, ContactEmail = u == null ? null : u.Email,
-							   ContactInfoFirst = ui == null ? null : ui.FirstName, ContactInfoLast = ui == null ? null : ui.LastName,
 							   HasIssuer = isu != null, IssuerDisplay = isu == null ? null : isu.DisplayName, IssuerFirst = isu == null ? null : isu.FirstName, IssuerLast = isu == null ? null : isu.LastName, IssuerUserName = isu == null ? null : isu.UserName,
 							   IssuerInfoFirst = isi == null ? null : isi.FirstName, IssuerInfoLast = isi == null ? null : isi.LastName,
 							   HasCloser = clu != null, CloserDisplay = clu == null ? null : clu.DisplayName, CloserFirst = clu == null ? null : clu.FirstName, CloserLast = clu == null ? null : clu.LastName, CloserUserName = clu == null ? null : clu.UserName,
@@ -859,13 +870,7 @@ namespace api_server.BillingManagement
 								select new { E = e, TypeName = t.Name, u.DisplayName, u.FirstName, u.LastName, u.UserName, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName, PaymentNumber = p == null ? null : p.Number }).ToListAsync(cancellationToken);
 
 			var isSnapshot = d0.IssuedAt != null;
-			var address = d0.BuyerAddress;
-			if (!isSnapshot)
-			{
-				var loc = await mRepository.GetQueryable<CompanyLocation>(l => l.CompanyId == d0.BuyerCompanyId && l.IsBilling).AsNoTracking().OrderBy(l => l.Id).Select(l => new { l.Street, l.City, l.State, l.Zip }).FirstOrDefaultAsync(cancellationToken);
-				address = loc == null ? null : InvoiceRules.Address(loc.Street, loc.City, loc.State, loc.Zip);
-			}
-			var liveContactName = h.HasContact ? Name(h.ContactInfoFirst, h.ContactInfoLast, h.ContactDisplay, h.ContactFirst, h.ContactLast, h.ContactUserName) : null;
+			var (contactName, contactEmail, address) = isSnapshot ? (d0.BuyerContactName, d0.BuyerContactEmail, d0.BuyerAddress) : await BuyerCopyAsync(d0.BuyerCompanyId, d0.BuyerContactUserId, cancellationToken);
 			var remitTo = await RemitToReader.ReadAsync(mRepository, companyId, cancellationToken);
 			return new InvoiceDto
 			{
@@ -874,7 +879,7 @@ namespace api_server.BillingManagement
 				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id), SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,
 				BilledMonth = d0.BilledMonth, IssueDate = IssueDateOf(d0.StatusId, d0.IssueDate, d0.DueDate), DueDate = d0.DueDate, Total = d0.Total,
 				Balance = DocumentRules.BalanceOf(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount), DaysPastDue = DaysPastDue(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today), IsArchived = d0.IsArchived,
-				SellerName = h.SellerName, BuyerContactUserId = d0.BuyerContactUserId, BuyerContactName = isSnapshot ? d0.BuyerContactName : liveContactName, BuyerContactEmail = isSnapshot ? d0.BuyerContactEmail : h.ContactEmail,
+				SellerName = h.SellerName, BuyerContactUserId = d0.BuyerContactUserId, BuyerContactName = contactName, BuyerContactEmail = contactEmail,
 				BuyerAddress = address, IsSnapshot = isSnapshot, PaymentTermId = d0.PaymentTermId!.Value, PaymentTermName = h.TermName, TaxRate = d0.TaxRate, Subtotal = d0.Subtotal,
 				DiscountPercent = d0.DiscountPercent!.Value, DiscountAmount = d0.DiscountAmount!.Value, ShippingMethodName = h.MethodName, ShippingCost = d0.ShippingCost!.Value, ShipToAddress = d0.ShipToAddress, TaxAmount = d0.TaxAmount,
 				CustomerNotes = d0.CustomerNote, InternalNotes = d0.InternalNote, IssuedAt = d0.IssuedAt,
