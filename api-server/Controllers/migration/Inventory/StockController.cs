@@ -1,4 +1,3 @@
-using api_server.Controllers.Base;
 using api_server.Idempotency;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,9 +7,9 @@ namespace api_server.Inventory
 	/// The stock of the company of the session; any signed-in user. What belongs to another company does not exist.
 	/// Errors: 400 <c>ValidationFailed</c>, <c>FileRejected</c>; 404 <c>StockItemNotFound</c>, <c>StockLocationNotFound</c>, <c>FileNotFound</c>, <c>FileMissing</c>;
 	/// 409 <c>ItemChanged</c>, <c>NotEnoughStock</c>, <c>ItemNotAdjustable</c>, <c>StockLeft</c>, <c>PartNumberTaken</c>, <c>ProductAlreadyInStock</c>,
-	/// <c>LocationNameTaken</c>; 503 <c>FileStorageUnavailable</c>.
+	/// <c>LocationNameTaken</c>, <c>UnitsOut</c>; 503 <c>FileStorageUnavailable</c>.
 	/// </summary>
-	public class StockController(IStockService stock, IStockFilesService files) : AuthAPIController
+	public class StockController(IStockService stock, IStockFilesService files) : InventoryController
 	{
 		private const int MaxFileRequestBytes = 11 * 1024 * 1024;
 
@@ -159,32 +158,5 @@ namespace api_server.Inventory
 		[ProducesResponseType(typeof(StockFleetAssetPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetStockFleetAssets([FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
 			Ok(await stock.FleetAssetsAsync(CompanyId, search, Math.Clamp(page, 1, 1_000_000), cancellationToken));
-
-		private IActionResult Respond<T>(StockResult<T> result) => result.Outcome == StockOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Message);
-
-		private ObjectResult Failure(StockOutcome outcome, IDictionary<string, string[]>? errors, string? message)
-		{
-			var (status, text) = outcome switch
-			{
-				StockOutcome.Invalid => (StatusCodes.Status400BadRequest, "Check the highlighted fields."),
-				StockOutcome.StockItemNotFound => (StatusCodes.Status404NotFound, "That item does not exist."),
-				StockOutcome.StockLocationNotFound => (StatusCodes.Status404NotFound, "That location does not exist."),
-				StockOutcome.ItemChanged => (StatusCodes.Status409Conflict, "Someone else changed this item. Load it again."),
-				StockOutcome.NotEnoughStock => (StatusCodes.Status409Conflict, "There is not enough on hand."),
-				StockOutcome.ItemNotAdjustable => (StatusCodes.Status409Conflict, "A service or an archived item has no quantity to adjust."),
-				StockOutcome.StockLeft => (StatusCodes.Status409Conflict, "Remove the stock first."),
-				StockOutcome.PartNumberTaken => (StatusCodes.Status409Conflict, "That part number is already used."),
-				StockOutcome.ProductAlreadyInStock => (StatusCodes.Status409Conflict, "This product is already in stock."),
-				StockOutcome.LocationNameTaken => (StatusCodes.Status409Conflict, "A location with this name exists."),
-				StockOutcome.FileNotFound => (StatusCodes.Status404NotFound, "There is no such file."),
-				StockOutcome.FileMissing => (StatusCodes.Status404NotFound, "The file is no longer available."),
-				StockOutcome.FileRejected => (StatusCodes.Status400BadRequest, "Choose a picture of at most 2 MB, or for the specification also a PDF of at most 10 MB."),
-				StockOutcome.FileStorageUnavailable => (StatusCodes.Status503ServiceUnavailable, "Files are not available at the moment."),
-				_ => throw new InvalidOperationException($"No response for {outcome}."),
-			};
-			// Invalid is answered with the code every form reads.
-			var code = outcome == StockOutcome.Invalid ? "ValidationFailed" : outcome.ToString();
-			return errors == null ? Fail(status, code, message ?? text) : FailFields(status, code, message ?? text, errors);
-		}
 	}
 }

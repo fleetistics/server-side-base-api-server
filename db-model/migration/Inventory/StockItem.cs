@@ -33,6 +33,8 @@ namespace db_model.Inventory
 		public const short Spoilage = 3;
 		public const short OutOfService = 4;
 		public const short Slippage = 5;
+		public const short CheckOut = 6;
+		public const short CheckIn = 7;
 	}
 
 	public static class StockItemFileKind

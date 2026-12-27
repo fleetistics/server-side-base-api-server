@@ -17,6 +17,8 @@ namespace api_server.Inventory
 		ItemNotAdjustable,
 		/// <summary>Only an item without stock can be archived or become a service.</summary>
 		StockLeft,
+		/// <summary>Units are checked out, so the item must stay as it can be returned to.</summary>
+		UnitsOut,
 		PartNumberTaken,
 		ProductAlreadyInStock,
 		LocationNameTaken,
@@ -25,6 +27,13 @@ namespace api_server.Inventory
 		FileMissing,
 		FileRejected,
 		FileStorageUnavailable,
+		AssemblyNotFound,
+		/// <summary>The kit was changed since it was read.</summary>
+		AssemblyChanged,
+		AssemblyArchived,
+		AssemblyCodeTaken,
+		CheckoutNotFound,
+		AlreadyReturned,
 	}
 
 	public sealed record StockResult<T>(StockOutcome Outcome, T? Value = default, IDictionary<string, string[]>? Errors = null, string? Message = null)
