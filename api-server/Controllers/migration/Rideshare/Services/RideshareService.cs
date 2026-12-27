@@ -190,8 +190,12 @@ namespace api_server.Rideshare
 			else row.PortalUrl = portalUrl;
 		}
 
-		/// <summary>Runs a change; the database's own refusals of a double booking become the same answers as the checks.</summary>
-		private async Task<RideshareResult> RunAsync(int companyId, Func<Task<(RideshareResult Result, bool Commit, int Id)>> work, CancellationToken cancellationToken)
+		/// <summary>
+		/// Runs a change; the database's own refusals of a double booking become the same answers as the checks. <paramref name="taken"/> names the other
+		/// reservation after the database refused the time.
+		/// </summary>
+		private async Task<RideshareResult> RunAsync(int companyId, Func<Task<(RideshareResult Result, bool Commit, int Id)>> work, CancellationToken cancellationToken,
+			Func<Task<RideshareResult?>>? taken = null)
 		{
 			try
 			{
@@ -206,7 +210,9 @@ namespace api_server.Rideshare
 			catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation or PostgresErrorCodes.UniqueViolation } pg)
 			{
 				repository.DbContext.ChangeTracker.Clear();
-				if (pg.ConstraintName == "EX_rideshare_reservation_Busy") return Conflict("AssetTaken", "Another reservation already has this asset in that time.");
+				// The other one is committed by now; should it be gone again already, the answer stays without its number.
+				if (pg.ConstraintName == "EX_rideshare_reservation_Busy")
+					return (taken == null ? null : await taken()) ?? Conflict("AssetTaken", "Another reservation already has this asset in that time.");
 				if (pg.ConstraintName == "IX_rideshare_reservation_Out") return Conflict("AssetOut", "This asset is checked out on another reservation.");
 				throw;
 			}
@@ -243,7 +249,7 @@ namespace api_server.Rideshare
 				await RideshareNotices.PlanAsync(repository, row, true, now, cancellationToken);
 				await repository.SaveAsync(cancellationToken);
 				return (new RideshareResult(), true, row.Id);
-			}, cancellationToken);
+			}, cancellationToken, () => TakenAsync(companyId, request.CompanyAssetId, null, entry!.Start, entry.End, zone, cancellationToken));
 		}
 
 		public async Task<RideshareResult> UpdateAsync(int companyId, int id, RideshareReservationSaveDto request, string? portalUrl, CancellationToken cancellationToken)
@@ -284,7 +290,7 @@ namespace api_server.Rideshare
 				await RideshareNotices.PlanAsync(repository, row, newDriver, now, cancellationToken);
 				await repository.SaveAsync(cancellationToken);
 				return (new RideshareResult(), true, id);
-			}, cancellationToken);
+			}, cancellationToken, () => TakenAsync(companyId, request.CompanyAssetId, id, entry!.Start, entry.End, zone, cancellationToken));
 		}
 
 		public Task<RideshareResult> CancelAsync(int companyId, int userId, int id, string? version, CancellationToken cancellationToken) => RunAsync(companyId, async () =>
@@ -326,6 +332,7 @@ namespace api_server.Rideshare
 			if (errors.Count > 0) return new(Status: StatusCodes.Status400BadRequest, Code: "ValidationFailed", Detail: "Check the entries.", Errors: errors);
 			var zone = await RideshareCommon.ZoneAsync(settings, companyId, cancellationToken);
 
+			(int Asset, DateTime From, DateTime To) wanted = default;
 			return await RunAsync(companyId, async () =>
 			{
 				var now = Now();
@@ -347,6 +354,7 @@ namespace api_server.Rideshare
 				if (!await HasPhotoAsync(id, RideshareStage.Out, cancellationToken)) return (Invalid("Files", "Add at least one photo."), false, id);
 
 				var from = now < row.StartDate ? now : row.StartDate;
+				wanted = (row.CompanyAssetId, from, row.EndDate);
 				var taken = await TakenAsync(companyId, row.CompanyAssetId, id, from, row.EndDate, zone, cancellationToken);
 				if (taken != null) return (taken, false, id);
 
@@ -355,7 +363,7 @@ namespace api_server.Rideshare
 				await RideshareNotices.CancelAsync(repository, id, "The asset was already picked up.", cancellationToken, RideshareReminder.Pickup, RideshareReminder.KeyPickup);
 				await repository.SaveAsync(cancellationToken);
 				return (new RideshareResult(), true, id);
-			}, cancellationToken);
+			}, cancellationToken, () => TakenAsync(companyId, wanted.Asset, id, wanted.From, wanted.To, zone, cancellationToken));
 		}
 
 		public async Task<RideshareResult> CheckInAsync(int companyId, int userId, int id, RideshareCheckDto request, CancellationToken cancellationToken)
