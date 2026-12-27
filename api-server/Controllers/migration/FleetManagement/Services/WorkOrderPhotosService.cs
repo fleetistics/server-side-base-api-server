@@ -58,7 +58,8 @@ namespace api_server.FleetManagement
 			// The file first, then the row: a row never points to a file that was not written.
 			var fileName = Guid.NewGuid().ToString("N") + ".jpg";
 			await mStore.WriteAsync(fileName, processed.Jpeg, cancellationToken);
-			var saved = false;
+			var keepFile = false;
+			var commitStarted = false;
 			try
 			{
 				var row = new FleetWorkOrderPhoto
@@ -68,7 +69,7 @@ namespace api_server.FleetManagement
 				};
 				var outcome = WorkOrderPhotoOutcome.Done;
 				var db = mRepository.DbContext;
-				await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+				Task Save() => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
 				{
 					db.ChangeTracker.Clear();
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -76,6 +77,13 @@ namespace api_server.FleetManagement
 					var locked = await db.Database.SqlQuery<int>($"""
 						SELECT "Id" AS "Value" FROM fleet_work_order WHERE "Id" = {orderId} AND "CompanyId" = {companyId} FOR UPDATE
 						""").ToListAsync(cancellationToken);
+					// A run after a commit whose answer was lost must find its own row, not add a second one.
+					if (commitStarted && await IdOfAsync(fileName, cancellationToken) is var earlier && earlier != 0)
+					{
+						row.Id = earlier;
+						outcome = WorkOrderPhotoOutcome.Done;
+						return;
+					}
 					if (locked.Count == 0) outcome = WorkOrderPhotoOutcome.WorkOrderNotFound;
 					else if (await CountAsync(orderId, cancellationToken) >= WorkOrderLimits.Photos) outcome = WorkOrderPhotoOutcome.TooManyPhotos;
 					else
@@ -84,16 +92,42 @@ namespace api_server.FleetManagement
 						row.Id = 0;
 						mRepository.Create(row);
 						await mRepository.SaveAsync(cancellationToken);
-						await transaction.CommitAsync(cancellationToken);
+						// Not cancelled with the request: a commit that was sent may succeed although the call throws.
+						commitStarted = true;
+						await transaction.CommitAsync(CancellationToken.None);
 					}
 				});
+				try
+				{
+					await Save();
+				}
+				catch (Exception e) when (commitStarted)
+				{
+					// The commit may or may not have happened. Only a row that is certainly absent lets the file go: an unreachable file is better than a photo without one.
+					int id;
+					try
+					{
+						db.ChangeTracker.Clear();
+						id = await IdOfAsync(fileName, CancellationToken.None);
+					}
+					catch (Exception check)
+					{
+						keepFile = true;
+						mLogger.LogError(check, "Unknown whether the work order photo {FileName} was saved; its file is kept", fileName);
+						throw;
+					}
+					if (id == 0) throw;
+					mLogger.LogWarning(e, "The work order photo {FileName} was saved although saving reported an error", fileName);
+					row.Id = id;
+					outcome = WorkOrderPhotoOutcome.Done;
+				}
 				db.ChangeTracker.Clear();
-				saved = outcome == WorkOrderPhotoOutcome.Done;
-				return saved ? new(outcome, new WorkOrderPhotoDto { Id = row.Id, Name = row.OriginalName, SizeBytes = row.SizeBytes }) : new(outcome);
+				keepFile = outcome == WorkOrderPhotoOutcome.Done;
+				return keepFile ? new(outcome, new WorkOrderPhotoDto { Id = row.Id, Name = row.OriginalName, SizeBytes = row.SizeBytes }) : new(outcome);
 			}
 			finally
 			{
-				if (!saved) TryDelete(fileName);
+				if (!keepFile) TryDelete(fileName);
 			}
 		}
 
@@ -120,6 +154,10 @@ namespace api_server.FleetManagement
 			TryDelete(row.FileName);
 			return new(WorkOrderPhotoOutcome.Done);
 		}
+
+		/// <summary>The id of the photo stored under this name, 0 when there is none.</summary>
+		private Task<int> IdOfAsync(string fileName, CancellationToken cancellationToken) =>
+			mRepository.GetQueryable<FleetWorkOrderPhoto>(p => p.FileName == fileName).AsNoTracking().Select(p => p.Id).SingleOrDefaultAsync(cancellationToken);
 
 		private void TryDelete(string fileName)
 		{
