@@ -335,12 +335,9 @@ namespace api_server.Jobs
 				var assignee = record.AssessmentUserId;
 				if (kind == JobKind.CompanyTask)
 				{
-					if (request.PlannedDate == null) return (JobResult<CreatedJobRecordDto>.Field("PlannedDate", "Choose the day."), false);
-					if (request.PlannedTime == null) return (JobResult<CreatedJobRecordDto>.Field("PlannedTime", "Choose the time."), false);
-					if (request.AssigneeUserId == null) return (JobResult<CreatedJobRecordDto>.Field("AssigneeUserId", "Choose who does it."), false);
-					if (request.AssigneeUserId != record.AssessmentUserId
-						&& (await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).All(m => m.UserId != request.AssigneeUserId))
-						return (JobResult<CreatedJobRecordDto>.Field("AssigneeUserId", "Choose an active member of your company."), false);
+					if (await JobSchedule.RefusedAsync(repository, companyId, request.PlannedDate, request.PlannedTime, request.AssigneeUserId, record.AssessmentUserId, cancellationToken)
+						is var (field, message))
+						return (JobResult<CreatedJobRecordDto>.Field(field, message), false);
 					assignee = request.AssigneeUserId;
 				}
 				var findings = record.Findings == null ? null : "Assessment findings: " + record.Findings;
