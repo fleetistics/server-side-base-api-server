@@ -92,7 +92,8 @@ namespace main_database.Migrations
                 columns: table => new
                 {
                     CompanyId = table.Column<int>(type: "integer", nullable: false),
-                    LastNumber = table.Column<int>(type: "integer", nullable: false)
+                    LastNumber = table.Column<int>(type: "integer", nullable: false),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -115,7 +116,8 @@ namespace main_database.Migrations
                     StartDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     StartedByUserId = table.Column<int>(type: "integer", nullable: false),
                     EndDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    EndedByUserId = table.Column<int>(type: "integer", nullable: true)
+                    EndedByUserId = table.Column<int>(type: "integer", nullable: true),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -184,7 +186,8 @@ namespace main_database.Migrations
                     ToStatusId = table.Column<short>(type: "smallint", nullable: false),
                     AssigneeUserId = table.Column<int>(type: "integer", nullable: true),
                     ChangedByUserId = table.Column<int>(type: "integer", nullable: false),
-                    ChangedDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                    ChangedDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {

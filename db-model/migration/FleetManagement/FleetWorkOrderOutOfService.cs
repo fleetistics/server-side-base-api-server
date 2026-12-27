@@ -9,5 +9,6 @@ namespace db_model.FleetManagement
 		public int StartedByUserId { get; set; }
 		public DateTime? EndDate { get; set; }
 		public int? EndedByUserId { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 }

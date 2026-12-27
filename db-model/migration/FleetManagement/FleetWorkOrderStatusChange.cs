@@ -11,5 +11,6 @@ namespace db_model.FleetManagement
 		public int? AssigneeUserId { get; set; }
 		public int ChangedByUserId { get; set; }
 		public DateTime ChangedDate { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 }

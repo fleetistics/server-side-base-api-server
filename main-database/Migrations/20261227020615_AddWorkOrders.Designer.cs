@@ -14,7 +14,7 @@ using mf.aiApi.mainDatabase.DatabaseContext;
 namespace main_database.Migrations
 {
     [DbContext(typeof(MainDatabaseContext))]
-    [Migration("20261227020051_AddWorkOrders")]
+    [Migration("20261227020615_AddWorkOrders")]
     partial class AddWorkOrders
     {
         /// <inheritdoc />
@@ -5668,6 +5668,12 @@ namespace main_database.Migrations
                     b.Property<int>("LastNumber")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
                     b.HasKey("CompanyId");
 
                     b.ToTable("fleet_work_order_counter", (string)null);
@@ -5686,6 +5692,12 @@ namespace main_database.Migrations
 
                     b.Property<int?>("EndedByUserId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<DateTime>("StartDate")
                         .HasColumnType("timestamp with time zone");
@@ -5784,6 +5796,12 @@ namespace main_database.Migrations
 
                     b.Property<short?>("FromStatusId")
                         .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<short>("ToStatusId")
                         .HasColumnType("smallint");
