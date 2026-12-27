@@ -5193,6 +5193,245 @@ namespace main_database.Migrations
                     b.ToTable("crm_user_info", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofence", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("AlertOnId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("AppliesToId")
+                        .HasColumnType("smallint");
+
+                    b.Property<Polygon>("Area")
+                        .HasColumnType("geometry (Polygon, 4326)");
+
+                    b.Property<Point>("Center")
+                        .HasColumnType("geometry (Point, 4326)");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("FleetGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<double?>("RadiusMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<short>("ShapeId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("TypeId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("FleetGroupId");
+
+                    b.ToTable("fleet_geofence", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_fleet_geofence_alert_on", "\"AlertOnId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_fleet_geofence_applies_to", "\"AppliesToId\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_fleet_geofence_shape", "(\"ShapeId\" = 1 AND \"Center\" IS NOT NULL AND \"RadiusMeters\" IS NOT NULL AND \"Area\" IS NULL) OR (\"ShapeId\" = 2 AND \"Area\" IS NOT NULL AND \"Center\" IS NULL AND \"RadiusMeters\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_fleet_geofence_type", "\"TypeId\" BETWEEN 1 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofence2CompanyAsset", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GeofenceId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyAssetId");
+
+                    b.HasIndex("GeofenceId", "CompanyAssetId")
+                        .IsUnique();
+
+                    b.ToTable("fleet_geofence2company_asset", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofenceAssetPosition", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GpsDeviceId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime>("PositionDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyAssetId")
+                        .IsUnique();
+
+                    b.HasIndex("GpsDeviceId");
+
+                    b.ToTable("fleet_geofence_asset_position", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofenceEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AssetCode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("CompanyAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("DirectionId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("DriverName")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("DriverUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EventDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("GeofenceId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GeofenceName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsAlert")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyAssetId");
+
+                    b.HasIndex("DriverUserId");
+
+                    b.HasIndex("CompanyId", "EventDate");
+
+                    b.HasIndex("GeofenceId", "CompanyAssetId", "EventDate")
+                        .IsUnique()
+                        .HasDatabaseName("UX_fleet_geofence_event_crossing");
+
+                    b.ToTable("fleet_geofence_event", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_fleet_geofence_event_direction", "\"DirectionId\" IN (1, 2)");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofenceState", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GeofenceId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GpsDeviceId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsInside")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyAssetId");
+
+                    b.HasIndex("GpsDeviceId");
+
+                    b.HasIndex("GeofenceId", "CompanyAssetId")
+                        .IsUnique();
+
+                    b.ToTable("fleet_geofence_state", (string)null);
+                });
+
             modelBuilder.Entity("db_model.FleetManagement.FleetGroup", b =>
                 {
                     b.Property<int>("Id")
@@ -14232,6 +14471,98 @@ namespace main_database.Migrations
                     b.HasOne("db_model.UserManagement.User", null)
                         .WithOne()
                         .HasForeignKey("db_model.Contacts.UserInfo", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofence", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.FleetManagement.FleetGroup", null)
+                        .WithMany()
+                        .HasForeignKey("FleetGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofence2CompanyAsset", b =>
+                {
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyAssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.FleetManagement.FleetGeofence", null)
+                        .WithMany()
+                        .HasForeignKey("GeofenceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofenceAssetPosition", b =>
+                {
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyAssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Gps.GpsDevice", null)
+                        .WithMany()
+                        .HasForeignKey("GpsDeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofenceEvent", b =>
+                {
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("DriverUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.FleetManagement.FleetGeofence", null)
+                        .WithMany()
+                        .HasForeignKey("GeofenceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGeofenceState", b =>
+                {
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyAssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.FleetManagement.FleetGeofence", null)
+                        .WithMany()
+                        .HasForeignKey("GeofenceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Gps.GpsDevice", null)
+                        .WithMany()
+                        .HasForeignKey("GpsDeviceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
