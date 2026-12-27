@@ -22,11 +22,11 @@ namespace api_server.BillingManagement
 		SkuTaken,
 		/// <summary>409 <c>SectionsChanged</c>.</summary>
 		SectionsChanged,
-		/// <summary>409 <c>SectionInUse</c>: a removed section still has items.</summary>
+		/// <summary>409 <c>SectionInUse</c>: a removed section still has items, or a promotion code names it.</summary>
 		SectionInUse,
 	}
 
-	public sealed record CatalogResult<T>(CatalogOutcome Outcome, T? Value = default, Dictionary<string, string[]>? Errors = null, string? Section = null)
+	public sealed record CatalogResult<T>(CatalogOutcome Outcome, T? Value = default, Dictionary<string, string[]>? Errors = null, string? Section = null, string? Code = null)
 	{
 		public static CatalogResult<T> Ok(T value) => new(CatalogOutcome.Done, value);
 		public static CatalogResult<T> Fail(CatalogOutcome outcome) => new(outcome);
@@ -52,7 +52,8 @@ namespace api_server.BillingManagement
 	public sealed class CatalogService : ICatalogService
 	{
 		/// <summary>First key of pg_advisory_xact_lock(key1, key2): the catalog. The second key is the company id.</summary>
-		private const int LockClass = 0x43544C47;
+		/// <remarks>A promotion code that names sections takes it too, so none of them is removed while the code is saved.</remarks>
+		internal const int LockClass = 0x43544C47;
 		private const int HistoryRows = 50;
 
 		public CatalogService(IRepository repository, TimeProvider time)
@@ -280,6 +281,13 @@ namespace api_server.BillingManagement
 					var used = removedIds.Count == 0 ? null
 						: await mRepository.GetQueryable<BillingProductDetail>(x => x.SectionId != null && removedIds.Contains(x.SectionId.Value)).Select(x => x.SectionId).FirstOrDefaultAsync(cancellationToken);
 					if (used is { } usedId) return (new CatalogResult<List<CatalogSectionDto>>(CatalogOutcome.SectionInUse, Section: stored[usedId].Name), false);
+					// A code limited to a removed section must not lose the limit and so apply to everything.
+					var namedByCode = removedIds.Count == 0 ? null
+						: await (from x in mRepository.GetQueryable<BillingPromotionCodeSection>(x => removedIds.Contains(x.SectionId))
+								 join c in mRepository.GetQueryable<BillingPromotionCode>() on x.PromotionCodeId equals c.Id
+								 orderby c.Code
+								 select new { x.SectionId, c.Code }).FirstOrDefaultAsync(cancellationToken);
+					if (namedByCode != null) return (new CatalogResult<List<CatalogSectionDto>>(CatalogOutcome.SectionInUse, Section: stored[namedByCode.SectionId].Name, Code: namedByCode.Code), false);
 					foreach (var removedId in removedIds) mRepository.DbContext.Remove(stored[removedId]);
 					for (var i = 0; i < rows.Count; i++)
 					{

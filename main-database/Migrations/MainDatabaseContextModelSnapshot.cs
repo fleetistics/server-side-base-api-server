@@ -2652,6 +2652,128 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingAccountCredit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("BuyerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SellerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("VoidedByUserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerCompanyId")
+                        .HasDatabaseName("IX_bill_account_credit_BuyerCompanyId");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("IX_bill_account_credit_CreatedByUserId");
+
+                    b.HasIndex("VoidedByUserId")
+                        .HasDatabaseName("IX_bill_account_credit_VoidedByUserId");
+
+                    b.HasIndex("SellerCompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_account_credit_number");
+
+                    b.ToTable("bill_account_credit", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_account_credit_amount", "\"Amount\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingAccountCreditEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreditId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("IX_bill_account_credit_entry_CreatedByUserId");
+
+                    b.HasIndex("CreditId")
+                        .HasDatabaseName("IX_bill_account_credit_entry_CreditId");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("IX_bill_account_credit_entry_DocumentId");
+
+                    b.ToTable("bill_account_credit_entry", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_account_credit_entry_amount", "\"Amount\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingCatalogSection", b =>
                 {
                     b.Property<int>("Id")
@@ -3179,6 +3301,38 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingDocumentPromotion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("PromotionCodeId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_document_promotion_DocumentId");
+
+                    b.HasIndex("PromotionCodeId")
+                        .HasDatabaseName("IX_bill_document_promotion_PromotionCodeId");
+
+                    b.ToTable("bill_document_promotion", (string)null);
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingDocumentStatus", b =>
                 {
                     b.Property<short>("Id")
@@ -3700,6 +3854,114 @@ namespace main_database.Migrations
                         .HasDatabaseName("IX_bill_product_price_change_ProductId_Date");
 
                     b.ToTable("bill_product_price_change", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingPromotionCode", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("AppliesToId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("MaxUses")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("OncePerAccount")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SellerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("IX_bill_promotion_code_CreatedByUserId");
+
+                    b.HasIndex("SellerCompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_promotion_code_code");
+
+                    b.ToTable("bill_promotion_code", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_promotion_code_dates", "\"EndDate\" >= \"StartDate\"");
+
+                            t.HasCheckConstraint("CK_bill_promotion_code_uses", "\"MaxUses\" IS NULL OR \"MaxUses\" > 0");
+
+                            t.HasCheckConstraint("CK_bill_promotion_code_value", "\"Value\" > 0 AND (\"KindId\" <> 1 OR \"Value\" <= 100)");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingPromotionCodeSection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("PromotionCodeId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SectionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SectionId")
+                        .HasDatabaseName("IX_bill_promotion_code_section_SectionId");
+
+                    b.HasIndex("PromotionCodeId", "SectionId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_promotion_code_section");
+
+                    b.ToTable("bill_promotion_code_section", (string)null);
                 });
 
             modelBuilder.Entity("db_model.BillingManagement.BillingRecurringCharge", b =>
@@ -19371,6 +19633,52 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingAccountCredit", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("BuyerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SellerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("VoidedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingAccountCreditEntry", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.BillingManagement.BillingAccountCredit", null)
+                        .WithMany()
+                        .HasForeignKey("CreditId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingCatalogSection", b =>
                 {
                     b.HasOne("db_model.Companies.Company", null)
@@ -19494,6 +19802,21 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingDocumentPromotion", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.BillingPromotionCode", null)
+                        .WithMany()
+                        .HasForeignKey("PromotionCodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingDocumentTerms", b =>
                 {
                     b.HasOne("db_model.BillingManagement.BillingDocument", null)
@@ -19582,6 +19905,36 @@ namespace main_database.Migrations
                     b.HasOne("db_model.UserManagement.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingPromotionCode", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SellerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingPromotionCodeSection", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingPromotionCode", null)
+                        .WithMany()
+                        .HasForeignKey("PromotionCodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.BillingCatalogSection", null)
+                        .WithMany()
+                        .HasForeignKey("SectionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

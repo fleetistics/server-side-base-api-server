@@ -25,7 +25,7 @@ namespace api_server.BillingManagement
 		[ProducesResponseType(typeof(CatalogPriceHistoryDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetCatalogPriceHistory([FromRoute] int id, CancellationToken cancellationToken) =>
-			await mCatalog.HistoryAsync(CompanyId, id, cancellationToken) is { } history ? Ok(history) : Failure(CatalogOutcome.ItemNotFound, null, null);
+			await mCatalog.HistoryAsync(CompanyId, id, cancellationToken) is { } history ? Ok(history) : Failure(CatalogOutcome.ItemNotFound, null, null, null);
 
 		[HttpPost("/api/billing/catalog/items")]
 		[Idempotent]
@@ -35,7 +35,7 @@ namespace api_server.BillingManagement
 		public async Task<IActionResult> CreateCatalogItem([FromBody] CatalogItemWriteDto body, CancellationToken cancellationToken)
 		{
 			var result = await mCatalog.CreateAsync(CompanyId, UserId, body, cancellationToken);
-			return result.Outcome == CatalogOutcome.Done ? StatusCode(StatusCodes.Status201Created, result.Value) : Failure(result.Outcome, result.Errors, result.Section);
+			return result.Outcome == CatalogOutcome.Done ? StatusCode(StatusCodes.Status201Created, result.Value) : Failure(result.Outcome, result.Errors, result.Section, result.Code);
 		}
 
 		[HttpPut("/api/billing/catalog/items/{id:int}")]
@@ -46,7 +46,7 @@ namespace api_server.BillingManagement
 		public async Task<IActionResult> UpdateCatalogItem([FromRoute] int id, [FromBody] CatalogItemWriteDto body, CancellationToken cancellationToken)
 		{
 			var result = await mCatalog.UpdateAsync(CompanyId, UserId, id, body, cancellationToken);
-			return result.Outcome == CatalogOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Section);
+			return result.Outcome == CatalogOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Section, result.Code);
 		}
 
 		/// <summary>Archive or restore.</summary>
@@ -57,7 +57,7 @@ namespace api_server.BillingManagement
 		public async Task<IActionResult> SetCatalogItemActive([FromRoute] int id, [FromBody] CatalogActiveDto body, CancellationToken cancellationToken)
 		{
 			var result = await mCatalog.SetActiveAsync(CompanyId, id, body, cancellationToken);
-			return result.Outcome == CatalogOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Section);
+			return result.Outcome == CatalogOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Section, result.Code);
 		}
 
 		[HttpPut("/api/billing/catalog/sections")]
@@ -67,17 +67,18 @@ namespace api_server.BillingManagement
 		public async Task<IActionResult> SaveCatalogSections([FromBody] CatalogSectionsSaveDto body, CancellationToken cancellationToken)
 		{
 			var result = await mCatalog.SaveSectionsAsync(CompanyId, body, cancellationToken);
-			return result.Outcome == CatalogOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Section);
+			return result.Outcome == CatalogOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Section, result.Code);
 		}
 
-		private ObjectResult Failure(CatalogOutcome outcome, Dictionary<string, string[]>? errors, string? section) => outcome switch
+		private ObjectResult Failure(CatalogOutcome outcome, Dictionary<string, string[]>? errors, string? section, string? code) => outcome switch
 		{
 			CatalogOutcome.Invalid => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the marked fields.", errors!),
 			CatalogOutcome.ItemNotFound => Fail(StatusCodes.Status404NotFound, "ProductNotFound", "There is no such product."),
 			CatalogOutcome.ItemChanged => Fail(StatusCodes.Status409Conflict, "ProductChanged", "Someone else changed this item."),
 			CatalogOutcome.SkuTaken => Fail(StatusCodes.Status409Conflict, nameof(CatalogOutcome.SkuTaken), "Another product took that SKU just now. Save again."),
 			CatalogOutcome.SectionsChanged => Fail(StatusCodes.Status409Conflict, nameof(CatalogOutcome.SectionsChanged), "Someone else changed the sections."),
-			CatalogOutcome.SectionInUse => Fail(StatusCodes.Status409Conflict, nameof(CatalogOutcome.SectionInUse), $"\"{section}\" has items, archived ones included, so it cannot be removed."),
+			CatalogOutcome.SectionInUse => Fail(StatusCodes.Status409Conflict, nameof(CatalogOutcome.SectionInUse),
+				code == null ? $"\"{section}\" has items, archived ones included, so it cannot be removed." : $"\"{section}\" is named by promotion code {code}, so it cannot be removed."),
 			_ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
 		};
 
