@@ -40,6 +40,7 @@ namespace api_server.Jobs
 				Quotes = quotes,
 				Invoices = invoices,
 				CanInvoice = JobBilling.CanInvoice(job.KindId, job.StepId),
+				HasWorkOrder = JobWorkOrders.Has(job),
 				Id = job.Id, Number = job.Number, KindId = job.KindId, StepId = job.StepId, HeldFromStepId = job.HeldFromStepId, HoldReason = job.HoldReason, Title = job.Title,
 				ContactUserId = job.ContactUserId, ContactName = job.ContactName, CompanyName = job.CompanyName, Phone = phone, Email = email,
 				SiteLabel = job.SiteLabel, Street = job.Street, City = job.City, State = job.State, Zip = job.Zip, Item = job.Item,
