@@ -32,11 +32,18 @@ namespace api_server.ScheduledReports
 			{
 				repository.Create(new ReportRunRecipient
 				{
-					RunId = run.Id, CompanyId = schedule.CompanyId, UserId = person.UserId, Name = person.DisplayName, EmailStatusId = ReportEmailStatus.Waiting,
+					RunId = run.Id, CompanyId = schedule.CompanyId, UserId = person.UserId, Name = Cut(person.DisplayName), EmailStatusId = ReportEmailStatus.Waiting,
 				});
 			}
 			await repository.SaveAsync(cancellationToken);
 			return run;
+		}
+
+		/// <summary>A display name has no limit of its own; the column has. A character of two code units is not split.</summary>
+		private static string Cut(string name)
+		{
+			const int max = ScheduledReportLimits.Name;
+			return name.Length <= max ? name : name[..(char.IsHighSurrogate(name[max - 1]) ? max - 1 : max)];
 		}
 	}
 }
