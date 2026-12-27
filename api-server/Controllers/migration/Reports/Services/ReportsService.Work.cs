@@ -1,7 +1,6 @@
 using api_server.BillingManagement;
 using api_server.Jobs;
 using api_server.ScheduledReports;
-using db_model.BillingManagement;
 using db_model.Companies;
 using db_model.Inventory;
 using db_model.Kiosk;
@@ -18,24 +17,11 @@ namespace api_server.Reports
 		private async Task<ReportTable> ReceivableAgingAsync(Frame frame, CancellationToken cancellationToken)
 		{
 			var today = frame.Today;
-			var first = today.AddDays(-DocumentRules.AgeFirstDays);
-			var second = today.AddDays(-DocumentRules.AgeSecondDays);
-			var third = today.AddDays(-DocumentRules.AgeThirdDays);
-			var accounts = await BillingBalanceReader.Open(repository.GetQueryable<BillingDocument>().AsNoTracking(), frame.CompanyId)
-				.GroupBy(d => d.BuyerCompanyId).Select(g => new
-				{
-					g.Key,
-					Total = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount),
-					PastDue = g.Sum(d => d.DueDate < today ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
-					First = g.Sum(d => d.DueDate < today && d.DueDate >= first ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
-					Second = g.Sum(d => d.DueDate < first && d.DueDate >= second ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
-					Third = g.Sum(d => d.DueDate < second && d.DueDate >= third ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
-					Older = g.Sum(d => d.DueDate < third ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
-				}).ToListAsync(cancellationToken);
-			var ids = accounts.Select(a => (int?)a.Key).ToList();
+			var accounts = await ReceivableReader.AgingAsync(repository, frame.CompanyId, today, cancellationToken);
+			var ids = accounts.Select(a => (int?)a.BuyerCompanyId).ToList();
 			var companies = await repository.GetQueryable<Company>(c => ids.Contains(c.Id)).AsNoTracking().Select(c => new { c.Id, c.Name }).ToListAsync(cancellationToken);
 			var names = companies.ToDictionary(c => c.Id, c => c.Name);
-			var rows = accounts.Select(a => (Id: (int?)a.Key, Name: ((int?)a.Key is { } buyer ? names.GetValueOrDefault(buyer) : null) ?? "Unknown account", a)).OrderByDescending(r => r.a.Total).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
+			var rows = accounts.Select(a => (Id: (int?)a.BuyerCompanyId, Name: names.GetValueOrDefault(a.BuyerCompanyId) ?? "Unknown account", a)).OrderByDescending(r => r.a.Total).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
 			return new ReportTable
 			{
 				Columns = [new("account", "Account", "text"), new("current", "Current", "money", true), new("days30", $"1-{DocumentRules.AgeFirstDays}", "money", true),

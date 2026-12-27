@@ -133,6 +133,12 @@ namespace api_server.BillingManagement
 			if (query.Kind == InvoiceRules.KindOneTime) rows = rows.Where(r => r.BilledMonth == null);
 			else if (query.Kind == InvoiceRules.KindMonthly) rows = rows.Where(r => r.BilledMonth != null);
 			if (query.BuyerCompanyId != null) rows = rows.Where(r => r.BuyerCompanyId == query.BuyerCompanyId);
+			if (query.Month is { } month && month.Year is >= 2000 and <= 2100)
+			{
+				var from = DocumentRules.FirstOfMonth(month);
+				var before = from.AddMonths(1);
+				rows = rows.Where(r => r.IssueDate >= from && r.IssueDate < before);
+			}
 			var issued = BillingDocumentStatus.Issued;
 			rows = (query.Status ?? InvoiceRules.FilterAll) switch
 			{

@@ -26,6 +26,8 @@ namespace api_server.Jobs
 		public const int EndGraceMinutes = 10;
 		/// <summary>Minutes a job may start after its planned start before it counts as late.</summary>
 		public const int StartGraceMinutes = 15;
+		/// <summary>The steps of phase "done".</summary>
+		public static readonly short[] DoneSteps = [JobStep.Completed, JobStep.Invoiced, JobStep.Paid, JobStep.Closed];
 
 		/// <summary>When the work started and ended, read from all moves: work can stop and go on, and a voided invoice moves to Completed again.</summary>
 		public static (DateTime? Start, DateTime? End) Actual(IEnumerable<StepMove> moves)
@@ -70,10 +72,7 @@ namespace api_server.Jobs
 				case JobStep.OnHold:
 				case JobStep.ReturnVisit:
 					return Result(JobSteps.Name(step), ProgressTone.Slate, ProgressPhase.None);
-				case JobStep.Completed:
-				case JobStep.Invoiced:
-				case JobStep.Paid:
-				case JobStep.Closed:
+				case var done when DoneSteps.Contains(done):
 					{
 						int? variance = end == null || actualEnd == null ? null : Minutes(actualEnd.Value - end.Value);
 						return variance > EndGraceMinutes ? Result("Finished late", ProgressTone.Red, ProgressPhase.Done, variance)
