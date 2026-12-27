@@ -292,10 +292,12 @@ namespace api_server.AccountManagement
 			if (row == null) return null;
 			var terms = await mRepository.GetQueryable<db_model.BillingManagement.BillingPaymentTerm>().AsNoTracking().OrderBy(t => t.Id)
 				.Select(t => new api_server.BillingManagement.OrderLookupItemDto { Id = t.Id, Name = t.Name }).ToListAsync(cancellationToken);
+			// Read only once the company is known to be in the caller's book (the row above).
+			var contact = await api_server.BillingManagement.BuyerContactReader.ViewAsync(mRepository, companyId, cancellationToken);
 			return new AccountBillingSettingsDto
 			{
 				CompanyId = row.CompanyId, Name = row.Name, TaxExempt = row.TaxExempt, DiscountPercent = row.DiscountPercent, PaymentTermId = row.PaymentTermId, PaymentTerms = terms,
-				Version = api_server.BillingManagement.DocumentRules.VersionOf(row.LatestUpdate),
+				Version = api_server.BillingManagement.DocumentRules.VersionOf(row.LatestUpdate), BillingContact = contact,
 			};
 		}
 

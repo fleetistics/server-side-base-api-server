@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using api_server.CompanySettings;
 using db_model.AccountManagement;
 using db_model.BillingManagement;
@@ -19,6 +21,9 @@ namespace api_server.BillingManagement
 
 		/// <summary>The caller's account with one seller: plans, next invoice, billing details and open balance. SellerNotFound on failure.</summary>
 		Task<PurchaseResult<PurchaseAccountDto>> GetAccountAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken);
+
+		/// <summary>All the caller's payments to one seller, of one year or of all, as CSV. SellerNotFound on failure.</summary>
+		Task<PurchaseResult<byte[]>> ExportPaymentsAsync(int companyId, PurchasePaymentExportQuery query, CancellationToken cancellationToken);
 
 		/// <summary>One page of the caller's payments to one seller. SellerNotFound on failure.</summary>
 		Task<PurchaseResult<PurchasePaymentListDto>> GetPaymentsAsync(int companyId, PurchasePaymentsQuery query, CancellationToken cancellationToken);
@@ -143,6 +148,14 @@ namespace api_server.BillingManagement
 			var location = await mRepository.GetQueryable<CompanyLocation>(l => l.CompanyId == companyId && l.IsBilling).AsNoTracking().OrderBy(l => l.Id).Select(l => new { l.Street, l.City, l.State, l.Zip }).FirstOrDefaultAsync(cancellationToken);
 			var address = location == null ? null : InvoiceRules.Cut(InvoiceRules.Address(location.Street, location.City, location.State, location.Zip), InvoiceLimits.BuyerAddress);
 
+			// The billing contact wins where it is filled in; name and email then both come from it.
+			var billing = await BuyerContactReader.ReadAsync(mRepository, companyId, cancellationToken);
+			if (billing != null && (billing.Name != null || billing.Email != null)) (contactName, contactEmail) = (billing.Name, billing.Email);
+			address = billing?.Address ?? address;
+			var lastPayment = await Payments(sellerId, companyId).Where(p => p.HasReceipt).OrderByDescending(p => p.PaymentDate).ThenByDescending(p => p.Id)
+				.Select(p => new PurchaseLastPaymentDto { PaymentDate = p.PaymentDate, Amount = p.Amount }).FirstOrDefaultAsync(cancellationToken);
+			var remitTo = await RemitToReader.ReadAsync(mRepository, sellerId, cancellationToken);
+
 			var open = await BillingBalanceReader.Open(mRepository.GetQueryable<BillingDocument>().AsNoTracking(), sellerId).Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible)
 				.OrderBy(d => d.DueDate).ThenBy(d => d.Id)
 				.Select(d => new { d.Id, d.Number, d.IssueDate, d.DueDate, d.Total, Balance = d.Total - d.PaidAmount - d.WrittenOffAmount }).ToListAsync(cancellationToken);
@@ -162,6 +175,7 @@ namespace api_server.BillingManagement
 					Lines = next.Invoices.SelectMany(i => i.Lines).Select(l => new PurchaseNextLineDto { Name = l.Name, Description = l.Description, Amount = l.Amount }).ToList(),
 				},
 				ContactName = contactName, ContactEmail = contactEmail, Address = string.IsNullOrWhiteSpace(address) ? null : address, PaymentTermName = book.TermName, TaxExempt = book.TaxExempt,
+				ContactPhone = billing?.Phone, PurchaseOrderNumber = billing?.PurchaseOrderNumber, RemitTo = remitTo, LastPayment = lastPayment,
 				OpenBalance = open.Sum(i => i.Balance), OverdueAmount = open.Where(i => i.DueDate < today).Sum(i => i.Balance), OpenInvoiceCount = open.Count,
 				OpenInvoices = open.Take(OpenInvoiceLimit).Select(i => new PurchaseOpenInvoiceDto
 				{
@@ -181,19 +195,44 @@ namespace api_server.BillingManagement
 			select new PurchaseAccountPaymentDto
 			{
 				Id = p.Id, Number = p.Number, PaymentDate = p.PaymentDate, Amount = p.Amount, MethodName = m.Name, InvoiceId = d.Id, InvoiceNumber = d.Number, IsVoid = p.IsVoid,
-				IsCredit = p.MethodId == BillingPaymentMethod.AccountCredit, HasReceipt = !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit,
+				IsCredit = p.MethodId == BillingPaymentMethod.AccountCredit, Status = p.IsVoid ? "Void" : p.MethodId == BillingPaymentMethod.AccountCredit ? "Credit" : "Received",
+				HasReceipt = !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit,
 			};
 
 		public async Task<PurchaseResult<PurchasePaymentListDto>> GetPaymentsAsync(int companyId, PurchasePaymentsQuery query, CancellationToken cancellationToken)
 		{
 			var seller = await SellerAsync(companyId, query.SellerCompanyId, cancellationToken);
 			if (seller == null) return PurchaseResult<PurchasePaymentListDto>.Fail(PurchaseOutcome.SellerNotFound);
-			var payments = Payments(seller.Value.Id, companyId);
+			var all = Payments(seller.Value.Id, companyId);
+			var years = await all.Select(p => p.PaymentDate.Year).Distinct().ToListAsync(cancellationToken);
+			var payments = OfYear(all, query.Year);
 			var total = await payments.CountAsync(cancellationToken);
 			var received = await payments.Where(p => p.HasReceipt).SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0m;
 			var skip = (int)Math.Min((long)(query.Page - 1) * query.PageSize, int.MaxValue);
 			var items = await payments.OrderByDescending(p => p.PaymentDate).ThenByDescending(p => p.Id).Skip(skip).Take(query.PageSize).ToListAsync(cancellationToken);
-			return PurchaseResult<PurchasePaymentListDto>.Ok(new PurchasePaymentListDto { Items = items, TotalMatching = total, Page = query.Page, PageSize = query.PageSize, Received = received });
+			return PurchaseResult<PurchasePaymentListDto>.Ok(new PurchasePaymentListDto { Items = items, TotalMatching = total, Page = query.Page, PageSize = query.PageSize, Received = received, Years = years.OrderDescending().ToList() });
+		}
+
+		private static IQueryable<PurchaseAccountPaymentDto> OfYear(IQueryable<PurchaseAccountPaymentDto> payments, int? year)
+		{
+			if (year is not { } y) return payments;
+			var (from, to) = (new DateOnly(y, 1, 1), new DateOnly(y, 12, 31));
+			return payments.Where(p => p.PaymentDate >= from && p.PaymentDate <= to);
+		}
+
+		public async Task<PurchaseResult<byte[]>> ExportPaymentsAsync(int companyId, PurchasePaymentExportQuery query, CancellationToken cancellationToken)
+		{
+			var seller = await SellerAsync(companyId, query.SellerCompanyId, cancellationToken);
+			if (seller == null) return PurchaseResult<byte[]>.Fail(PurchaseOutcome.SellerNotFound);
+			var rows = await OfYear(Payments(seller.Value.Id, companyId), query.Year).OrderByDescending(p => p.PaymentDate).ThenByDescending(p => p.Id).ToListAsync(cancellationToken);
+			var csv = new StringBuilder("Payment,Date,Method,Invoice,Amount,Status\r\n");
+			foreach (var r in rows)
+				csv.AppendJoin(',', new[]
+				{
+					r.Number, r.PaymentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), r.MethodName, r.InvoiceNumber, r.Amount.ToString("0.00", CultureInfo.InvariantCulture), r.Status,
+				}.Select(api_server.Inventory.StockService.CsvField)).Append("\r\n");
+			// With the byte order mark, so that a spreadsheet reads it as UTF-8.
+			return PurchaseResult<byte[]>.Ok([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(csv.ToString())]);
 		}
 
 		private readonly IRepository mRepository;

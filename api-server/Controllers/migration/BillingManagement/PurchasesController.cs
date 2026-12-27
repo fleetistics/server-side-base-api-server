@@ -108,6 +108,18 @@ namespace api_server.BillingManagement
 			return result.Outcome == PurchaseOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 
+		/// <summary>All the payments of a year (or of all years) as CSV, newest first: Payment, Date, Method, Invoice, Amount, Status.</summary>
+		[HttpGet("/api/billing/purchases/payments/export")]
+		[ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "text/csv")]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> ExportPayments([FromQuery] PurchasePaymentExportQuery query, CancellationToken cancellationToken)
+		{
+			var result = await mAccount.ExportPaymentsAsync(CompanyId, query, cancellationToken);
+			if (result.Outcome != PurchaseOutcome.Done) return Failure(result);
+			return File(result.Value!, "text/csv; charset=utf-8", query.Year is { } year ? $"payments-{year}.csv" : "payments.csv");
+		}
+
 		/// <summary>The caller's recurring charges from one seller, with the monthly total and the licence count. <c>sellerCompanyId</c> omitted means the oldest book row.</summary>
 		[HttpGet("/api/billing/purchases/subscription")]
 		[ProducesResponseType(typeof(PurchaseSubscriptionDto), StatusCodes.Status200OK)]

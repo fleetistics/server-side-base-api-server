@@ -11,5 +11,7 @@ namespace api_server.AccountManagement
 		public required List<api_server.BillingManagement.OrderLookupItemDto> PaymentTerms { get; set; }
 		/// <summary>Unix microseconds of the row's LatestUpdate; send it back unchanged.</summary>
 		public required long Version { get; set; }
+		/// <summary>The account company's own billing contact, read only; not part of the PUT or of Version. Null when it has none.</summary>
+		public api_server.BillingManagement.BuyerContactFieldsDto? BillingContact { get; set; }
 	}
 }
