@@ -211,7 +211,7 @@ namespace api_server.BillingManagement
 					if (row == null) return (DiscountResult<AccountCreditDto>.Fail(DiscountOutcome.CreditNotFound), false);
 					if (!SameVersion(request.Version, row.LatestUpdate) || row.VoidedAt != null) return (DiscountResult<AccountCreditDto>.Fail(DiscountOutcome.CreditChanged), false);
 					// Read after the lock, so nothing is taken from the credit while it is voided.
-					if (await mRules.CountingEntries(null).AnyAsync(e => e.CreditId == id, cancellationToken)) return (DiscountResult<AccountCreditDto>.Fail(DiscountOutcome.CreditInUse), false);
+					if (await mRules.CountingEntries(null, await mRules.TodayAsync(companyId, cancellationToken)).AnyAsync(e => e.CreditId == id, cancellationToken)) return (DiscountResult<AccountCreditDto>.Fail(DiscountOutcome.CreditInUse), false);
 					row.VoidedAt = mTime.GetUtcNow().UtcDateTime;
 					row.VoidedByUserId = userId;
 					row.VoidReason = request.Reason!.Trim();
@@ -259,7 +259,7 @@ namespace api_server.BillingManagement
 								   join s in mRepository.GetQueryable<BillingCatalogSection>().AsNoTracking() on x.SectionId equals s.Id
 								   orderby s.Position, s.Id
 								   select new { x.PromotionCodeId, s.Id, s.Name }).ToListAsync(cancellationToken)).ToLookup(x => x.PromotionCodeId);
-			var uses = await mRules.Uses(companyId, null).GroupBy(u => u.PromotionCodeId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+			var uses = await mRules.Uses(companyId, null, today).GroupBy(u => u.PromotionCodeId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 			var locked = (await mRules.LockedCodeIds(companyId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
 			return rows.Select(c => new PromotionCodeDto
 			{
@@ -283,7 +283,8 @@ namespace api_server.BillingManagement
 							  join b in mRepository.GetQueryable<Company>().AsNoTracking() on c.BuyerCompanyId equals b.Id
 							  orderby c.Number descending
 							  select new { Credit = c, AccountName = b.Name }).ToListAsync(cancellationToken);
-			var taken = (await (from e in mRules.CountingEntries(null)
+			var today = await mRules.TodayAsync(companyId, cancellationToken);
+			var taken = (await (from e in mRules.CountingEntries(null, today)
 								join c in credits on e.CreditId equals c.Id
 								group e.Amount by new { e.CreditId, e.KindId } into g
 								select new { g.Key.CreditId, g.Key.KindId, Sum = g.Sum() }).ToListAsync(cancellationToken)).ToLookup(t => t.CreditId);

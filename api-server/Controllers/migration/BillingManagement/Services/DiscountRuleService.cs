@@ -27,12 +27,12 @@ namespace api_server.BillingManagement
 		Task<PromotionCheck> CheckCodeAsync(int sellerId, string? code, int buyerCompanyId, int? exceptDocumentId, CancellationToken cancellationToken);
 		/// <summary>What is left of all the account's credits that are not voided; the entries of the excepted document do not count.</summary>
 		Task<decimal> CreditLeftAsync(int sellerId, int buyerCompanyId, int? exceptDocumentId, CancellationToken cancellationToken);
-		/// <summary>One row per sent or accepted quote of the seller that carries a code.</summary>
-		IQueryable<PromotionUse> Uses(int sellerId, int? exceptDocumentId);
+		/// <summary>One row per sent or accepted quote of the seller that carries a code. A sent quote past its last day (<paramref name="today"/>, the seller's) counts for nothing.</summary>
+		IQueryable<PromotionUse> Uses(int sellerId, int? exceptDocumentId, DateOnly today);
 		/// <summary>The codes a quote that is not a draft carries: a customer has seen them.</summary>
 		IQueryable<int> LockedCodeIds(int sellerId);
-		/// <summary>The entries that are not released.</summary>
-		IQueryable<BillingAccountCreditEntry> CountingEntries(int? exceptDocumentId);
+		/// <summary>The entries that are not released, without those of a sent quote past its last day.</summary>
+		IQueryable<BillingAccountCreditEntry> CountingEntries(int? exceptDocumentId, DateOnly today);
 	}
 
 	public sealed class DiscountRuleService : IDiscountRuleService
@@ -53,28 +53,29 @@ namespace api_server.BillingManagement
 			var stored = name.Length == 0 ? null
 				: await mRepository.GetQueryable<BillingPromotionCode>(c => c.SellerCompanyId == sellerId && c.Code == name).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			int uses = 0, accountUses = 0;
+			var today = await TodayAsync(sellerId, cancellationToken);
 			if (stored != null)
 			{
-				var own = Uses(sellerId, exceptDocumentId).Where(u => u.PromotionCodeId == stored.Id);
+				var own = Uses(sellerId, exceptDocumentId, today).Where(u => u.PromotionCodeId == stored.Id);
 				uses = await own.CountAsync(cancellationToken);
 				accountUses = await own.CountAsync(u => u.BuyerCompanyId == buyerCompanyId, cancellationToken);
 			}
-			var reason = PromotionRules.Refusal(name, stored, await TodayAsync(sellerId, cancellationToken), uses, accountUses);
+			var reason = PromotionRules.Refusal(name, stored, today, uses, accountUses);
 			return new PromotionCheck(reason == null ? stored : null, reason);
 		}
 
 		public async Task<decimal> CreditLeftAsync(int sellerId, int buyerCompanyId, int? exceptDocumentId, CancellationToken cancellationToken)
 		{
 			var credits = mRepository.GetQueryable<BillingAccountCredit>(c => c.SellerCompanyId == sellerId && c.BuyerCompanyId == buyerCompanyId && c.VoidedAt == null).AsNoTracking();
-			var entries = CountingEntries(exceptDocumentId);
+			var entries = CountingEntries(exceptDocumentId, await TodayAsync(sellerId, cancellationToken));
 			var rows = await credits.Select(c => new { c.Amount, Taken = entries.Where(e => e.CreditId == c.Id).Sum(e => (decimal?)e.Amount) ?? 0 }).ToListAsync(cancellationToken);
 			return rows.Sum(r => PromotionRules.CreditLeft(r.Amount, false, r.Taken));
 		}
 
-		public IQueryable<PromotionUse> Uses(int sellerId, int? exceptDocumentId) =>
+		public IQueryable<PromotionUse> Uses(int sellerId, int? exceptDocumentId, DateOnly today) =>
 			from link in mRepository.GetQueryable<BillingDocumentPromotion>().AsNoTracking()
 			join d in Quotes(sellerId) on link.DocumentId equals d.Id
-			where (d.StatusId == BillingDocumentStatus.Sent || d.StatusId == BillingDocumentStatus.Accepted) && d.Id != (exceptDocumentId ?? 0)
+			where ((d.StatusId == BillingDocumentStatus.Sent && !(d.ExpiryDate < today)) || d.StatusId == BillingDocumentStatus.Accepted) && d.Id != (exceptDocumentId ?? 0)
 			select new PromotionUse { PromotionCodeId = link.PromotionCodeId, BuyerCompanyId = d.BuyerCompanyId };
 
 		public IQueryable<int> LockedCodeIds(int sellerId) =>
@@ -83,8 +84,11 @@ namespace api_server.BillingManagement
 			where d.StatusId != BillingDocumentStatus.Draft
 			select link.PromotionCodeId;
 
-		public IQueryable<BillingAccountCreditEntry> CountingEntries(int? exceptDocumentId) =>
-			mRepository.GetQueryable<BillingAccountCreditEntry>(e => e.ReleasedAt == null && e.DocumentId != (exceptDocumentId ?? 0)).AsNoTracking();
+		public IQueryable<BillingAccountCreditEntry> CountingEntries(int? exceptDocumentId, DateOnly today)
+		{
+			var expired = mRepository.GetQueryable<BillingDocument>(d => d.DocumentTypeId == BillingDocumentType.Quote && d.StatusId == BillingDocumentStatus.Sent && d.ExpiryDate < today);
+			return mRepository.GetQueryable<BillingAccountCreditEntry>(e => e.ReleasedAt == null && e.DocumentId != (exceptDocumentId ?? 0) && !expired.Any(d => d.Id == e.DocumentId)).AsNoTracking();
+		}
 
 		private IQueryable<BillingDocument> Quotes(int sellerId) =>
 			mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == sellerId && d.DocumentTypeId == BillingDocumentType.Quote);
