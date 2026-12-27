@@ -104,6 +104,10 @@ namespace api_server.BillingManagement
 
 		// ---- Recurring charges ----
 
+		/// <summary>An active charge is one that was not stopped: the same rule for a query and for a read row.</summary>
+		public static readonly Expression<Func<db_model.BillingManagement.BillingRecurringCharge, bool>> ChargeIsActive = c => c.StoppedFrom == null;
+		public static bool IsActiveCharge(DateOnly? stoppedFrom) => stoppedFrom == null;
+
 		/// <summary>year when the unit ends in /yr (the rule of <see cref="DocumentRules.MonthlyOf"/>), else month.</summary>
 		public static string PeriodOf(string? unit) => unit != null && unit.Trim().EndsWith("/yr", StringComparison.OrdinalIgnoreCase) ? PeriodYear : PeriodMonth;
 
