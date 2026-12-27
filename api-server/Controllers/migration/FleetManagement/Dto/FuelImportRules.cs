@@ -33,7 +33,7 @@ namespace api_server.FleetManagement
 	public static partial class FuelImportRules
 	{
 		private static readonly string[] DateFormats = ["yyyy-MM-dd", "M/d/yyyy"];
-		private static readonly string[] TimeFormats = ["HH:mm", "HH:mm:ss", "h:mm tt"];
+		private static readonly string[] TimeFormats = ["H:mm", "H:mm:ss", "h:mm tt", "h:mm:ss tt"];
 
 		// Twelve digits or more, spaces and dashes between them allowed. Longer runs than a card are masked too: a card number may sit inside one.
 		[GeneratedRegex(@"\d(?:[\s\-‐-―]*\d){11,}")]
@@ -80,6 +80,34 @@ namespace api_server.FleetManagement
 			return sum % 10 == 0;
 		}
 
+		[GeneratedRegex(@"\d+(?:[\s\-‐-―]+\d+)*")]
+		private static partial Regex DigitRun();
+
+		[GeneratedRegex(@"\d+")]
+		private static partial Regex Digits();
+
+		/// <summary>
+		/// Whether the text holds, anywhere, 13 to 19 digits (spaces and dashes between them allowed) that pass Luhn and end in the card's last four. Every stretch of
+		/// whole digit groups is tried, so a date or a counter written next to the number does not hide it.
+		/// </summary>
+		private static bool HoldsCardNumber(string text, string last4)
+		{
+			foreach (Match run in DigitRun().Matches(text))
+			{
+				var groups = Digits().Matches(run.Value).Select(m => m.Value).ToList();
+				for (var from = 0; from < groups.Count; from++)
+				{
+					var digits = "";
+					for (var to = from; to < groups.Count && digits.Length + groups[to].Length <= 19; to++)
+					{
+						digits += groups[to];
+						if (digits.Length >= 13 && digits.EndsWith(last4, StringComparison.Ordinal) && Luhn(digits)) return true;
+					}
+				}
+			}
+			return false;
+		}
+
 		/// <summary>Reads one row. <paramref name="now"/> is UTC.</summary>
 		public static FuelParsedRow Parse(FuelImportRowDto row, bool gallons, TimeZoneInfo zone, DateTime now)
 		{
@@ -95,7 +123,7 @@ namespace api_server.FleetManagement
 			p.CardLast4 = card;
 
 			if (!DateOnly.TryParseExact(row.Date?.Trim(), DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return "The date is not yyyy-MM-dd or M/d/yyyy.";
-			if (!TimeOnly.TryParseExact(row.Time?.Trim().ToUpperInvariant(), TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) return "The time is not HH:mm, HH:mm:ss or h:mm AM/PM.";
+			if (!TimeOnly.TryParseExact(row.Time?.Trim().ToUpperInvariant(), TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) return "The time is not H:mm, H:mm:ss, h:mm AM/PM or h:mm:ss AM/PM.";
 			if (date.Year < FuelTransactionLimits.MinYear) return $"The date is before {FuelTransactionLimits.MinYear}.";
 			var local = date.ToDateTime(time, DateTimeKind.Unspecified);
 			if (date.Year > now.Year + 1) return "The date and time are in the future.";
@@ -148,8 +176,7 @@ namespace api_server.FleetManagement
 			if (WorkOrderRules.Text(row.TransactionNumber) is { } number)
 			{
 				if (number.Length > FuelTransactionLimits.ProviderNumber) return $"The transaction number is longer than {FuelTransactionLimits.ProviderNumber} characters.";
-				var digits = new string(number.Where(c => c != ' ' && c != '-').ToArray());
-				if (digits.Length is >= 13 and <= 19 && digits.All(char.IsAsciiDigit) && digits.EndsWith(card, StringComparison.Ordinal) && Luhn(digits)) return "The transaction number looks like a card number.";
+				if (HoldsCardNumber(number, card)) return "The transaction number looks like a card number.";
 				p.ProviderNumber = number;
 			}
 			return null;
