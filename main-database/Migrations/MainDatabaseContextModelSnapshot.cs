@@ -2930,6 +2930,12 @@ namespace main_database.Migrations
                             Id = (short)1,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Platform"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Job"
                         });
                 });
 
@@ -8379,6 +8385,66 @@ namespace main_database.Migrations
                         {
                             t.HasCheckConstraint("CK_job_line_Amounts", "\"Quantity\" > 0 AND \"Rate\" >= 0 AND \"Amount\" >= 0");
                         });
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobQuoteEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<short>("TypeId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("job_quote_event", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_job_quote_event_TypeId", "\"TypeId\" BETWEEN 1 AND 6");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobQuoteInfo", b =>
+                {
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Item")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("RequestId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("DocumentId");
+
+                    b.HasIndex("RequestId");
+
+                    b.ToTable("job_quote_info", (string)null);
                 });
 
             modelBuilder.Entity("db_model.Jobs.JobRequest", b =>
@@ -19202,6 +19268,35 @@ namespace main_database.Migrations
                         .HasForeignKey("JobId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobQuoteEvent", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobQuoteInfo", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithOne()
+                        .HasForeignKey("db_model.Jobs.JobQuoteInfo", "DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Jobs.JobRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("db_model.Jobs.JobRequest", b =>

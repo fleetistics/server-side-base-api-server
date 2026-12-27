@@ -42,11 +42,12 @@ namespace api_server.Jobs
 		private IQueryable<Row> Rows(int companyId, DateOnly today)
 		{
 			var jobs = repository.GetQueryable<Job>(j => j.CompanyId == companyId);
+			var quoted = repository.GetQueryable<JobQuoteInfo>();
 			return Requests(companyId).Select(r => new Row
 			{
 				Request = r,
 				Status = r.IsArchived ? Archived
-					: jobs.Any(j => j.RequestId == r.Id) ? Converted
+					: jobs.Any(j => j.RequestId == r.Id) || quoted.Any(q => q.RequestId == r.Id) ? Converted
 					: r.AssessmentDone ? Assessed
 					: r.AssessmentDate != null && r.AssessmentDate < today ? Overdue
 					: r.AssessmentDate != null ? Scheduled
@@ -86,6 +87,7 @@ namespace api_server.Jobs
 			var ids = found.Select(r => r.Request.Id).ToList();
 			var jobs = await repository.GetQueryable<Job>(j => j.CompanyId == companyId && j.RequestId != null && ids.Contains(j.RequestId.Value)).AsNoTracking()
 				.Select(j => new { j.Id, j.Number, RequestId = j.RequestId!.Value }).ToDictionaryAsync(j => j.RequestId, cancellationToken);
+			var quotes = await JobQuoteLinks.NewestOfRequestsAsync(repository, companyId, ids, cancellationToken);
 			var names = await JobContacts.NamesAsync(repository, found.Where(r => r.Request.AssessmentUserId != null).Select(r => r.Request.AssessmentUserId!.Value), cancellationToken);
 			return new JobRequestPageDto
 			{
@@ -98,6 +100,7 @@ namespace api_server.Jobs
 						Id = r.Id, Number = r.Number, Title = r.Title, ContactName = r.ContactName, CompanyName = r.CompanyName, ReceivedDate = r.ReceivedDate,
 						AssessmentDate = r.AssessmentDate, AssessmentTime = r.AssessmentTime, AssessorName = r.AssessmentUserId is int u ? names.GetValueOrDefault(u) : null,
 						AssessmentDone = r.AssessmentDone, StatusId = row.Status, JobId = job?.Id, JobNumber = job?.Number,
+						QuoteId = quotes.GetValueOrDefault(r.Id)?.Id, QuoteNumber = quotes.GetValueOrDefault(r.Id)?.Number,
 					};
 				}).ToList(),
 				Total = await rows.CountAsync(cancellationToken),
@@ -122,6 +125,7 @@ namespace api_server.Jobs
 			if (row == null) return JobOutcome.RequestNotFound;
 			var r = row.Request;
 			var job = await repository.GetQueryable<Job>(j => j.CompanyId == companyId && j.RequestId == id).AsNoTracking().Select(j => new { j.Id, j.Number }).SingleOrDefaultAsync(cancellationToken);
+			var quote = (await JobQuoteLinks.NewestOfRequestsAsync(repository, companyId, [id], cancellationToken)).GetValueOrDefault(id);
 			var events = await repository.GetQueryable<JobRequestEvent>(e => e.RequestId == id).AsNoTracking().OrderBy(e => e.Id).ToListAsync(cancellationToken);
 			var names = await JobContacts.NamesAsync(repository, events.Select(e => e.UserId).Concat(r.AssessmentUserId is int assessor ? [assessor] : Array.Empty<int>()), cancellationToken);
 			var (phone, email) = await JobContacts.ReachAsync(repository, companyId, userId, r.ContactUserId, cancellationToken);
@@ -132,7 +136,7 @@ namespace api_server.Jobs
 				SiteLabel = r.SiteLabel, Street = r.Street, City = r.City, State = r.State, Zip = r.Zip, Item = r.Item, Notes = r.Notes, SourceId = r.SourceId,
 				ReceivedDate = r.ReceivedDate, AssessmentDate = r.AssessmentDate, AssessmentTime = r.AssessmentTime, AssessmentUserId = r.AssessmentUserId,
 				AssessorName = r.AssessmentUserId is int u ? names.GetValueOrDefault(u) : null, AssessmentDone = r.AssessmentDone, AssessmentDoneDate = r.AssessmentDoneDate,
-				Findings = r.Findings, StatusId = row.Status, JobId = job?.Id, JobNumber = job?.Number, Version = r.Version,
+				Findings = r.Findings, StatusId = row.Status, JobId = job?.Id, JobNumber = job?.Number, QuoteId = quote?.Id, QuoteNumber = quote?.Number, Version = r.Version,
 				History = events.Select(e => new JobHistoryDto { TypeId = e.TypeId, Date = e.Date, By = names.GetValueOrDefault(e.UserId), Note = e.Note }).ToList(),
 			});
 		}
@@ -217,12 +221,15 @@ namespace api_server.Jobs
 		private Task<int?> JobIdAsync(int companyId, int requestId, CancellationToken cancellationToken) =>
 			repository.GetQueryable<Job>(j => j.CompanyId == companyId && j.RequestId == requestId).Select(j => (int?)j.Id).SingleOrDefaultAsync(cancellationToken);
 
+		private Task<bool> HasQuoteAsync(int requestId, CancellationToken cancellationToken) =>
+			repository.GetQueryable<JobQuoteInfo>(q => q.RequestId == requestId).AnyAsync(cancellationToken);
+
 		/// <summary>The checks every step starts with. An archived request allows only what <paramref name="archivedToo"/> says.</summary>
 		private async Task<(JobRequest? Request, JobOutcome Refusal)> OpenAsync(int companyId, int id, int version, bool archivedToo, CancellationToken cancellationToken)
 		{
 			var request = await LockAsync(companyId, id, cancellationToken);
 			if (request == null) return (null, JobOutcome.RequestNotFound);
-			if (await JobIdAsync(companyId, id, cancellationToken) != null) return (null, JobOutcome.RequestConverted);
+			if (await JobIdAsync(companyId, id, cancellationToken) != null || await HasQuoteAsync(id, cancellationToken)) return (null, JobOutcome.RequestConverted);
 			if (request.Version != version) return (null, JobOutcome.RequestChanged);
 			if (request.IsArchived && !archivedToo) return (null, JobOutcome.RequestArchived);
 			return (request, JobOutcome.Done);
@@ -319,6 +326,8 @@ namespace api_server.Jobs
 				if (record == null) return (JobOutcome.RequestNotFound, false);
 				if (await JobIdAsync(companyId, id, cancellationToken) is int existing)
 					return (new JobResult<CreatedJobRecordDto>(JobOutcome.RequestConverted, new CreatedJobRecordDto { Id = existing }), false);
+				// A quoted request becomes a job only through its quote.
+				if (await HasQuoteAsync(id, cancellationToken)) return (new JobResult<CreatedJobRecordDto>(JobOutcome.RequestConverted, Message: "This request has a quote. Accept the quote to make the job."), false);
 				if (record.Version != request.Version) return (JobOutcome.RequestChanged, false);
 				if (record.IsArchived) return (JobOutcome.RequestArchived, false);
 

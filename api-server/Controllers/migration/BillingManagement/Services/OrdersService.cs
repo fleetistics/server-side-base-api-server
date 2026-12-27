@@ -124,7 +124,7 @@ namespace api_server.BillingManagement
 								  InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName, d.IssueDate, QuoteId = q.Id, QuoteNumber = q.Number, d.Total, d.RecurringMonthly,
 							  }).ToListAsync(cancellationToken);
 			// Query 2: the open quotes.
-			var openQuotes = await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote
+			var openQuotes = await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform
 				&& (d.StatusId == BillingDocumentStatus.Draft || d.StatusId == BillingDocumentStatus.Sent)).CountAsync(cancellationToken);
 			return new OrderListDto
 			{
@@ -244,7 +244,7 @@ namespace api_server.BillingManagement
 			if (companyId == CompanyConsts.PublicCompanyId) return QuoteResult<OrderDto>.Fail(QuoteOutcome.NoCompany);
 			// Reads without a lock: the zone, the quote header (404, then the fast status check) and the buyer's book row.
 			var today = await TodayAsync(companyId, cancellationToken);
-			var quote = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote).AsNoTracking()
+			var quote = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).AsNoTracking()
 				.Select(d => new { d.StatusId, d.ExpiryDate, d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.CustomerNote, d.InternalNote }).FirstOrDefaultAsync(cancellationToken);
 			if (quote == null) return QuoteResult<OrderDto>.Fail(QuoteOutcome.QuoteNotFound);
 			if (quote.StatusId != BillingDocumentStatus.Sent || quote.ExpiryDate < today) return QuoteResult<OrderDto>.Fail(QuoteOutcome.QuoteStatusChanged);
@@ -268,7 +268,7 @@ namespace api_server.BillingManagement
 					claimed = true; orderId = 0;
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 					// The claim: one guarded UPDATE locks the quote row. A parallel convert waits here, re-checks the committed row, matches nothing and answers 409.
-					var rows = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote
+					var rows = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform
 							&& d.StatusId == BillingDocumentStatus.Sent && d.ExpiryDate >= today)
 						.ExecuteUpdateAsync(s => s.SetProperty(d => d.StatusId, BillingDocumentStatus.Accepted), cancellationToken);
 					if (rows != 1) { claimed = false; return; }

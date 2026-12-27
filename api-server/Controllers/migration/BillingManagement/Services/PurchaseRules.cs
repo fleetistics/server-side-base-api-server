@@ -38,7 +38,7 @@ namespace api_server.BillingManagement
 		// ---- Visibility: what a buyer may see (spec section 3). Expression-typed, so they compose into queries. ----
 
 		/// <summary>Sent, Accepted and Declined quotes, and a Draft only when it is the buyer's own Quick Order request.</summary>
-		public static readonly Expression<Func<BillingDocument, bool>> QuoteVisible = d => d.DocumentTypeId == BillingDocumentType.Quote
+		public static readonly Expression<Func<BillingDocument, bool>> QuoteVisible = d => d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform
 			&& (d.StatusId == BillingDocumentStatus.Sent || d.StatusId == BillingDocumentStatus.Accepted || d.StatusId == BillingDocumentStatus.Declined || (d.StatusId == BillingDocumentStatus.Draft && d.IsCustomerRequest));
 
 		public static readonly Expression<Func<BillingDocument, bool>> OrderVisible = d => d.DocumentTypeId == BillingDocumentType.Order;

@@ -20,6 +20,10 @@ namespace api_server.Jobs
 				JobOutcome.JobNotFound => (StatusCodes.Status404NotFound, "That job does not exist."),
 				JobOutcome.JobStep => (StatusCodes.Status409Conflict, "The job's step does not allow this."),
 				JobOutcome.JobChanged => (StatusCodes.Status409Conflict, "Someone else changed this job. Load it again."),
+				JobOutcome.QuoteNotFound => (StatusCodes.Status404NotFound, "That quote does not exist."),
+				JobOutcome.QuoteStatus => (StatusCodes.Status409Conflict, "The quote's status does not allow this."),
+				JobOutcome.QuoteChanged => (StatusCodes.Status409Conflict, "Someone else changed this quote. Load it again."),
+				JobOutcome.QuoteExpired => (StatusCodes.Status409Conflict, "This quote has expired. Give it a new expiry date first."),
 				_ => (StatusCodes.Status500InternalServerError, "Unexpected result."),
 			};
 			var code = result.Outcome == JobOutcome.Invalid ? "ValidationFailed" : result.Outcome.ToString();
