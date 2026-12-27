@@ -174,6 +174,14 @@ namespace api_server.Jobs
 		public decimal Amount { get; set; }
 	}
 
+	public sealed class JobInvoiceLinkDto
+	{
+		public int Id { get; set; }
+		public string Number { get; set; } = default!;
+		/// <summary>1 Draft, 8 Issued, 9 Void, 10 Closed.</summary>
+		public short StatusId { get; set; }
+	}
+
 	public sealed class JobDto : JobContactFactsDto
 	{
 		public int Id { get; set; }
@@ -198,6 +206,10 @@ namespace api_server.Jobs
 		public required List<JobLineDto> Lines { get; set; }
 		public required List<JobHistoryDto> History { get; set; }
 		public required List<JobQuoteLinkDto> Quotes { get; set; }
+		/// <summary>Newest first, void invoices included.</summary>
+		public required List<JobInvoiceLinkDto> Invoices { get; set; }
+		/// <summary>A completed, invoiced or paid customer job.</summary>
+		public bool CanInvoice { get; set; }
 		/// <summary>The steps the job can be moved to by hand now.</summary>
 		public required List<short> AllowedSteps { get; set; }
 		/// <summary>False when closed or cancelled.</summary>

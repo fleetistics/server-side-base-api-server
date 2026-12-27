@@ -12,10 +12,13 @@ namespace api_server.BillingManagement
 		public required int BuyerCompanyId { get; set; }
 		/// <summary>The copy made at Issue once issued, else the live company name.</summary>
 		public required string BuyerName { get; set; }
-		/// <summary>order, recurring or manual.</summary>
+		/// <summary>order, recurring, job or manual.</summary>
 		public required string SourceKind { get; set; }
 		public int? SourceOrderId { get; set; }
 		public string? SourceOrderNumber { get; set; }
+		/// <summary>The job of an invoice made from a job.</summary>
+		public int? JobId { get; set; }
+		public int? JobNumber { get; set; }
 		/// <summary>First day of the billed month of a recurring invoice.</summary>
 		public DateOnly? BilledMonth { get; set; }
 		/// <summary>Null for a draft.</summary>

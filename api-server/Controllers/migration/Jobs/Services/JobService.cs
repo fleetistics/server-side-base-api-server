@@ -32,9 +32,13 @@ namespace api_server.Jobs
 			var requestNumber = job.RequestId == null ? null
 				: await repository.GetQueryable<JobRequest>(r => r.CompanyId == companyId && r.Id == job.RequestId && !r.IsDeleted).AsNoTracking().Select(r => (int?)r.Number).SingleOrDefaultAsync(cancellationToken);
 			var quotes = await JobQuoteLinks.OfJobAsync(repository, companyId, id, cancellationToken);
+			var invoices = await JobBilling.Invoices(repository, companyId).Where(d => d.SourceId == id).AsNoTracking().OrderByDescending(d => d.Id)
+				.Select(d => new JobInvoiceLinkDto { Id = d.Id, Number = d.Number, StatusId = d.StatusId }).ToListAsync(cancellationToken);
 			return new(JobOutcome.Done, new JobDto
 			{
 				Quotes = quotes,
+				Invoices = invoices,
+				CanInvoice = JobBilling.CanInvoice(job.KindId, job.StepId),
 				Id = job.Id, Number = job.Number, KindId = job.KindId, StepId = job.StepId, HeldFromStepId = job.HeldFromStepId, HoldReason = job.HoldReason, Title = job.Title,
 				ContactUserId = job.ContactUserId, ContactName = job.ContactName, CompanyName = job.CompanyName, Phone = phone, Email = email,
 				SiteLabel = job.SiteLabel, Street = job.Street, City = job.City, State = job.State, Zip = job.Zip, Item = job.Item,
@@ -192,7 +196,10 @@ namespace api_server.Jobs
 					if (d.PlannedDate != null || d.PlannedTime != null || d.AssigneeUserId != null)
 						schedule = string.Create(CultureInfo.InvariantCulture, $"{date:yyyy-MM-dd} {at:HH:mm}");
 				}
-				JobMoves.Write(repository, job, to, userId, time.GetUtcNow().UtcDateTime, note, note ?? schedule);
+				var now = time.GetUtcNow().UtcDateTime;
+				JobMoves.Write(repository, job, to, userId, now, note, note ?? schedule);
+				// A job that comes back from a hold or a return visit with an issued invoice goes on to Invoiced.
+				if (to == JobStep.Completed) await JobBilling.SettleAsync(repository, job, userId, now, null, cancellationToken);
 				return null;
 			}, cancellationToken);
 	}
