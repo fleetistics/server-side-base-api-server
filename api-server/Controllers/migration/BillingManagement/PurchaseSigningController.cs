@@ -41,7 +41,7 @@ namespace api_server.BillingManagement
 			SalesOutcome.Done => Ok(result.Value),
 			SalesOutcome.Invalid => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the marked fields.", result.Errors!.ToDictionary(e => e.Key, e => e.Value)),
 			SalesOutcome.QuoteNotFound => Fail(StatusCodes.Status404NotFound, "QuoteNotFound", "There is no such quote."),
-			SalesOutcome.Revised => Fail(StatusCodes.Status409Conflict, "QuoteRevised", "This quote was revised. Read the new version before you sign."),
+			SalesOutcome.Revised => Fail(StatusCodes.Status409Conflict, "QuoteRevised", "This quote was revised. Read the new version before you answer."),
 			SalesOutcome.Expired => Fail(StatusCodes.Status409Conflict, "QuoteExpired", "This quote expired and can't be signed."),
 			SalesOutcome.Withdrawn => Fail(StatusCodes.Status409Conflict, "QuoteWithdrawn", "The seller withdrew this quote."),
 			SalesOutcome.AlreadyAnswered => Fail(StatusCodes.Status409Conflict, "QuoteAlreadyAnswered", "This quote is already answered."),

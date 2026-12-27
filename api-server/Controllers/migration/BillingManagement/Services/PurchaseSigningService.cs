@@ -135,6 +135,7 @@ namespace api_server.BillingManagement
 				if (doc.StatusId == BillingDocumentStatus.Declined) return sales.IsWithdrawn ? SalesOutcome.Withdrawn : SalesOutcome.AlreadyAnswered;
 				if (doc.StatusId == BillingDocumentStatus.Accepted) return SalesOutcome.AlreadyAnswered;
 				if (doc.StatusId != BillingDocumentStatus.Sent) return SalesOutcome.QuoteNotFound;
+				if (request.RevisionNo != sales.RevisionNo || request.Version != DocumentRules.VersionOf(doc.LatestUpdate)) return SalesOutcome.Revised;
 				var now = mTime.GetUtcNow().UtcDateTime;
 				doc.StatusId = BillingDocumentStatus.Declined;
 				sales.ClosedAt = now;

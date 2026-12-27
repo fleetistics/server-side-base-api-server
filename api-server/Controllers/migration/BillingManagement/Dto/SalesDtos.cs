@@ -16,7 +16,8 @@ namespace api_server.BillingManagement
 		public int BuyerContactUserId { get; set; }
 		public List<SalesLineInDto>? Lines { get; set; }
 		public string? PromotionCode { get; set; }
-		public decimal CreditAmount { get; set; }
+		/// <summary>Use account credit: the smaller of the total and what the account has left.</summary>
+		public bool UseCredit { get; set; }
 		/// <summary>Null = the newest version when the quote is sent.</summary>
 		public int? TermsVersionId { get; set; }
 		public short PaymentTermId { get; set; }
@@ -362,6 +363,9 @@ namespace api_server.BillingManagement
 
 	public class SalesDeclineDto
 	{
+		/// <summary>The revision and version on screen, as for signing.</summary>
+		public int RevisionNo { get; set; }
+		public long Version { get; set; }
 		public string? Reason { get; set; }
 	}
 }

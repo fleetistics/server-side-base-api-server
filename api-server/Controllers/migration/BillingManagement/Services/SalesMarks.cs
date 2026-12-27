@@ -72,6 +72,15 @@ namespace api_server.BillingManagement
 			repository.Create(new BillingDocumentEvent { DocumentId = invoiceId, EventTypeId = BillingDocumentEventType.PaymentRecorded, UserId = userId, CreationDate = now, PaymentId = payment.Id, Amount = amount });
 		}
 
+		/// <summary>A voided invoice of a sales order gives back the credit still set aside for its quote (a draft holds it): the order gets no second invoice.</summary>
+		public static async Task ReleaseSetAsideAsync(IRepository repository, int sellerId, int orderId, DateTime now, CancellationToken cancellationToken)
+		{
+			var quoteId = await QuoteOfOrder(repository, sellerId, orderId).Select(s => (int?)s.DocumentId).FirstOrDefaultAsync(cancellationToken);
+			if (quoteId == null) return;
+			await repository.GetQueryable<BillingAccountCreditEntry>(e => e.DocumentId == quoteId && e.KindId == CreditEntryKind.SetAside && e.ReleasedAt == null)
+				.ExecuteUpdateAsync(s => s.SetProperty(e => e.ReleasedAt, (DateTime?)now), cancellationToken);
+		}
+
 		/// <summary>A voided account credit payment gives the credit back, in the caller's transaction.</summary>
 		public static Task ReleaseUsedCreditAsync(IRepository repository, int invoiceId, DateTime now, CancellationToken cancellationToken) =>
 			repository.GetQueryable<BillingAccountCreditEntry>(e => e.DocumentId == invoiceId && e.KindId == CreditEntryKind.Used && e.ReleasedAt == null)

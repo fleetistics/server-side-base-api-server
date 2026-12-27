@@ -671,7 +671,7 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> VoidAsync(int companyId, int userId, int id, InvoiceReasonDto request, CancellationToken cancellationToken)
 		{
-			var doc = await Invoices(companyId).Where(d => d.Id == id).AsNoTracking().Select(d => new { d.ContextId, d.SourceId, d.Number }).FirstOrDefaultAsync(cancellationToken);
+			var doc = await Invoices(companyId).Where(d => d.Id == id).AsNoTracking().Select(d => new { d.ContextId, d.SourceId, d.Number, d.SourceOrderId }).FirstOrDefaultAsync(cancellationToken);
 			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var reason = InvoiceRules.Normalize(request.Reason)!;
 			var now = mTime.GetUtcNow().UtcDateTime;
@@ -691,6 +691,7 @@ namespace api_server.BillingManagement
 					failure = status == BillingDocumentStatus.Draft || status == BillingDocumentStatus.Issued ? InvoiceOutcome.InvoiceHasPayments : InvoiceOutcome.InvoiceStatusChanged;
 					return;
 				}
+				if (doc.SourceOrderId is { } sourceOrder) await SalesMarks.ReleaseSetAsideAsync(mRepository, companyId, sourceOrder, now, cancellationToken);
 				// A voided recurring invoice frees its month: the next run bills it again (D-1).
 				await mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.InvoiceId == id).ExecuteDeleteAsync(cancellationToken);
 				mRepository.Create(NewEvent(id, BillingDocumentEventType.Voided, userId, now, note: reason));

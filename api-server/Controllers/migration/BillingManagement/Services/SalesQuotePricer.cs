@@ -125,7 +125,7 @@ namespace api_server.BillingManagement
 					await mRepository.DbContext.Set<BillingPromotionCode>().FromSql($"SELECT * FROM bill_promotion_code WHERE \"Id\" = {codeId} FOR UPDATE").AsNoTracking().ToListAsync(cancellationToken);
 				}
 			}
-			if (forSending && input.CreditAmount > 0)
+			if (forSending && input.UseCredit)
 				await mRepository.DbContext.Set<BillingAccountCredit>().FromSql($"SELECT * FROM bill_account_credit WHERE \"SellerCompanyId\" = {sellerId} AND \"BuyerCompanyId\" = {buyerId} AND \"VoidedAt\" IS NULL ORDER BY \"Id\" FOR UPDATE").AsNoTracking().ToListAsync(cancellationToken);
 			if (PromotionRules.NormalizeCode(input.PromotionCode).Length > 0)
 			{
@@ -170,14 +170,13 @@ namespace api_server.BillingManagement
 			result.TaxRate = account.TaxExempt ? 0m : (await BillingTaxReader.ReadAsync(mRepository, sellerId, cancellationToken)).Rate;
 			result.Totals = SalesRules.Totals(result.Lines.Select(p => new SalesRules.MoneyLine(p.Line.LineAmount, p.Line.IsRecurring, p.Sales.Taxable, p.Line.Unit)).ToList(), result.TaxRate);
 			result.CreditLeft = await mDiscounts.CreditLeftAsync(sellerId, buyerId, documentId, cancellationToken);
-			result.Credit = Math.Min(input.CreditAmount, result.Totals.Total);
+			result.Credit = input.UseCredit ? Math.Max(0m, Math.Min(result.CreditLeft, result.Totals.Total)) : 0m;
 
 			foreach (var n in unpriced) result.Problems.Add($"{n}: {CatalogRules.NoPriceYet}");
 			if (result.Terms == null) result.Problems.Add("Add your Terms of Sale before you send a quote.");
 			if (result.ContactEmail == null) result.Problems.Add($"{result.ContactName} has no email address.");
 			if (input.ExpiryDate < result.Today) result.Problems.Add("The expiry date has passed. Pick a later one.");
 			if (result.CodeProblem != null) result.Problems.Add(result.CodeProblem);
-			if (result.Credit > result.CreditLeft) result.Problems.Add($"The account has only {SalesRules.Money(result.CreditLeft)} of credit left.");
 
 			var required = result.Lines.Where(p => p.Sales.RequiredProductId != null).Select(p => p.Sales.RequiredProductId!.Value).Distinct().ToList();
 			var planNames = required.Count == 0 ? [] : await mRepository.GetQueryable<Product>(p => p.SellerCompanyId == sellerId && required.Contains(p.Id)).AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
@@ -197,7 +196,6 @@ namespace api_server.BillingManagement
 			if (d.InternalNotes?.Trim().Length > QuoteLimits.Notes) Bad("InternalNotes", $"At most {QuoteLimits.Notes} characters.");
 			if (d.ShipToAddress?.Trim().Length > OrderLimits.ShipToAddress) Bad("ShipToAddress", $"At most {OrderLimits.ShipToAddress} characters.");
 			if (d.PromotionCode?.Trim().Length > DiscountLimits.Code) Bad("PromotionCode", $"At most {DiscountLimits.Code} characters.");
-			if (d.CreditAmount < 0 || d.CreditAmount > DiscountLimits.MaxAmount || decimal.Round(d.CreditAmount, 2) != d.CreditAmount) Bad("CreditAmount", "Enter an amount of 0 or more with at most 2 decimals.");
 			if (d.Lines is not { Count: > 0 } lines) { Bad("Lines", "Add at least one item."); return; }
 			if (lines.Count > QuoteLimits.MaxLines) { Bad("Lines", $"A quote may have at most {QuoteLimits.MaxLines} lines."); return; }
 			for (var i = 0; i < lines.Count; i++)

@@ -219,6 +219,7 @@ namespace api_server.BillingManagement
 			{
 				var p = await mPricer.PriceAsync(companyId, userId, request, null, false, cancellationToken);
 				if (p.Errors.Count > 0) return (SalesResult<int>.Fail(SalesOutcome.Invalid, errors: p.Errors), false);
+				if (request.ExpiryDate < p.Today) return (SalesResult<int>.Fail(SalesOutcome.Invalid, errors: PastExpiry()), false);
 				var now = mTime.GetUtcNow().UtcDateTime;
 				var doc = new BillingDocument
 				{
@@ -251,6 +252,7 @@ namespace api_server.BillingManagement
 				if (request.Version != DocumentRules.VersionOf(doc.LatestUpdate)) return SalesResult<int>.Fail(SalesOutcome.Changed);
 				var p = await mPricer.PriceAsync(companyId, userId, request, id, false, cancellationToken);
 				if (p.Errors.Count > 0) return SalesResult<int>.Fail(SalesOutcome.Invalid, errors: p.Errors);
+				if (request.ExpiryDate < doc.IssueDate) return SalesResult<int>.Fail(SalesOutcome.Invalid, errors: PastExpiry());
 				Apply(doc, p, request);
 				Apply(sales, p, request);
 				Touch(doc);
@@ -261,6 +263,9 @@ namespace api_server.BillingManagement
 			}, cancellationToken);
 			return saved.Outcome == SalesOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : SalesResult<SalesDetailDto>.Fail(saved.Outcome, errors: saved.Errors);
 		}
+
+		/// <summary>A document cannot expire before it was issued.</summary>
+		private static Dictionary<string, string[]> PastExpiry() => new() { ["ExpiryDate"] = ["The last day cannot be before the quote's date."] };
 
 		// ---------------------------------------------------------------- send and revise
 
@@ -280,7 +285,7 @@ namespace api_server.BillingManagement
 					Lines = stored.Select(l => new SalesLineInDto { ProductId = l.Line.ProductId ?? 0, Quantity = l.Line.Quantity, ManualPrice = l.Sales.IsManualPrice ? l.Line.UnitPrice : null }).ToList(),
 					PromotionCode = await CodeOfAsync(id, cancellationToken),
 					TermsVersionId = await mRepository.GetQueryable<BillingDocumentTerms>(t => t.DocumentId == id).AsNoTracking().Select(t => (int?)t.TermsVersionId).FirstOrDefaultAsync(cancellationToken),
-					CreditAmount = sales.CreditAmount, PaymentTermId = sales.PaymentTermId, ShipToAddress = sales.ShipToAddress, ExpiryDate = doc.ExpiryDate, CustomerNotes = doc.CustomerNote, InternalNotes = doc.InternalNote,
+					UseCredit = sales.CreditAmount > 0, PaymentTermId = sales.PaymentTermId, ShipToAddress = sales.ShipToAddress, ExpiryDate = doc.ExpiryDate, CustomerNotes = doc.CustomerNote, InternalNotes = doc.InternalNote,
 				};
 				var p = await mPricer.PriceAsync(companyId, userId, input, id, true, cancellationToken);
 				if (Refusal(p, request.ExpectedTotal, request.ExpectedMonthly, request.ExpectedCredit, request.QuantitiesConfirmed) is { } refusal) return refusal;
