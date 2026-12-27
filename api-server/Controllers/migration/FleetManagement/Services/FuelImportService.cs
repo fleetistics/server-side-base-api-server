@@ -54,16 +54,18 @@ namespace api_server.FleetManagement
 				plan = await PlanAsync(companyId, request, cancellationToken);
 				if (plan.Good.Count == 0) return;
 				var now = mTime.GetUtcNow().UtcDateTime;
-				foreach (var (row, assetId) in plan.Good)
+				// Added as one range: one by one, 5000 rows took ten times as long.
+				db.AddRange(plan.Good.Select(g =>
 				{
-					mRepository.Create(new FleetFuelTransaction
+					var (row, assetId) = g;
+					return new FleetFuelTransaction
 					{
 						CompanyId = companyId, Number = ++last, PurchaseDate = row.PurchaseDate, DriverName = row.DriverName, CardLast4 = row.CardLast4, CompanyAssetId = assetId,
 						AssetText = assetId == null ? AssetText(row.AssetCell) : null, Station = row.Station, FuelLitres = row.FuelLitres, PricePerLitre = row.PricePerLitre,
 						FuelAmount = row.FuelAmount, DefLitres = row.DefLitres, DefAmount = row.DefAmount, NonFuelAmount = row.NonFuelAmount, StartPercent = row.StartPercent,
 						EndPercent = row.EndPercent, ProviderNumber = row.ProviderNumber, DispositionId = FuelDisposition.Pending, ImportedByUserId = userId, CreationDate = now,
-					});
-				}
+					};
+				}));
 				await mRepository.SaveAsync(cancellationToken);
 				await db.Database.ExecuteSqlAsync($"""UPDATE fleet_fuel_transaction_counter SET "LastNumber" = {last} WHERE "CompanyId" = {companyId}""", cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
