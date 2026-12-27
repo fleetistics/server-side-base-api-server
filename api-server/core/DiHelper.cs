@@ -121,6 +121,7 @@ namespace api_server.core
 				.AddScoped<api_server.FleetManagement.IIncidentSharesService, api_server.FleetManagement.IncidentSharesService>()
 				.AddScoped<api_server.FleetManagement.IExpensesService, api_server.FleetManagement.ExpensesService>()
 				.AddScoped<api_server.FleetManagement.IExpenseFilesService, api_server.FleetManagement.ExpenseFilesService>()
+				.AddScoped<api_server.TimeOff.ITimeOffService, api_server.TimeOff.TimeOffService>()
 				.AddScoped<api_server.FormBuilder.IFormsService, api_server.FormBuilder.FormsService>()
 				.AddScoped<api_server.FormBuilder.IFormLogosService, api_server.FormBuilder.FormLogosService>()
 				.AddSingleton<api_server.FormBuilder.IFormLogoProcessor, api_server.FormBuilder.FormLogoProcessor>()
