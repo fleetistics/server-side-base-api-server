@@ -399,6 +399,56 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<FleetExpense>().WithMany().HasForeignKey(e => e.ExpenseId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<FleetFuelTransaction>(entity =>
+			{
+				entity.ToTable("fleet_fuel_transaction", t =>
+				{
+					t.HasCheckConstraint("CK_fleet_fuel_transaction_card", "\"CardLast4\" ~ '^[0-9]{4}$'");
+					t.HasCheckConstraint("CK_fleet_fuel_transaction_disposition", $"\"DispositionId\" BETWEEN 1 AND {FuelDisposition.Max}");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.DriverName).HasMaxLength(FuelTransactionLimits.Text);
+				// The check's pattern needs a deterministic collation.
+				entity.Property(e => e.CardLast4).HasMaxLength(4).UseCollation("C");
+				entity.Property(e => e.AssetText).HasMaxLength(CompanyAssetLimits.AssetCode);
+				entity.Property(e => e.Station).HasMaxLength(FuelTransactionLimits.Text);
+				entity.Property(e => e.FuelLitres).HasPrecision(10, 3);
+				entity.Property(e => e.PricePerLitre).HasPrecision(12, 6);
+				entity.Property(e => e.FuelAmount).HasPrecision(12, 2);
+				entity.Property(e => e.DefLitres).HasPrecision(10, 3);
+				entity.Property(e => e.DefAmount).HasPrecision(12, 2);
+				entity.Property(e => e.NonFuelAmount).HasPrecision(12, 2);
+				entity.Property(e => e.StartPercent).HasPrecision(5, 2);
+				entity.Property(e => e.EndPercent).HasPrecision(5, 2);
+				entity.Property(e => e.ProviderNumber).HasMaxLength(FuelTransactionLimits.ProviderNumber);
+				entity.HasIndex(e => new { e.CompanyId, e.Number }).IsUnique();
+				entity.HasIndex(e => new { e.CompanyId, e.ProviderNumber }).IsUnique().HasFilter("\"ProviderNumber\" IS NOT NULL");
+				entity.HasIndex(e => new { e.CompanyId, e.PurchaseDate });
+				entity.HasIndex(e => new { e.CompanyAssetId, e.PurchaseDate });
+				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne(e => e.CompanyAsset).WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ImportedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetFuelTransactionCounter>(entity =>
+			{
+				entity.ToTable("fleet_fuel_transaction_counter");
+				entity.HasKey(e => new { e.CompanyId });
+				entity.Property(e => e.CompanyId).ValueGeneratedNever();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetFuelTransactionChange>(entity =>
+			{
+				entity.ToTable("fleet_fuel_transaction_change", t => t.HasCheckConstraint("CK_fleet_fuel_transaction_change_kind", $"\"KindId\" BETWEEN 1 AND {FuelChangeKind.Max}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => e.TransactionId);
+				entity.HasOne<FleetFuelTransaction>().WithMany().HasForeignKey(e => e.TransactionId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }
