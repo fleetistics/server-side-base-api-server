@@ -102,11 +102,11 @@ namespace api_server.Jobs
 			// "JOB-1001" or "1001" also finds the job's number.
 			var digits = text.StartsWith("JOB-", StringComparison.OrdinalIgnoreCase) ? text[4..] : text;
 			var jobNumber = int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
-			var people = repository.GetQueryable<User>(u => EF.Functions.ILike(EF.Functions.Collate(u.DisplayName!, "default"), like)
-				|| EF.Functions.ILike(EF.Functions.Collate(u.FirstName + " " + u.LastName, "default"), like)).Select(u => (int?)u.Id);
-			return rows.Where(r => EF.Functions.ILike(EF.Functions.Collate(r.Document.Number, "default"), like)
-				|| EF.Functions.ILike(EF.Functions.Collate(r.Info.Title, "default"), like)
-				|| EF.Functions.ILike(EF.Functions.Collate(r.CompanyName, "default"), like)
+			var people = repository.GetQueryable<User>(u => EF.Functions.ILike(EF.Functions.Collate(u.DisplayName!, "default"), like, "\\")
+				|| EF.Functions.ILike(EF.Functions.Collate(u.FirstName + " " + u.LastName, "default"), like, "\\")).Select(u => (int?)u.Id);
+			return rows.Where(r => EF.Functions.ILike(EF.Functions.Collate(r.Document.Number, "default"), like, "\\")
+				|| EF.Functions.ILike(EF.Functions.Collate(r.Info.Title, "default"), like, "\\")
+				|| EF.Functions.ILike(EF.Functions.Collate(r.CompanyName, "default"), like, "\\")
 				|| (r.Job != null && r.Job.Number == jobNumber)
 				|| people.Contains(r.Document.BuyerContactUserId));
 		}
@@ -192,7 +192,7 @@ namespace api_server.Jobs
 			if (JobText.Clean(search) is { } text)
 			{
 				var like = "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-				rows = rows.Where(r => EF.Functions.ILike(EF.Functions.Collate(r.Product.Name, "default"), like) || EF.Functions.ILike(EF.Functions.Collate(r.Product.Sku, "default"), like));
+				rows = rows.Where(r => EF.Functions.ILike(EF.Functions.Collate(r.Product.Name, "default"), like, "\\") || EF.Functions.ILike(EF.Functions.Collate(r.Product.Sku, "default"), like, "\\"));
 			}
 			// The unit rule of a recurring line is applied in memory, so the query reads them all and is cut after it.
 			var found = await rows.OrderBy(r => r.Product.Name).ThenBy(r => r.Product.Id).ToListAsync(cancellationToken);

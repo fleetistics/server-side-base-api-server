@@ -76,8 +76,8 @@ namespace api_server.Jobs
 			// "RQ-1001" or "1001" also finds the number.
 			var digits = text.StartsWith("RQ-", StringComparison.OrdinalIgnoreCase) ? text[3..] : text;
 			var number = int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
-			return rows.Where(r => r.Request.Number == number || EF.Functions.ILike(r.Request.Title, like) || EF.Functions.ILike(r.Request.ContactName, like)
-				|| (r.Request.CompanyName != null && EF.Functions.ILike(r.Request.CompanyName, like)) || (r.Request.Notes != null && EF.Functions.ILike(r.Request.Notes, like)));
+			return rows.Where(r => r.Request.Number == number || EF.Functions.ILike(r.Request.Title, like, "\\") || EF.Functions.ILike(r.Request.ContactName, like, "\\")
+				|| (r.Request.CompanyName != null && EF.Functions.ILike(r.Request.CompanyName, like, "\\")) || (r.Request.Notes != null && EF.Functions.ILike(r.Request.Notes, like, "\\")));
 		}
 
 		public async Task<JobRequestPageDto> ListAsync(int companyId, string? status, string? search, int page, CancellationToken cancellationToken)

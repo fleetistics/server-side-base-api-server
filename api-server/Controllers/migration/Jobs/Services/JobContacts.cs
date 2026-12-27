@@ -68,11 +68,11 @@ namespace api_server.Jobs
 				var like = "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 				var inCompanies = from l in Links(repository, companyId, userId)
 								  join c in repository.GetQueryable<Company>().AsNoTracking() on l.ContactCompanyId equals (int?)c.Id
-								  where EF.Functions.ILike(EF.Functions.Collate(c.Name, "default"), like)
+								  where EF.Functions.ILike(EF.Functions.Collate(c.Name, "default"), like, "\\")
 								  select l.ContactUserId;
-				users = users.Where(u => EF.Functions.ILike(EF.Functions.Collate(u.DisplayName!, "default"), like)
-					|| EF.Functions.ILike(EF.Functions.Collate(u.FirstName + " " + u.LastName, "default"), like)
-					|| EF.Functions.ILike(EF.Functions.Collate(u.Email!, "default"), like)
+				users = users.Where(u => EF.Functions.ILike(EF.Functions.Collate(u.DisplayName!, "default"), like, "\\")
+					|| EF.Functions.ILike(EF.Functions.Collate(u.FirstName + " " + u.LastName, "default"), like, "\\")
+					|| EF.Functions.ILike(EF.Functions.Collate(u.Email!, "default"), like, "\\")
 					|| inCompanies.Contains(u.Id));
 			}
 			var rows = await users.OrderBy(u => u.FirstName).ThenBy(u => u.LastName).ThenBy(u => u.Id).Take(Options)

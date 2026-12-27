@@ -102,8 +102,8 @@ namespace api_server.Inventory
 			{
 				// The copied columns have the database's default collation, which ILIKE works with.
 				var like = Like(query.Search.Trim());
-				rows = rows.Where(r => EF.Functions.ILike(r.Checkout.Name, like) || EF.Functions.ILike(r.Checkout.Code, like) || EF.Functions.ILike(r.Checkout.PersonName, like)
-					|| (r.Checkout.AssetJob != null && EF.Functions.ILike(r.Checkout.AssetJob, like)) || (r.Checkout.Note != null && EF.Functions.ILike(r.Checkout.Note, like)));
+				rows = rows.Where(r => EF.Functions.ILike(r.Checkout.Name, like, "\\") || EF.Functions.ILike(r.Checkout.Code, like, "\\") || EF.Functions.ILike(r.Checkout.PersonName, like, "\\")
+					|| (r.Checkout.AssetJob != null && EF.Functions.ILike(r.Checkout.AssetJob, like, "\\")) || (r.Checkout.Note != null && EF.Functions.ILike(r.Checkout.Note, like, "\\")));
 			}
 			var total = await rows.CountAsync(cancellationToken);
 			// What is out first, the soonest due on top; then what is back, the newest first.

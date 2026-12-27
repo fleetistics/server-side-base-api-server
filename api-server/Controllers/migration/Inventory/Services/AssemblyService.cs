@@ -40,7 +40,7 @@ namespace api_server.Inventory
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);
-				kits = kits.Where(a => EF.Functions.ILike(a.Name, like) || EF.Functions.ILike(a.Code, like));
+				kits = kits.Where(a => EF.Functions.ILike(a.Name, like, "\\") || EF.Functions.ILike(a.Code, like, "\\"));
 			}
 			if (branch == "none") kits = kits.Where(a => a.OrgUnitId == null);
 			else if (int.TryParse(branch, NumberStyles.None, CultureInfo.InvariantCulture, out var unit)) kits = kits.Where(a => a.OrgUnitId == unit);
