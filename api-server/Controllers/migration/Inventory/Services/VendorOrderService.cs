@@ -250,7 +250,8 @@ namespace api_server.Inventory
 
 			var values = new VendorOrder
 			{
-				VendorCompanyId = d.VendorCompanyId, VendorName = vendorName!, OrderDate = d.OrderDate!.Value, DeliveryDate = d.DeliveryDate, ShipTo = shipTo,
+				VendorCompanyId = d.VendorCompanyId, VendorName = vendorName!.Length > VendorOrderLimits.VendorName ? vendorName[..VendorOrderLimits.VendorName] : vendorName,
+				OrderDate = d.OrderDate!.Value, DeliveryDate = d.DeliveryDate, ShipTo = shipTo,
 				ShippingMethodId = d.ShippingMethodId, PaymentTermId = d.PaymentTermId, RequestedByUserId = requestedBy, RequestedByName = requestedByName!,
 				OrgUnitId = d.OrgUnitId, Subtotal = subtotal, ShippingCost = shipping, TaxAmount = tax, Total = total, Note = note,
 			};
