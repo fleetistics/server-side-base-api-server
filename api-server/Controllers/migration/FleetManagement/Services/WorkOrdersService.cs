@@ -29,9 +29,24 @@ namespace api_server.FleetManagement
 		TimeWithoutDate,
 		/// <summary>Someone else changed the order since it was loaded.</summary>
 		WorkOrderChanged,
+		/// <summary>There is no such service schedule in the caller's company.</summary>
+		ServiceScheduleNotFound,
+		/// <summary>The services of one order belong to one asset.</summary>
+		ServicesOfDifferentAssets,
+		/// <summary>A new order for an inactive service.</summary>
+		ServiceInactive,
+		/// <summary>A service is already on an open order.</summary>
+		ServiceAlreadyOrdered,
+		/// <summary>An order to archive is not a Draft or Approved order of the asset.</summary>
+		OrderCannotBeArchived,
+		/// <summary>Reopening an order whose service is on another open order.</summary>
+		ServiceOnOtherOrder,
+		/// <summary>The asset of an order that covers services cannot change.</summary>
+		WorkOrderHasServices,
 	}
 
-	public sealed record WorkOrderResult(WorkOrderOutcome Outcome, WorkOrderDto? Value = null);
+	/// <summary>Detail: the text for the caller when it names a service or an order.</summary>
+	public sealed record WorkOrderResult(WorkOrderOutcome Outcome, WorkOrderDto? Value = null, string? Detail = null);
 
 	public sealed record WorkOrderQuery(string? Search, short? StatusId, string? Sort, bool Descending, short? PriorityId = null);
 
@@ -56,11 +71,14 @@ namespace api_server.FleetManagement
 
 		Task<WorkOrderResult> PatchAsync(int companyId, int userId, int id, WorkOrderPatchDto request, CancellationToken cancellationToken);
 
+		/// <summary>One order for the chosen services; the ticked orders are archived with it. All of it happens or nothing.</summary>
+		Task<WorkOrderResult> CreateFromServicesAsync(int companyId, int userId, WorkOrderFromServicesDto request, CancellationToken cancellationToken);
+
 		/// <summary>The good rows are saved together as Draft orders; each other row is named with its reason.</summary>
 		Task<WorkOrderImportResultDto> ImportAsync(int companyId, int userId, WorkOrderImportDto request, CancellationToken cancellationToken);
 	}
 
-	public sealed class WorkOrdersService : IWorkOrdersService
+	public sealed partial class WorkOrdersService : IWorkOrdersService
 	{
 		public WorkOrdersService(IRepository repository, IOrgAssignmentsService assignments, IFleetAssetsService fleetAssets, TimeProvider time)
 		{
@@ -188,6 +206,10 @@ namespace api_server.FleetManagement
 			if (row == null) return new(WorkOrderOutcome.WorkOrderNotFound);
 			var photos = await mRepository.GetQueryable<FleetWorkOrderPhoto>(p => p.WorkOrderId == id).AsNoTracking().OrderBy(p => p.Id)
 				.Select(p => new WorkOrderPhotoDto { Id = p.Id, Name = p.OriginalName, SizeBytes = p.SizeBytes }).ToListAsync(cancellationToken);
+			var services = await (from l in mRepository.GetQueryable<FleetWorkOrderService>(l => l.WorkOrderId == id).AsNoTracking()
+				join s in mRepository.GetQueryable<FleetServiceSchedule>().AsNoTracking() on l.ScheduleId equals s.Id
+				orderby s.Number
+				select new WorkOrderServiceDto { ScheduleId = s.Id, Number = s.Number, Task = s.Task }).ToListAsync(cancellationToken);
 			var o = row.Order;
 			return new(WorkOrderOutcome.Done, new WorkOrderDto
 			{
@@ -198,7 +220,7 @@ namespace api_server.FleetManagement
 				IsOutOfService = o.IsOutOfService, EstimatedHours = o.EstimatedHours, ActualHours = o.ActualHours, EstimatedParts = o.EstimatedParts, EstimatedLabor = o.EstimatedLabor,
 				ActualParts = o.ActualParts, ActualLabor = o.ActualLabor, Description = o.Description, SymptomIds = o.SymptomIds.ToList(), DtcCodes = o.DtcCodes,
 				CompletionNotes = o.CompletionNotes, MeterMeters = o.MeterMeters, MeterEngineSeconds = o.MeterEngineSeconds, CreationDate = o.CreationDate,
-				CompletedDate = o.CompletedDate, Photos = photos, Version = WorkOrderRules.Version(o.LatestUpdate),
+				CompletedDate = o.CompletedDate, Photos = photos, Services = services, Version = WorkOrderRules.Version(o.LatestUpdate),
 			});
 		}
 
@@ -237,104 +259,64 @@ namespace api_server.FleetManagement
 			var id = 0;
 			await InTransactionAsync(async () =>
 			{
-				var order = new FleetWorkOrder
-				{
-					CompanyId = companyId,
-					Number = await NextNumbersAsync(companyId, 1, cancellationToken),
-					CompanyAssetId = assetId,
-					CreatedByUserId = userId,
-					AssigneeUserId = request.AssigneeUserId,
-					Title = request.Title!.Trim(),
-					StatusId = request.StatusId ?? WorkOrderStatus.Draft,
-					PriorityId = request.PriorityId ?? WorkOrderPriority.Medium,
-					SourceId = request.SourceId,
-					CategoryId = request.CategoryId,
-					RepairTypeId = request.RepairTypeId ?? WorkOrderRepairType.PreventiveMaintenance,
-					ServiceLocationId = request.ServiceLocationId ?? WorkOrderServiceLocation.InShop,
-					Vendor = WorkOrderRules.Text(request.Vendor),
-					PoNumber = WorkOrderRules.Text(request.PoNumber),
-					DueDate = request.DueDate,
-					ScheduledDate = request.ScheduledDate,
-					ScheduledTime = request.ScheduledTime,
-					IsOutOfService = request.IsOutOfService ?? false,
-					EstimatedHours = request.EstimatedHours,
-					EstimatedParts = request.EstimatedParts,
-					EstimatedLabor = request.EstimatedLabor,
-					Description = WorkOrderRules.Text(request.Description),
-					SymptomIds = Symptoms(request.SymptomIds),
-					DtcCodes = WorkOrderRules.Text(request.DtcCodes),
-					MeterMeters = request.MeterMeters,
-					MeterEngineSeconds = request.MeterEngineSeconds,
-					CreationDate = Now(),
-				};
-				Normalize(order);
-				mRepository.Create(order);
-				await mRepository.SaveAsync(cancellationToken);
-				RecordCreated(order, userId);
-				await mRepository.SaveAsync(cancellationToken);
-				id = order.Id;
+				id = (await InsertAsync(companyId, userId, request, cancellationToken)).Id;
 				return WorkOrderOutcome.Done;
 			}, cancellationToken);
 			return await GetAsync(companyId, id, cancellationToken);
 		}
 
+		/// <summary>Saves a checked new order and its history. Runs inside the caller's transaction.</summary>
+		private async Task<FleetWorkOrder> InsertAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken)
+		{
+			var order = new FleetWorkOrder
+			{
+				CompanyId = companyId,
+				Number = await NextNumbersAsync(companyId, 1, cancellationToken),
+				CompanyAssetId = request.AssetId!.Value,
+				CreatedByUserId = userId,
+				AssigneeUserId = request.AssigneeUserId,
+				Title = request.Title!.Trim(),
+				StatusId = request.StatusId ?? WorkOrderStatus.Draft,
+				PriorityId = request.PriorityId ?? WorkOrderPriority.Medium,
+				SourceId = request.SourceId,
+				CategoryId = request.CategoryId,
+				RepairTypeId = request.RepairTypeId ?? WorkOrderRepairType.PreventiveMaintenance,
+				ServiceLocationId = request.ServiceLocationId ?? WorkOrderServiceLocation.InShop,
+				Vendor = WorkOrderRules.Text(request.Vendor),
+				PoNumber = WorkOrderRules.Text(request.PoNumber),
+				DueDate = request.DueDate,
+				ScheduledDate = request.ScheduledDate,
+				ScheduledTime = request.ScheduledTime,
+				IsOutOfService = request.IsOutOfService ?? false,
+				EstimatedHours = request.EstimatedHours,
+				EstimatedParts = request.EstimatedParts,
+				EstimatedLabor = request.EstimatedLabor,
+				Description = WorkOrderRules.Text(request.Description),
+				SymptomIds = Symptoms(request.SymptomIds),
+				DtcCodes = WorkOrderRules.Text(request.DtcCodes),
+				MeterMeters = request.MeterMeters,
+				MeterEngineSeconds = request.MeterEngineSeconds,
+				CreationDate = Now(),
+			};
+			Normalize(order);
+			mRepository.Create(order);
+			await mRepository.SaveAsync(cancellationToken);
+			RecordCreated(order, userId);
+			await mRepository.SaveAsync(cancellationToken);
+			return order;
+		}
+
 		public async Task<WorkOrderResult> PatchAsync(int companyId, int userId, int id, WorkOrderPatchDto request, CancellationToken cancellationToken)
 		{
 			WorkOrderOutcome outcome;
+			string? detail = null;
 			try
 			{
 				outcome = await InTransactionAsync(async () =>
 				{
-					var order = await mRepository.GetQueryable<FleetWorkOrder>(o => o.Id == id && o.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
-					if (order == null) return WorkOrderOutcome.WorkOrderNotFound;
-					if (WorkOrderRules.Version(order.LatestUpdate) != request.Version!.Trim()) return WorkOrderOutcome.WorkOrderChanged;
-					var statusBefore = order.StatusId;
-
-					if (request.AssetId.IsSet && request.AssetId.Value != order.CompanyAssetId)
-					{
-						var refused = await CheckAssetAsync(companyId, request.AssetId.Value, cancellationToken);
-						if (refused != WorkOrderOutcome.Done) return refused;
-						order.CompanyAssetId = request.AssetId.Value;
-					}
-					if (request.AssigneeUserId.IsSet && request.AssigneeUserId.Value != order.AssigneeUserId)
-					{
-						if (request.AssigneeUserId.Value is { } next && !await mAssignments.IsActiveMemberAsync(companyId, next, cancellationToken)) return WorkOrderOutcome.AssigneeNotMember;
-						order.AssigneeUserId = request.AssigneeUserId.Value;
-					}
-					Apply(order, request);
-
-					switch (request.ActionId)
-					{
-						case WorkOrderAction.Schedule:
-							if (order.ScheduledDate == null) return WorkOrderOutcome.NoScheduledDate;
-							if (order.StatusId == WorkOrderStatus.Draft) order.StatusId = WorkOrderStatus.Approved;
-							break;
-						case WorkOrderAction.SendToTechnician:
-							if (order.AssigneeUserId == null) return WorkOrderOutcome.NoAssignee;
-							order.StatusId = WorkOrderStatus.InProgress;
-							break;
-						case WorkOrderAction.Complete:
-							order.StatusId = WorkOrderStatus.Completed;
-							break;
-						case WorkOrderAction.Archive:
-							order.StatusId = WorkOrderStatus.Archived;
-							break;
-					}
-					if (order.ScheduledTime != null && order.ScheduledDate == null) return WorkOrderOutcome.TimeWithoutDate;
-					Normalize(order);
-					// Every save moves LatestUpdate (the trigger), so a change of the history alone also gets a new Version.
-					mRepository.DbContext.Entry(order).Property(o => o.Title).IsModified = true;
-
-					if (order.StatusId != statusBefore) mRepository.Create(Change(order, statusBefore, userId));
-					var open = await mRepository.GetQueryable<FleetWorkOrderOutOfService>(p => p.WorkOrderId == id && p.EndDate == null).AsTracking().SingleOrDefaultAsync(cancellationToken);
-					if (order.IsOutOfService && open == null) mRepository.Create(new FleetWorkOrderOutOfService { WorkOrderId = id, StartDate = Now(), StartedByUserId = userId });
-					else if (!order.IsOutOfService && open != null)
-					{
-						open.EndDate = Now();
-						open.EndedByUserId = userId;
-					}
-					await mRepository.SaveAsync(cancellationToken);
-					return WorkOrderOutcome.Done;
+					var done = await PatchCoreAsync(companyId, userId, id, request, cancellationToken);
+					detail = done.Detail;
+					return done.Outcome;
 				}, cancellationToken);
 			}
 			catch (DbUpdateConcurrencyException)
@@ -342,7 +324,77 @@ namespace api_server.FleetManagement
 				mRepository.DbContext.ChangeTracker.Clear();
 				return new(WorkOrderOutcome.WorkOrderChanged);
 			}
-			return outcome == WorkOrderOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : new(outcome);
+			catch (DbUpdateException e) when (IsSecondOpenOrder(e))
+			{
+				mRepository.DbContext.ChangeTracker.Clear();
+				return new(WorkOrderOutcome.ServiceOnOtherOrder, Detail: "A service of this order is on another open order.");
+			}
+			return outcome == WorkOrderOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : new(outcome, Detail: detail);
+		}
+
+		/// <summary>Applies a change and saves it. Runs inside the caller's transaction.</summary>
+		private async Task<(WorkOrderOutcome Outcome, string? Detail)> PatchCoreAsync(int companyId, int userId, int id, WorkOrderPatchDto request, CancellationToken cancellationToken)
+		{
+			// Orders are locked before their schedules everywhere, so generating and completing cannot block each other.
+			await LockOrdersAsync(companyId, [id], cancellationToken);
+			var order = await mRepository.GetQueryable<FleetWorkOrder>(o => o.Id == id && o.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+			if (order == null) return (WorkOrderOutcome.WorkOrderNotFound, null);
+			if (WorkOrderRules.Version(order.LatestUpdate) != request.Version!.Trim()) return (WorkOrderOutcome.WorkOrderChanged, null);
+			var statusBefore = order.StatusId;
+			var completedBefore = order.CompletedDate;
+			var services = await mRepository.GetQueryable<FleetWorkOrderService>(l => l.WorkOrderId == id).AsTracking().ToListAsync(cancellationToken);
+
+			if (request.AssetId.IsSet && request.AssetId.Value != order.CompanyAssetId)
+			{
+				if (services.Count > 0) return (WorkOrderOutcome.WorkOrderHasServices, null);
+				var refused = await CheckAssetAsync(companyId, request.AssetId.Value, cancellationToken);
+				if (refused != WorkOrderOutcome.Done) return (refused, null);
+				order.CompanyAssetId = request.AssetId.Value;
+			}
+			if (request.AssigneeUserId.IsSet && request.AssigneeUserId.Value != order.AssigneeUserId)
+			{
+				if (request.AssigneeUserId.Value is { } next && !await mAssignments.IsActiveMemberAsync(companyId, next, cancellationToken)) return (WorkOrderOutcome.AssigneeNotMember, null);
+				order.AssigneeUserId = request.AssigneeUserId.Value;
+			}
+			Apply(order, request);
+
+			switch (request.ActionId)
+			{
+				case WorkOrderAction.Schedule:
+					if (order.ScheduledDate == null) return (WorkOrderOutcome.NoScheduledDate, null);
+					if (order.StatusId == WorkOrderStatus.Draft) order.StatusId = WorkOrderStatus.Approved;
+					break;
+				case WorkOrderAction.SendToTechnician:
+					if (order.AssigneeUserId == null) return (WorkOrderOutcome.NoAssignee, null);
+					order.StatusId = WorkOrderStatus.InProgress;
+					break;
+				case WorkOrderAction.Complete:
+					order.StatusId = WorkOrderStatus.Completed;
+					break;
+				case WorkOrderAction.Archive:
+					order.StatusId = WorkOrderStatus.Archived;
+					break;
+			}
+			if (order.ScheduledTime != null && order.ScheduledDate == null) return (WorkOrderOutcome.TimeWithoutDate, null);
+			Normalize(order);
+			// Every save moves LatestUpdate (the trigger), so a change of the history alone also gets a new Version.
+			mRepository.DbContext.Entry(order).Property(o => o.Title).IsModified = true;
+			if (services.Count > 0)
+			{
+				var refusedService = await ServicesFollowAsync(companyId, order, services, statusBefore, completedBefore, cancellationToken);
+				if (refusedService != null) return (WorkOrderOutcome.ServiceOnOtherOrder, refusedService);
+			}
+
+			if (order.StatusId != statusBefore) mRepository.Create(Change(order, statusBefore, userId));
+			var open = await mRepository.GetQueryable<FleetWorkOrderOutOfService>(p => p.WorkOrderId == id && p.EndDate == null).AsTracking().SingleOrDefaultAsync(cancellationToken);
+			if (order.IsOutOfService && open == null) mRepository.Create(new FleetWorkOrderOutOfService { WorkOrderId = id, StartDate = Now(), StartedByUserId = userId });
+			else if (!order.IsOutOfService && open != null)
+			{
+				open.EndDate = Now();
+				open.EndedByUserId = userId;
+			}
+			await mRepository.SaveAsync(cancellationToken);
+			return (WorkOrderOutcome.Done, null);
 		}
 
 		private static void Apply(FleetWorkOrder order, WorkOrderPatchDto r)

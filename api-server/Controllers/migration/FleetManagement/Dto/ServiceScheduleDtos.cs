@@ -51,6 +51,30 @@ namespace api_server.FleetManagement
 		public required List<ServiceScheduleRowDto> Items { get; set; }
 	}
 
+	/// <summary>An order of the asset that can be archived with a new one.</summary>
+	public class ServiceOrderChoiceDto
+	{
+		public int Id { get; set; }
+		public int Number { get; set; }
+		public required string Title { get; set; }
+		public short StatusId { get; set; }
+		public short PriorityId { get; set; }
+		public string? AssigneeName { get; set; }
+		/// <summary>How many services the order covers; archiving it makes them pending again.</summary>
+		public int ServiceCount { get; set; }
+		public required string Version { get; set; }
+	}
+
+	/// <summary>What Generate Order offers for one pending service.</summary>
+	public class ServiceOrderOptionsDto
+	{
+		public required ServiceScheduleRowDto Service { get; set; }
+		/// <summary>The asset's other pending services, most urgent first.</summary>
+		public required List<ServiceScheduleRowDto> Others { get; set; }
+		/// <summary>The asset's Draft and Approved orders, newest first.</summary>
+		public required List<ServiceOrderChoiceDto> Orders { get; set; }
+	}
+
 	/// <summary>The stored fields of a schedule, for its window.</summary>
 	public class ServiceScheduleDto
 	{

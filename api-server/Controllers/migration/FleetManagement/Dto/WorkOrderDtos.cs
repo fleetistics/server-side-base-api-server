@@ -54,6 +54,15 @@ namespace api_server.FleetManagement
 		public long SizeBytes { get; set; }
 	}
 
+	/// <summary>A service schedule an order covers.</summary>
+	public class WorkOrderServiceDto
+	{
+		public int ScheduleId { get; set; }
+		/// <summary>Shown as S-1.</summary>
+		public int Number { get; set; }
+		public required string Task { get; set; }
+	}
+
 	public class WorkOrderDto
 	{
 		public int Id { get; set; }
@@ -92,6 +101,8 @@ namespace api_server.FleetManagement
 		public DateTime CreationDate { get; set; }
 		public DateTime? CompletedDate { get; set; }
 		public required List<WorkOrderPhotoDto> Photos { get; set; }
+		/// <summary>The service schedules the order covers.</summary>
+		public required List<WorkOrderServiceDto> Services { get; set; }
 		/// <summary>Send it back with a change; a change by someone else since then is refused.</summary>
 		public required string Version { get; set; }
 	}
@@ -144,6 +155,25 @@ namespace api_server.FleetManagement
 		public double? MeterEngineSeconds { get; set; }
 
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => WorkOrderRules.Validate(this);
+	}
+
+	/// <summary>An order to archive with a new one, with its Version as loaded.</summary>
+	public class WorkOrderArchiveDto
+	{
+		public int Id { get; set; }
+		public string? Version { get; set; }
+	}
+
+	/// <summary>
+	/// A new order for service schedules of one asset, the chosen one first. Status is Draft (default) or Approved. The server sets the asset, the category
+	/// (the chosen service's) and the source Preventive Maintenance.
+	/// </summary>
+	public class WorkOrderFromServicesDto : WorkOrderCreateDto, IValidatableObject
+	{
+		public List<int>? ScheduleIds { get; set; }
+		public List<WorkOrderArchiveDto?>? Archive { get; set; }
+
+		public new IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => WorkOrderRules.Validate(this);
 	}
 
 	/// <summary>Only the fields sent change. Version is the order's as loaded. ActionId (1 Schedule, 2 Send to Technician, 3 Complete, 4 Archive) runs after a sent status, it does not replace it.</summary>

@@ -2,6 +2,7 @@ using api_server.Assets;
 using api_server.FleetAssets;
 using db_model.Assets;
 using db_model.FleetManagement;
+using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,11 +19,17 @@ namespace api_server.FleetManagement
 		AssetSold,
 		/// <summary>Someone else changed the schedule since it was loaded.</summary>
 		ServiceScheduleChanged,
+		/// <summary>No order can be generated for an inactive service.</summary>
+		ServiceInactive,
+		/// <summary>The service is already on an open order.</summary>
+		ServiceAlreadyOrdered,
 		/// <summary>Fields are not valid; see the errors.</summary>
 		ValidationFailed,
 	}
 
 	public sealed record ServiceScheduleResult(ServiceScheduleOutcome Outcome, ServiceScheduleDto? Value = null, Dictionary<string, string[]>? Errors = null);
+
+	public sealed record ServiceOrderOptionsResult(ServiceScheduleOutcome Outcome, ServiceOrderOptionsDto? Value = null, string? Detail = null);
 
 	/// <summary>View: pending (default), ordered or inactive. Due: overdue or week, for pending only.</summary>
 	public sealed record ServiceScheduleQuery(string? View = null, string? Due = null, string? Search = null, string? Sort = null, bool Descending = false);
@@ -46,6 +53,9 @@ namespace api_server.FleetManagement
 		Task<ServiceScheduleExportDto> ExportAsync(int companyId, ServiceScheduleQuery query, CancellationToken cancellationToken);
 
 		Task<ServiceScheduleResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+
+		/// <summary>What Generate Order offers for one pending service.</summary>
+		Task<ServiceOrderOptionsResult> OrderOptionsAsync(int companyId, int id, CancellationToken cancellationToken);
 
 		Task<ServiceScheduleResult> CreateAsync(int companyId, int userId, ServiceScheduleCreateDto request, CancellationToken cancellationToken);
 
@@ -173,6 +183,40 @@ namespace api_server.FleetManagement
 				EngineIntervalSeconds = s.EngineIntervalSeconds, LastServiceDate = s.LastServiceDate, LastServiceMeters = s.LastServiceMeters,
 				LastServiceEngineSeconds = s.LastServiceEngineSeconds, OdometerKept = s.OdometerKept, EngineKept = s.EngineKept,
 				OpenOrderId = order?.Id, OpenOrderNumber = order?.Number, Version = WorkOrderRules.Version(s.LatestUpdate),
+			});
+		}
+
+		public async Task<ServiceOrderOptionsResult> OrderOptionsAsync(int companyId, int id, CancellationToken cancellationToken)
+		{
+			var assetId = await mRepository.GetQueryable<FleetServiceSchedule>(s => s.Id == id && s.CompanyId == companyId).AsNoTracking()
+				.Select(s => (int?)s.CompanyAssetId).SingleOrDefaultAsync(cancellationToken);
+			if (assetId == null) return new(ServiceScheduleOutcome.ServiceScheduleNotFound);
+			var states = await StatesAsync(companyId, assetId, cancellationToken);
+			// None at all: the asset is Sold.
+			var chosen = states.SingleOrDefault(s => s.Schedule.Id == id);
+			if (chosen == null) return new(ServiceScheduleOutcome.AssetSold);
+			if (chosen.IsOrdered) return new(ServiceScheduleOutcome.ServiceAlreadyOrdered, Detail: $"S-{chosen.Schedule.Number} is already on WO-{chosen.OpenOrderNumber}.");
+			if (!chosen.Schedule.IsActive) return new(ServiceScheduleOutcome.ServiceInactive);
+
+			var orders = await (from o in mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId && o.CompanyAssetId == assetId
+					&& (o.StatusId == WorkOrderStatus.Draft || o.StatusId == WorkOrderStatus.Approved)).AsNoTracking()
+				join u in mRepository.GetQueryable<User>().AsNoTracking() on o.AssigneeUserId equals (int?)u.Id into users
+				from u in users.DefaultIfEmpty()
+				orderby o.Number descending
+				select new
+				{
+					o.Id, o.Number, o.Title, o.StatusId, o.PriorityId, AssigneeName = u == null ? null : u.DisplayName, o.LatestUpdate,
+					ServiceCount = mRepository.DbContext.Set<FleetWorkOrderService>().Count(l => l.WorkOrderId == o.Id),
+				}).ToListAsync(cancellationToken);
+			return new(ServiceScheduleOutcome.Done, new ServiceOrderOptionsDto
+			{
+				Service = ToRow(chosen),
+				Others = ServiceDue.InOrder(states.Where(s => s.IsPending && s.Schedule.Id != id), s => s.Due.Urgency, s => s.Schedule.PriorityId, s => s.Schedule.Number).Select(ToRow).ToList(),
+				Orders = orders.Select(o => new ServiceOrderChoiceDto
+				{
+					Id = o.Id, Number = o.Number, Title = o.Title, StatusId = o.StatusId, PriorityId = o.PriorityId, AssigneeName = o.AssigneeName,
+					ServiceCount = o.ServiceCount, Version = WorkOrderRules.Version(o.LatestUpdate),
+				}).ToList(),
 			});
 		}
 

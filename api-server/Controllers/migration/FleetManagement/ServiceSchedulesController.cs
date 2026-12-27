@@ -48,6 +48,17 @@ namespace api_server.FleetManagement
 			return result.Outcome == ServiceScheduleOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 
+		/// <summary>What Generate Order offers for a pending service: the asset's other pending services and the orders that can be archived.</summary>
+		[HttpGet("/api/fleet/service-schedules/{id:int}/order-options")]
+		[ProducesResponseType(typeof(ServiceOrderOptionsDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> GetServiceOrderOptions([FromRoute] int id, CancellationToken cancellationToken)
+		{
+			var result = await mSchedules.OrderOptionsAsync(CompanyId, id, cancellationToken);
+			return result.Outcome == ServiceScheduleOutcome.Done ? Ok(result.Value) : Failure(new ServiceScheduleResult(result.Outcome), result.Detail);
+		}
+
 		/// <summary>Adds a schedule. Needs an Idempotency-Key.</summary>
 		[HttpPost("/api/fleet/service-schedules")]
 		[Idempotent]
@@ -71,7 +82,7 @@ namespace api_server.FleetManagement
 			return result.Outcome == ServiceScheduleOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 
-		private ObjectResult Failure(ServiceScheduleResult result)
+		private ObjectResult Failure(ServiceScheduleResult result, string? detail = null)
 		{
 			ObjectResult Field(string code, string field, string text) =>
 				FailFields(StatusCodes.Status400BadRequest, code, text, new Dictionary<string, string[]> { [field] = [text] });
@@ -82,6 +93,8 @@ namespace api_server.FleetManagement
 				ServiceScheduleOutcome.AssetSold => Field(nameof(ServiceScheduleOutcome.AssetSold), "AssetId", "That asset is sold."),
 				ServiceScheduleOutcome.ValidationFailed => FailFields(StatusCodes.Status400BadRequest, nameof(ServiceScheduleOutcome.ValidationFailed), "Check the marked fields.", result.Errors!),
 				ServiceScheduleOutcome.ServiceScheduleChanged => Fail(StatusCodes.Status409Conflict, nameof(ServiceScheduleOutcome.ServiceScheduleChanged), "Someone else changed this service schedule."),
+				ServiceScheduleOutcome.ServiceInactive => Fail(StatusCodes.Status409Conflict, nameof(ServiceScheduleOutcome.ServiceInactive), "This service is not active."),
+				ServiceScheduleOutcome.ServiceAlreadyOrdered => Fail(StatusCodes.Status409Conflict, nameof(ServiceScheduleOutcome.ServiceAlreadyOrdered), detail!),
 				_ => throw new InvalidOperationException($"Unhandled outcome {result.Outcome}"),
 			};
 		}
