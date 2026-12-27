@@ -14,7 +14,7 @@ using mf.aiApi.mainDatabase.DatabaseContext;
 namespace main_database.Migrations
 {
     [DbContext(typeof(MainDatabaseContext))]
-    [Migration("20261227175540_AddRoadsideEvents")]
+    [Migration("20261227180354_AddRoadsideEvents")]
     partial class AddRoadsideEvents
     {
         /// <inheritdoc />
@@ -11863,6 +11863,12 @@ namespace main_database.Migrations
 
                     b.Property<short>("KindId")
                         .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<string>("OriginalName")
                         .IsRequired()

@@ -11861,6 +11861,12 @@ namespace main_database.Migrations
                     b.Property<short>("KindId")
                         .HasColumnType("smallint");
 
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
                     b.Property<string>("OriginalName")
                         .IsRequired()
                         .HasMaxLength(200)

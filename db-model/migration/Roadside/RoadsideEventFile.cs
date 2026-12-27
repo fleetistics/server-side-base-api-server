@@ -13,5 +13,6 @@ namespace db_model.Roadside
 		public long SizeBytes { get; set; }
 		public int UploadedByUserId { get; set; }
 		public DateTime CreationDate { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 }
