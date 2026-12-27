@@ -4,7 +4,7 @@ namespace api_server.BillingManagement
 	public enum PurchaseOutcome
 	{
 		Done,
-		/// <summary>400 <c>NoCompany</c>: the caller is in the public company (statement and subscription).</summary>
+		/// <summary>400 <c>NoCompany</c>: passed on from the statement service.</summary>
 		NoCompany,
 		/// <summary>400 <c>ValidationFailed</c>, keys in Errors.</summary>
 		Invalid,

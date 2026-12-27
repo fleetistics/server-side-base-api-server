@@ -19,6 +19,12 @@ namespace api_server.BillingManagement
 		/// <summary>The invoices a run of that month would make now, for at most 200 buyers. Writes nothing and takes no number. Invalid (Month) on failure.</summary>
 		Task<InvoiceResult<RecurringPreviewDto>> PreviewAsync(int companyId, DateOnly month, CancellationToken cancellationToken);
 
+		/// <summary>
+		/// What a run would bill one buyer next: the current month while something is due for it, else the next month, else the first later start of a plan that is not stopped. Reads this buyer only; writes nothing.
+		/// Null when nothing is due.
+		/// </summary>
+		Task<RecurringNext?> NextAsync(int sellerCompanyId, int buyerCompanyId, CancellationToken cancellationToken);
+
 		/// <summary>OrderNotFound on failure.</summary>
 		Task<InvoiceResult<List<RecurringChargeDto>>> ListChargesAsync(int companyId, int orderId, CancellationToken cancellationToken);
 
@@ -27,6 +33,9 @@ namespace api_server.BillingManagement
 
 		Task<InvoiceResult<RecurringChargeDto>> ResumeAsync(int companyId, int chargeId, CancellationToken cancellationToken);
 	}
+
+	/// <summary>The invoices of one buyer's next billed month.</summary>
+	public sealed record RecurringNext(DateOnly Month, bool IsCurrentMonth, List<RecurringPreviewInvoiceDto> Invoices);
 
 	/// <summary>
 	/// Recurring billing: a charge per recurring line of a completed order, and the run that turns the due charges of one month into draft invoices, one per buyer. A month of a charge is claimed once
@@ -80,10 +89,12 @@ namespace api_server.BillingManagement
 		private sealed record BuyerBook(bool TaxExempt, short? PaymentTermId);
 
 		/// <summary>Who has something due: the buyers of older plans and the buyers of sales plans, one batch over both.</summary>
-		private async Task<(List<int> Batch, HashSet<int> Older, List<SalesBilling.Due> Sales, bool HasMore)> BuyersAsync(int companyId, DateOnly month, CancellationToken cancellationToken)
+		private async Task<(List<int> Batch, HashSet<int> Older, List<SalesBilling.Due> Sales, bool HasMore)> BuyersAsync(int companyId, DateOnly month, CancellationToken cancellationToken, int buyerId = 0)
 		{
-			var older = (await OlderDue(companyId, month).Select(c => c.BuyerCompanyId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
-			var sales = await SalesBilling.DueAsync(mRepository, companyId, month, 0, cancellationToken);
+			var due = OlderDue(companyId, month);
+			if (buyerId != 0) due = due.Where(c => c.BuyerCompanyId == buyerId);
+			var older = (await due.Select(c => c.BuyerCompanyId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+			var sales = await SalesBilling.DueAsync(mRepository, companyId, month, buyerId, cancellationToken);
 			var all = older.Union(sales.Select(d => d.BuyerCompanyId)).Order().ToList();
 			return (all.Take(InvoiceLimits.RecurringBatch).ToList(), older, sales, all.Count > InvoiceLimits.RecurringBatch);
 		}
@@ -254,6 +265,31 @@ namespace api_server.BillingManagement
 			if (IsAfterToday(month, today)) return MonthRefused<RecurringPreviewDto>();
 			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			var (batch, older, sales, hasMore) = await BuyersAsync(companyId, month, cancellationToken);
+			var invoices = await BuildAsync(companyId, month, rate, batch, older, sales, cancellationToken);
+			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { Month = month, Invoices = invoices, HasMore = hasMore });
+		}
+
+		public async Task<RecurringNext?> NextAsync(int sellerCompanyId, int buyerCompanyId, CancellationToken cancellationToken)
+		{
+			var current = DocumentRules.FirstOfMonth(await TodayAsync(sellerCompanyId, cancellationToken));
+			var months = new List<DateOnly> { current, current.AddMonths(1) };
+			var later = await mRepository.GetQueryable<BillingRecurringCharge>(c => c.SellerCompanyId == sellerCompanyId && c.BuyerCompanyId == buyerCompanyId && c.StoppedFrom == null && c.StartMonth > months[1])
+				.Select(c => (DateOnly?)c.StartMonth).MinAsync(cancellationToken);
+			if (later is { } start) months.Add(start);
+			foreach (var month in months)
+			{
+				var (batch, older, sales, _) = await BuyersAsync(sellerCompanyId, month, cancellationToken, buyerCompanyId);
+				if (batch.Count == 0) continue;
+				// The amounts are read before tax, so the seller's rate is not needed.
+				var invoices = await BuildAsync(sellerCompanyId, month, 0m, batch, older, sales, cancellationToken);
+				if (invoices.Count > 0) return new RecurringNext(month, month == current, invoices);
+			}
+			return null;
+		}
+
+		/// <summary>The invoices of the given buyers for a month, as the run would make them.</summary>
+		private async Task<List<RecurringPreviewInvoiceDto>> BuildAsync(int companyId, DateOnly month, decimal rate, List<int> batch, HashSet<int> older, List<SalesBilling.Due> sales, CancellationToken cancellationToken)
+		{
 			var books = await BooksAsync(companyId, batch, cancellationToken);
 
 			var olderCharges = await OlderDue(companyId, month).Where(c => batch.Contains(c.BuyerCompanyId)).AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
@@ -287,7 +323,7 @@ namespace api_server.BillingManagement
 					invoices.Add(Invoice(buyerId, due.Select(d => d.ChargeId).Distinct().Select(id => salesCharges[id]), lines.Select(l => LineOf(l.Document, l.IsLate, l.Item.IsFirstDays)).ToList(), TotalsOf(lines.Select(l => l.Document), 0m)));
 				}
 			}
-			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { Month = month, Invoices = invoices, HasMore = hasMore });
+			return invoices;
 		}
 
 		public async Task<InvoiceResult<List<RecurringChargeDto>>> ListChargesAsync(int companyId, int orderId, CancellationToken cancellationToken)

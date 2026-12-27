@@ -34,7 +34,6 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<StatementDto>> GetAsync(int companyId, int buyerCompanyId, DateOnly? month, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<StatementDto>.Fail(InvoiceOutcome.NoCompany);
 			// Query 1: the zone.
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var today = CompanyToday.In(zone, mTime.GetUtcNow(), out _);
