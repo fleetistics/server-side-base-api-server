@@ -8,6 +8,8 @@ namespace db_model.BillingManagement
 		public const short Ach = 3;
 		public const short Card = 4;
 		public const short Other = 5;
+		/// <summary>Set by the system when an invoice of a sales order is issued; never chosen by hand and not money received.</summary>
+		public const short AccountCredit = 6;
 
 		public short Id { get; set; }
 		public string Name { get; set; } = default!;
