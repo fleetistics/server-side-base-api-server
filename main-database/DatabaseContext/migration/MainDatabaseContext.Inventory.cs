@@ -124,6 +124,83 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<StockCheckout>().WithMany().HasForeignKey(e => e.CheckoutId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<StockItem>().WithMany().HasForeignKey(e => e.ItemId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<VendorOrder>(entity =>
+			{
+				entity.ToTable("stock_vendor_order", t =>
+				{
+					t.HasCheckConstraint("CK_stock_vendor_order_Ids", "\"StatusId\" IN (1, 2, 3, 4, 5) AND (\"ShippingMethodId\" IS NULL OR \"ShippingMethodId\" IN (1, 2, 3, 4, 5)) AND (\"PaymentTermId\" IS NULL OR \"PaymentTermId\" IN (1, 2, 3, 4, 5))");
+					t.HasCheckConstraint("CK_stock_vendor_order_Money", "\"Subtotal\" >= 0 AND \"ShippingCost\" >= 0 AND \"TaxAmount\" >= 0 AND \"Total\" = \"Subtotal\" + \"ShippingCost\" + \"TaxAmount\"");
+					t.HasCheckConstraint("CK_stock_vendor_order_Dates", "\"DeliveryDate\" IS NULL OR \"DeliveryDate\" >= \"OrderDate\"");
+					t.HasCheckConstraint("CK_stock_vendor_order_ClosedShort", "NOT \"ClosedShort\" OR \"StatusId\" IN (3, 4)");
+				});
+				entity.Property(e => e.Number).HasMaxLength(VendorOrderLimits.Number);
+				entity.Property(e => e.VendorName).HasMaxLength(VendorOrderLimits.VendorName);
+				entity.Property(e => e.RequestedByName).HasMaxLength(VendorOrderLimits.PersonName);
+				entity.Property(e => e.ShipTo).HasMaxLength(VendorOrderLimits.ShipTo);
+				entity.Property(e => e.Note).HasMaxLength(VendorOrderLimits.Note);
+				entity.Property(e => e.Subtotal).HasPrecision(18, 2);
+				entity.Property(e => e.ShippingCost).HasPrecision(18, 2);
+				entity.Property(e => e.TaxAmount).HasPrecision(18, 2);
+				entity.Property(e => e.Total).HasPrecision(18, 2);
+				entity.HasIndex(e => new { e.CompanyId, e.Number }).IsUnique();
+				entity.HasIndex(e => new { e.CompanyId, e.StatusId, e.OrderDate });
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.VendorCompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.RequestedByUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+				// A finished order cannot be edited, so it must not keep a branch from being deleted.
+				entity.HasOne<OrgUnit>().WithMany().HasForeignKey(e => e.OrgUnitId).OnDelete(DeleteBehavior.SetNull);
+			});
+
+			modelBuilder.Entity<VendorOrderLine>(entity =>
+			{
+				entity.ToTable("stock_vendor_order_line", t =>
+				{
+					t.HasCheckConstraint("CK_stock_vendor_order_line_Quantities", "\"Quantity\" >= 1 AND \"Broken\" >= 0 AND \"Broken\" <= \"Received\" AND \"Received\" <= \"Quantity\"");
+				});
+				entity.Property(e => e.Name).HasMaxLength(StockLimits.Name);
+				entity.Property(e => e.PartNumber).HasMaxLength(StockLimits.PartNumber);
+				entity.Property(e => e.UnitCost).HasPrecision(18, 2);
+				entity.Property(e => e.BundlePrice).HasPrecision(18, 2);
+				entity.Property(e => e.UnitPrice).HasPrecision(18, 2);
+				entity.Property(e => e.Amount).HasPrecision(18, 2);
+				entity.HasIndex(e => new { e.OrderId, e.ItemId }).IsUnique();
+				entity.HasIndex(e => e.ItemId);
+				entity.HasOne<VendorOrder>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+				entity.HasOne<StockItem>().WithMany().HasForeignKey(e => e.ItemId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<VendorOrderReceipt>(entity =>
+			{
+				entity.ToTable("stock_vendor_order_receipt");
+				entity.Property(e => e.Note).HasMaxLength(VendorOrderLimits.StepNote);
+				entity.HasOne<VendorOrder>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<VendorOrderReceiptLine>(entity =>
+			{
+				entity.ToTable("stock_vendor_order_receipt_line", t =>
+				{
+					t.HasCheckConstraint("CK_stock_vendor_order_receipt_line_Quantities", "\"Received\" >= 1 AND \"Broken\" >= 0 AND \"Broken\" <= \"Received\"");
+				});
+				entity.HasKey(e => new { e.ReceiptId, e.LineId });
+				entity.HasOne<VendorOrderReceipt>().WithMany().HasForeignKey(e => e.ReceiptId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<VendorOrderLine>().WithMany().HasForeignKey(e => e.LineId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<VendorOrderEvent>(entity =>
+			{
+				entity.ToTable("stock_vendor_order_event", t =>
+				{
+					t.HasCheckConstraint("CK_stock_vendor_order_event_TypeId", "\"TypeId\" IN (1, 2, 3, 4, 5, 6, 7)");
+				});
+				entity.Property(e => e.Note).HasMaxLength(VendorOrderLimits.StepNote);
+				entity.HasOne<VendorOrder>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<VendorOrderReceipt>().WithMany().HasForeignKey(e => e.ReceiptId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }

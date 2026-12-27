@@ -181,6 +181,7 @@ namespace api_server.core
 				.AddScoped<api_server.Inventory.IStockFilesService, api_server.Inventory.StockFilesService>()
 				.AddScoped<api_server.Inventory.ICheckoutService, api_server.Inventory.CheckoutService>()
 				.AddScoped<api_server.Inventory.IAssemblyService, api_server.Inventory.AssemblyService>()
+				.AddScoped<api_server.Inventory.IVendorOrderService, api_server.Inventory.VendorOrderService>()
 				.AddScoped<api_server.AuditLogs.IAuditLogService, api_server.AuditLogs.AuditLogService>()
 				.AddScoped<api_server.DesignComponents.IDesignComponentsService, api_server.DesignComponents.DesignComponentsService>()
 				.AddSingleton<MediaUrlResolver>()

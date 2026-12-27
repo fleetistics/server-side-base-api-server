@@ -19,6 +19,8 @@ namespace api_server.Inventory
 		StockLeft,
 		/// <summary>Units are checked out, so the item must stay as it can be returned to.</summary>
 		UnitsOut,
+		/// <summary>Units are on order, so the item must stay as it can receive them.</summary>
+		UnitsOnOrder,
 		PartNumberTaken,
 		ProductAlreadyInStock,
 		LocationNameTaken,
@@ -34,6 +36,14 @@ namespace api_server.Inventory
 		AssemblyCodeTaken,
 		CheckoutNotFound,
 		AlreadyReturned,
+		OrderNotFound,
+		/// <summary>The order's status does not allow the step.</summary>
+		OrderStatus,
+		/// <summary>The order was changed since it was read.</summary>
+		OrderChanged,
+		/// <summary>The server's total differs from the one the user saw.</summary>
+		PricesChanged,
+		ItemArchived,
 	}
 
 	public sealed record StockResult<T>(StockOutcome Outcome, T? Value = default, IDictionary<string, string[]>? Errors = null, string? Message = null)
