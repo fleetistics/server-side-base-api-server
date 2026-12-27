@@ -197,7 +197,7 @@ namespace api_server.Jobs
 			// The unit rule of a recurring line is applied in memory, so the query reads them all and is cut after it.
 			var found = await rows.OrderBy(r => r.Product.Name).ThenBy(r => r.Product.Id).ToListAsync(cancellationToken);
 			return found.Where(OneTime).Take(Options)
-				.Select(r => new JobQuoteProductDto { Id = r.Product.Id, Name = r.Product.Name, Description = r.Product.Description, Unit = r.Product.Unit, Price = r.Product.Price }).ToList();
+				.Select(r => new JobQuoteProductDto { Id = r.Product.Id, Sku = r.Product.Sku, Name = r.Product.Name, Description = r.Product.Description, Unit = r.Product.Unit, Price = r.Product.Price }).ToList();
 		}
 
 		public async Task<JobResult<JobQuoteDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
@@ -222,7 +222,7 @@ namespace api_server.Jobs
 				JobId = row.Job?.Id, JobNumber = row.Job?.Number, JobTitle = row.Job?.Title, JobStepId = row.Job?.StepId, JobHasLines = jobHasLines,
 				RequestId = requestNumber == null ? null : row.Info.RequestId, RequestNumber = requestNumber, IssueDate = d.IssueDate, ExpiryDate = d.ExpiryDate!.Value, Today = today,
 				SellerName = seller, TaxRate = d.TaxRate, Subtotal = d.Subtotal, TaxAmount = d.TaxAmount, Total = d.Total, CustomerNotes = d.CustomerNote, InternalNotes = d.InternalNote,
-				Lines = lines.Select(l => new JobQuoteLineDto { ProductId = l.ProductId, Text = l.Name, Description = l.Description, Quantity = l.Quantity, UnitPrice = l.UnitPrice, Amount = l.LineAmount }).ToList(),
+				Lines = lines.Select(l => new JobQuoteLineDto { ProductId = l.ProductId, Sku = l.Sku, Text = l.Name, Description = l.Description, Quantity = l.Quantity, UnitPrice = l.UnitPrice, Amount = l.LineAmount }).ToList(),
 				History = events.Select(e => new JobHistoryDto { TypeId = e.TypeId, Date = e.Date, By = names.GetValueOrDefault(e.UserId), Note = e.Note }).ToList(),
 				Version = DocumentRules.VersionOf(d.LatestUpdate),
 			});

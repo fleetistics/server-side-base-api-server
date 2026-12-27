@@ -59,6 +59,7 @@ namespace api_server.Jobs
 	public sealed class JobQuoteProductDto
 	{
 		public int Id { get; set; }
+		public string Sku { get; set; } = default!;
 		public string Name { get; set; } = default!;
 		public string? Description { get; set; }
 		public string Unit { get; set; } = default!;
@@ -75,6 +76,7 @@ namespace api_server.Jobs
 	public sealed class JobQuoteLineDto
 	{
 		public int? ProductId { get; set; }
+		public string Sku { get; set; } = default!;
 		public string Text { get; set; } = default!;
 		public string? Description { get; set; }
 		public decimal Quantity { get; set; }
