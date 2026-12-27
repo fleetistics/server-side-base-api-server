@@ -67,6 +67,63 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<StockItem>().WithMany().HasForeignKey(e => e.ItemId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<StockAssembly>(entity =>
+			{
+				entity.ToTable("stock_assembly");
+				entity.Property(e => e.Name).HasMaxLength(CheckoutLimits.AssemblyName);
+				entity.Property(e => e.Code).HasMaxLength(CheckoutLimits.Code);
+				entity.Property(e => e.Note).HasMaxLength(CheckoutLimits.Note);
+				entity.HasIndex(e => new { e.CompanyId, e.Code }).IsUnique().HasFilter("\"ArchivedDate\" IS NULL");
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<StockLocation>().WithMany().HasForeignKey(e => e.LocationId).OnDelete(DeleteBehavior.Restrict);
+				// An archived kit cannot be opened any more, so it must not keep a branch from being deleted.
+				entity.HasOne<OrgUnit>().WithMany().HasForeignKey(e => e.OrgUnitId).OnDelete(DeleteBehavior.SetNull);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<StockAssemblyPart>(entity =>
+			{
+				entity.ToTable("stock_assembly_part", t => t.HasCheckConstraint("CK_stock_assembly_part_Quantity", "\"Quantity\" >= 1"));
+				entity.HasKey(e => new { e.AssemblyId, e.ItemId });
+				entity.HasOne<StockAssembly>().WithMany().HasForeignKey(e => e.AssemblyId).OnDelete(DeleteBehavior.Cascade);
+				entity.HasOne<StockItem>().WithMany().HasForeignKey(e => e.ItemId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<StockCheckout>(entity =>
+			{
+				entity.ToTable("stock_checkout", t =>
+				{
+					t.HasCheckConstraint("CK_stock_checkout_Subject", "(\"ItemId\" IS NULL) <> (\"AssemblyId\" IS NULL)");
+					t.HasCheckConstraint("CK_stock_checkout_Quantity", "\"Quantity\" >= 1");
+					t.HasCheckConstraint("CK_stock_checkout_Dates", "\"DueDate\" >= \"OutDate\" AND (\"ReturnedDate\" IS NULL OR \"ReturnedDate\" >= \"OutDate\")");
+					t.HasCheckConstraint("CK_stock_checkout_Return", "num_nulls(\"ReturnedDate\", \"ReturnStateId\", \"ReturnedByUserId\", \"ReturnRecordedDate\") IN (0, 4)");
+					t.HasCheckConstraint("CK_stock_checkout_ReturnState", "\"ReturnStateId\" IN (1, 2, 3, 4)");
+				});
+				entity.Property(e => e.Name).HasMaxLength(CheckoutLimits.AssemblyName);
+				entity.Property(e => e.Code).HasMaxLength(CheckoutLimits.Code);
+				entity.Property(e => e.PersonName).HasMaxLength(CheckoutLimits.PersonName);
+				entity.Property(e => e.AssetJob).HasMaxLength(CheckoutLimits.AssetJob);
+				entity.Property(e => e.Note).HasMaxLength(CheckoutLimits.Note);
+				entity.HasIndex(e => new { e.CompanyId, e.ReturnedDate, e.DueDate });
+				entity.HasIndex(e => e.AssemblyId);
+				entity.HasIndex(e => e.PersonUserId);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<StockItem>().WithMany().HasForeignKey(e => e.ItemId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<StockAssembly>().WithMany().HasForeignKey(e => e.AssemblyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.PersonUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ReturnedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<StockCheckoutPart>(entity =>
+			{
+				entity.ToTable("stock_checkout_part", t => t.HasCheckConstraint("CK_stock_checkout_part_Quantity", "\"Quantity\" >= 1"));
+				entity.HasKey(e => new { e.CheckoutId, e.ItemId });
+				entity.HasIndex(e => e.ItemId);
+				entity.HasOne<StockCheckout>().WithMany().HasForeignKey(e => e.CheckoutId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<StockItem>().WithMany().HasForeignKey(e => e.ItemId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }

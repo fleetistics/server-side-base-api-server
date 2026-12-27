@@ -35,6 +35,10 @@ namespace api_server.Inventory
 		/// <summary>Adds a location, or renames the one with <paramref name="id"/>.</summary>
 		Task<StockResult<StockLocationDto>> SaveLocationAsync(int companyId, int? id, SaveStockLocationDto request, CancellationToken cancellationToken);
 		Task<StockFleetAssetPageDto> FleetAssetsAsync(int companyId, string? search, int page, CancellationToken cancellationToken);
+		/// <summary>The company's items with these ids, archived ones included.</summary>
+		Task<Dictionary<int, StockItemInfo>> ItemsAsync(int companyId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken);
+		/// <summary>The first items that can be checked out: not archived and not a service.</summary>
+		Task<List<CheckoutItemOptionDto>> CheckoutItemsAsync(int companyId, string? search, CancellationToken cancellationToken);
 	}
 
 	public sealed partial class StockService(IRepository repository, IStockMovementService movements, IOrgAssetsService orgAssets, TimeProvider time) : IStockService
@@ -334,6 +338,9 @@ namespace api_server.Inventory
 				if (own)
 				{
 					var toService = request.TypeId == StockItemType.Service;
+					// The item's row is locked, so no check-out can come in between.
+					if (toService && await CheckoutStock.UnitsOutAsync(repository, companyId, id, cancellationToken) is > 0 and var units)
+						return (new StockResult<StockItemDto>(StockOutcome.UnitsOut, Message: CheckoutStock.UnitsOutMessage(units)), false);
 					if (toService && item.Quantity > 0) return (StockResult<StockItemDto>.Field("TypeId", $"Only an item without stock can become a service: {item.Quantity} on hand.", StockOutcome.StockLeft), false);
 					// A service has no quantity; an item that was one starts at nothing.
 					if (toService) item.Quantity = null;
@@ -358,6 +365,8 @@ namespace api_server.Inventory
 				if (item == null) return (StockOutcome.StockItemNotFound, false);
 				if (item.Version != version) return (StockOutcome.ItemChanged, false);
 				if (archive == (item.ArchivedDate != null)) return (StockOutcome.Done, false);
+				if (archive && await CheckoutStock.UnitsOutAsync(repository, companyId, id, cancellationToken) is > 0 and var units)
+					return (new StockResult<StockItemDto>(StockOutcome.UnitsOut, Message: CheckoutStock.UnitsOutMessage(units)), false);
 				if (archive && item.Quantity > 0) return (new StockResult<StockItemDto>(StockOutcome.StockLeft, Message: $"Remove the stock first: {item.Quantity} on hand."), false);
 				item.ArchivedDate = archive ? time.GetUtcNow().UtcDateTime : null;
 				item.Version++;
