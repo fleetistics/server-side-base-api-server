@@ -10322,6 +10322,56 @@ namespace main_database.Migrations
                     b.ToTable("uploaded_media", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.MediaViewer.MediaViewerItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ChangedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("IncidentFileId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsFlagged")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsLocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("WorkOrderPhotoId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangedByUserId");
+
+                    b.HasIndex("IncidentFileId")
+                        .IsUnique();
+
+                    b.HasIndex("WorkOrderPhotoId")
+                        .IsUnique();
+
+                    b.ToTable("media_viewer_item", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_media_viewer_item_LockedArchived", "NOT (\"IsLocked\" AND \"IsArchived\")");
+
+                            t.HasCheckConstraint("CK_media_viewer_item_Source", "num_nonnulls(\"WorkOrderPhotoId\", \"IncidentFileId\") = 1");
+                        });
+                });
+
             modelBuilder.Entity("db_model.Messages.TeamActivity2User", b =>
                 {
                     b.Property<int>("TeamActivityId")
@@ -19692,6 +19742,25 @@ namespace main_database.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.MediaViewer.MediaViewerItem", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.FleetManagement.FleetIncidentFile", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentFileId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("db_model.FleetManagement.FleetWorkOrderPhoto", null)
+                        .WithMany()
+                        .HasForeignKey("WorkOrderPhotoId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("db_model.Messages.TeamActivity2User", b =>

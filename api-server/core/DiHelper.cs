@@ -190,6 +190,7 @@ namespace api_server.core
 				.AddScoped<api_server.Jobs.IJobProgressService, api_server.Jobs.JobProgressService>()
 				.AddScoped<api_server.Jobs.IJobTaskService, api_server.Jobs.JobTaskService>()
 				.AddScoped<api_server.Jobs.IJobDocumentService, api_server.Jobs.JobDocumentService>()
+				.AddScoped<api_server.MediaViewer.IMediaViewerService, api_server.MediaViewer.MediaViewerService>()
 				.AddScoped<api_server.AuditLogs.IAuditLogService, api_server.AuditLogs.AuditLogService>()
 				.AddScoped<api_server.DesignComponents.IDesignComponentsService, api_server.DesignComponents.DesignComponentsService>()
 				.AddSingleton<MediaUrlResolver>()
