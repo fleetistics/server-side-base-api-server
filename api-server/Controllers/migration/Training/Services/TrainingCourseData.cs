@@ -268,7 +268,7 @@ namespace api_server.Training
 			["/portal-admin/developer/specs"] = "Developer tool (CC staff): generated feature specs — no learner course needed.",
 			["/weather"] = "Planned: Weather course (radar, alerts, hourly forecast). Not written yet.",
 			["/rideshare"] = "Planned: Rideshare course (sharing assets, reservations, inspections, reminder schedule). Not written yet — learners can use Support & Training › Documentation meanwhile.",
-			["/fleet/expenses"] = "Planned: Fleet course (logging, approving and tagging expenses). Not written yet — learners can use Support & Training › Documentation meanwhile.",
+			["/fleet-management/expenses"] = "Planned: Fleet course (logging, approving and tagging expenses). Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/portal-admin/connections-and-pricing"] = "Planned: Portal Admin course (offering connections, pricing, free trials and trial credit caps). Not written yet — Portal Admin › Documentation covers it meanwhile.",
 			["/company-management/kpi-standards"] = "Planned: Admin course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/admin/notifications"] = "Planned: Admin course. Not written yet — learners can use Support & Training › Documentation meanwhile.",

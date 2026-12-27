@@ -14,7 +14,12 @@ namespace api_server.CompanySettings
 		/// <summary>Percent, 0 &lt;= rate &lt; 100, at most 3 decimals. Read by Billing, which copies it onto each document.</summary>
 		public const string TaxRate = "taxRate";
 
-		public static readonly IReadOnlyList<string> All = [Units, TimeZone, DateFormat, BusinessHours, TaxRate];
+		/// <summary>True or false: whether a new expense waits for approval. False when not set.</summary>
+		public const string ExpenseApprovalRequired = "expenseApprovalRequired";
+		/// <summary>Dollars per mile, above 0 and below 100, at most 3 decimals. 0.70 when not set.</summary>
+		public const string ExpenseMileageRate = "expenseMileageRate";
+
+		public static readonly IReadOnlyList<string> All = [Units, TimeZone, DateFormat, BusinessHours, TaxRate, ExpenseApprovalRequired, ExpenseMileageRate];
 
 		public static bool IsKnown(string name) => All.Contains(name, StringComparer.Ordinal);
 	}
