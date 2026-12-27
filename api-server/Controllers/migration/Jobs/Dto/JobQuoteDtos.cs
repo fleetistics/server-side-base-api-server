@@ -32,6 +32,8 @@ namespace api_server.Jobs
 		public int Sent { get; set; }
 		public int Accepted { get; set; }
 		public int Declined { get; set; }
+		/// <summary>Of <see cref="Sent"/>: past their expiry date.</summary>
+		public int ExpiredSent { get; set; }
 		public decimal SentValue { get; set; }
 		public decimal AcceptedValue { get; set; }
 		/// <summary>Accepted of accepted and declined, in whole percent.</summary>

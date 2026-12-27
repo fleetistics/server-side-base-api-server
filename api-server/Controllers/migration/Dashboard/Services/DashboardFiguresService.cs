@@ -18,6 +18,8 @@ namespace api_server.Dashboard
 		/// <summary>A customer key of the jobs figures: c&lt;company id&gt; or u&lt;user id&gt;.</summary>
 		public string? Customer { get; set; }
 		public bool Upcoming { get; set; }
+		/// <summary>A group of Home's Jobs section (late, invoice, unscheduled, action) or open for all its jobs; the other filters are then not used.</summary>
+		public string? Group { get; set; }
 		public int Page { get; set; } = 1;
 	}
 
@@ -80,6 +82,11 @@ namespace api_server.Dashboard
 
 		public async Task<DashboardJobPageDto> JobListAsync(int companyId, DashboardJobQuery query, CancellationToken cancellationToken)
 		{
+			if (query.Group is { Length: > 0 } group)
+			{
+				var rows = JobAttention.Of(JobAttention.Rows(repository, companyId, await TodayAsync(companyId, cancellationToken)), group);
+				return await PageAsync(JobAttention.Ordered(rows).Select(r => r.Job), rows.Select(r => r.Job), query.Page, cancellationToken);
+			}
 			var jobs = Jobs(companyId);
 			if (query.Step is { } step) jobs = jobs.Where(j => j.StepId == step);
 			if (query.Kind is { } kind) jobs = jobs.Where(j => j.KindId == kind);
@@ -91,13 +98,15 @@ namespace api_server.Dashboard
 			}
 			if (query.Upcoming) jobs = Upcoming(jobs, await TodayAsync(companyId, cancellationToken));
 			var ordered = query.Upcoming ? jobs.OrderBy(j => j.PlannedDate).ThenBy(j => j.Number) : jobs.OrderByDescending(j => j.Number).ThenBy(j => j.Id);
-			return new DashboardJobPageDto
-			{
-				Items = (await ordered.Skip((Math.Clamp(query.Page, 1, 10_000) - 1) * PageSize).Take(PageSize).ToListAsync(cancellationToken)).Select(ToJob).ToList(),
-				Total = await jobs.CountAsync(cancellationToken),
-				PageSize = PageSize,
-			};
+			return await PageAsync(ordered, jobs, query.Page, cancellationToken);
 		}
+
+		private async Task<DashboardJobPageDto> PageAsync(IQueryable<Job> ordered, IQueryable<Job> all, int page, CancellationToken cancellationToken) => new()
+		{
+			Items = (await ordered.Skip((Math.Clamp(page, 1, 10_000) - 1) * PageSize).Take(PageSize).ToListAsync(cancellationToken)).Select(ToJob).ToList(),
+			Total = await all.CountAsync(cancellationToken),
+			PageSize = PageSize,
+		};
 
 		public async Task<DashboardJobProgressDto> JobProgressAsync(int companyId, CancellationToken cancellationToken)
 		{

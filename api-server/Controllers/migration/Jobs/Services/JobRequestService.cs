@@ -13,6 +13,10 @@ namespace api_server.Jobs
 	{
 		Task<JobRequestPageDto> ListAsync(int companyId, string? status, string? search, int page, CancellationToken cancellationToken);
 		Task<JobRequestSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
+		/// <summary>The first open requests for Home: overdue, then new, then the others; each in the page's order.</summary>
+		Task<List<JobRequestRowDto>> FirstAsync(int companyId, int count, CancellationToken cancellationToken);
+		/// <summary>The requests of status Overdue, by the page's status rule.</summary>
+		IQueryable<JobRequest> OverdueAssessments(int companyId, DateOnly today);
 		Task<JobResult<JobRequestDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<JobResult<CreatedJobRecordDto>> CreateAsync(int companyId, int userId, SaveJobRequestDto request, CancellationToken cancellationToken);
 		Task<JobResult<JobRequestDto>> UpdateAsync(int companyId, int userId, int id, UpdateJobRequestDto request, CancellationToken cancellationToken);
@@ -84,14 +88,32 @@ namespace api_server.Jobs
 		{
 			var rows = Matching(OfStatus(Rows(companyId, await TodayAsync(companyId, cancellationToken)), status), search);
 			var found = await rows.OrderByDescending(r => r.Request.ReceivedDate).ThenByDescending(r => r.Request.Id).Skip((page - 1) * PageSize).Take(PageSize).ToListAsync(cancellationToken);
+			return new JobRequestPageDto
+			{
+				Items = await ToRowsAsync(companyId, found, cancellationToken),
+				Total = await rows.CountAsync(cancellationToken),
+				All = await Requests(companyId).CountAsync(cancellationToken),
+			};
+		}
+
+		public async Task<List<JobRequestRowDto>> FirstAsync(int companyId, int count, CancellationToken cancellationToken)
+		{
+			var found = await OfStatus(Rows(companyId, await TodayAsync(companyId, cancellationToken)), null)
+				.OrderBy(r => r.Status == Overdue ? 0 : r.Status == New ? 1 : 2).ThenByDescending(r => r.Request.ReceivedDate).ThenByDescending(r => r.Request.Id)
+				.Take(count).ToListAsync(cancellationToken);
+			return await ToRowsAsync(companyId, found, cancellationToken);
+		}
+
+		public IQueryable<JobRequest> OverdueAssessments(int companyId, DateOnly today) => Rows(companyId, today).Where(r => r.Status == Overdue).Select(r => r.Request);
+
+		private async Task<List<JobRequestRowDto>> ToRowsAsync(int companyId, List<Row> found, CancellationToken cancellationToken)
+		{
 			var ids = found.Select(r => r.Request.Id).ToList();
 			var jobs = await repository.GetQueryable<Job>(j => j.CompanyId == companyId && j.RequestId != null && ids.Contains(j.RequestId.Value)).AsNoTracking()
 				.Select(j => new { j.Id, j.Number, RequestId = j.RequestId!.Value }).ToDictionaryAsync(j => j.RequestId, cancellationToken);
 			var quotes = await JobQuoteLinks.NewestOfRequestsAsync(repository, companyId, ids, cancellationToken);
 			var names = await JobContacts.NamesAsync(repository, found.Where(r => r.Request.AssessmentUserId != null).Select(r => r.Request.AssessmentUserId!.Value), cancellationToken);
-			return new JobRequestPageDto
-			{
-				Items = found.Select(row =>
+			return found.Select(row =>
 				{
 					var r = row.Request;
 					var job = jobs.GetValueOrDefault(r.Id);
@@ -102,10 +124,7 @@ namespace api_server.Jobs
 						AssessmentDone = r.AssessmentDone, StatusId = row.Status, JobId = job?.Id, JobNumber = job?.Number,
 						QuoteId = quotes.GetValueOrDefault(r.Id)?.Id, QuoteNumber = quotes.GetValueOrDefault(r.Id)?.Number,
 					};
-				}).ToList(),
-				Total = await rows.CountAsync(cancellationToken),
-				All = await Requests(companyId).CountAsync(cancellationToken),
-			};
+				}).ToList();
 		}
 
 		public async Task<JobRequestSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)

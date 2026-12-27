@@ -28,15 +28,18 @@ namespace api_server.Dashboard
 			var errors = new Dictionary<string, string[]>();
 			foreach (var (field, keys) in new[] { (nameof(request.WidgetOrder), request.WidgetOrder), (nameof(request.HiddenWidgets), request.HiddenWidgets) })
 			{
-				var problem = keys == null ? "The list is required."
-					: keys.Count > DashboardLimits.Widgets ? $"At most {DashboardLimits.Widgets} widgets."
-					: keys.Any(k => k == null || k.Length > DashboardLimits.Key || !WidgetPattern().IsMatch(k)) ? $"A widget key has 1 to {DashboardLimits.Key} characters of a-z, 0-9 and -."
-					: keys.Distinct().Count() != keys.Count ? "A widget is named twice."
-					: null;
+				var problem = KeyProblem(keys, "widget");
 				if (problem != null) errors[field] = [problem];
 			}
 			return errors;
 		}
+
+		/// <summary>Why a list of keys of a saved layout is refused, or null. Home's layout uses the same checks.</summary>
+		internal static string? KeyProblem(List<string>? keys, string noun) => keys == null ? "The list is required."
+			: keys.Count > DashboardLimits.Widgets ? $"At most {DashboardLimits.Widgets} {noun}s."
+			: keys.Any(k => k == null || k.Length > DashboardLimits.Key || !WidgetPattern().IsMatch(k)) ? $"A {noun} key has 1 to {DashboardLimits.Key} characters of a-z, 0-9 and -."
+			: keys.Distinct().Count() != keys.Count ? $"A {noun} is named twice."
+			: null;
 
 		public async Task<List<DashboardLayoutDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken) =>
 			(await repository.GetQueryable<UserDashboardLayout>(l => l.CompanyId == companyId && l.UserId == userId).AsNoTracking().OrderBy(l => l.DashboardKey).ToListAsync(cancellationToken))

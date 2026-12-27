@@ -64,6 +64,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createSupportCasesModel(modelBuilder);
 			createScheduledReportsModel(modelBuilder);
 			createDashboardModel(modelBuilder);
+			createHomeModel(modelBuilder);
 			createMediaViewerModel(modelBuilder);
 			createFieldAppModel(modelBuilder);
 			createRoadsideModel(modelBuilder);
