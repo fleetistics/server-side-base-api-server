@@ -231,6 +231,100 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<FleetWorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<FleetServiceSchedule>().WithMany().HasForeignKey(e => e.ScheduleId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<FleetIncident>(entity =>
+			{
+				entity.ToTable("fleet_incident", t =>
+				{
+					t.HasCheckConstraint("CK_fleet_incident_type", $"\"TypeId\" BETWEEN 1 AND {IncidentType.Max}");
+					t.HasCheckConstraint("CK_fleet_incident_severity", $"\"SeverityId\" BETWEEN 1 AND {IncidentSeverity.Max}");
+					t.HasCheckConstraint("CK_fleet_incident_status", $"\"StatusId\" BETWEEN 1 AND {IncidentStatus.Max}");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Code).HasMaxLength(IncidentLimits.Code);
+				entity.Property(e => e.Summary).HasMaxLength(IncidentLimits.Summary);
+				entity.Property(e => e.Location).HasMaxLength(IncidentLimits.Location);
+				entity.Property(e => e.Description).HasMaxLength(IncidentLimits.Description);
+				entity.Property(e => e.ReportedBy).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.Witnesses).HasMaxLength(IncidentLimits.Witnesses);
+				entity.Property(e => e.ThirdPartyName).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.ThirdPartyPhone).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.ThirdPartyInsurance).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.InjuryDetails).HasMaxLength(IncidentLimits.InjuryDetails);
+				entity.Property(e => e.AuthorityReportNumber).HasMaxLength(IncidentLimits.Text);
+				entity.HasIndex(e => new { e.CompanyId, e.Code }).IsUnique();
+				entity.HasIndex(e => new { e.CompanyId, e.IncidentDate });
+				entity.HasIndex(e => e.CompanyAssetId);
+				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne(e => e.CompanyAsset).WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.DriverUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetIncidentCounter>(entity =>
+			{
+				entity.ToTable("fleet_incident_counter");
+				entity.HasKey(e => new { e.CompanyId, e.Year });
+				entity.Property(e => e.CompanyId).ValueGeneratedNever();
+				entity.Property(e => e.Year).ValueGeneratedNever();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetIncidentChange>(entity =>
+			{
+				entity.ToTable("fleet_incident_change", t => t.HasCheckConstraint("CK_fleet_incident_change_kind", $"\"KindId\" BETWEEN 1 AND {IncidentChangeKind.Max}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => e.IncidentId);
+				entity.HasOne<FleetIncident>().WithMany().HasForeignKey(e => e.IncidentId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetIncidentFile>(entity =>
+			{
+				entity.ToTable("fleet_incident_file", t => t.HasCheckConstraint("CK_fleet_incident_file_kind", $"\"KindId\" BETWEEN 1 AND {IncidentFileKind.Max}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.FileName).HasMaxLength(IncidentLimits.FileName);
+				entity.Property(e => e.OriginalName).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.ContentType).HasMaxLength(IncidentLimits.ContentType);
+				entity.HasIndex(e => e.FileName).IsUnique();
+				entity.HasIndex(e => e.IncidentId);
+				entity.HasOne<FleetIncident>().WithMany().HasForeignKey(e => e.IncidentId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetIncidentDepartment>(entity =>
+			{
+				entity.ToTable("fleet_incident_department", t => t.HasCheckConstraint("CK_fleet_incident_department_id", $"\"DepartmentId\" BETWEEN 1 AND {IncidentDepartment.Max}"));
+				entity.HasKey(e => new { e.CompanyId, e.DepartmentId });
+				entity.Property(e => e.CompanyId).ValueGeneratedNever();
+				entity.Property(e => e.DepartmentId).ValueGeneratedNever();
+				entity.Property(e => e.ContactName).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.Email).HasMaxLength(IncidentLimits.Text);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetIncidentShare>(entity =>
+			{
+				entity.ToTable("fleet_incident_share", t =>
+				{
+					t.HasCheckConstraint("CK_fleet_incident_share_department", $"\"DepartmentId\" BETWEEN 1 AND {IncidentDepartment.Max}");
+					t.HasCheckConstraint("CK_fleet_incident_share_status", $"\"StatusId\" BETWEEN 1 AND {IncidentShareStatus.Max}");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.ContactName).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.Email).HasMaxLength(IncidentLimits.Text);
+				entity.Property(e => e.Note).HasMaxLength(IncidentLimits.Note);
+				entity.Property(e => e.Problem).HasMaxLength(IncidentLimits.Problem);
+				entity.HasIndex(e => e.EmailRef).IsUnique();
+				entity.HasIndex(e => e.IncidentId);
+				entity.HasIndex(e => e.IncidentId, "IX_fleet_incident_share_unfinished").HasFilter($"\"StatusId\" IN ({IncidentShareStatus.Sending}, {IncidentShareStatus.Accepted})");
+				entity.HasOne<FleetIncident>().WithMany().HasForeignKey(e => e.IncidentId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.SharedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }
