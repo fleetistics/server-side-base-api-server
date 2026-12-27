@@ -3,6 +3,8 @@ namespace db_model.FleetManagement
 	/// <summary>Expense category ids, in the order of the design.</summary>
 	public static class ExpenseCategory
 	{
+		/// <summary>Costs that a work order or a fuel card transaction can also hold.</summary>
+		public const short Fuel = 1, MaintenanceAndRepair = 2, Parts = 3, Tires = 4;
 		public const short Mileage = 13;
 		public const short Max = 14;
 

@@ -159,8 +159,7 @@ namespace api_server.FleetManagement
 			for (var i = 0; i < periods.Length; i++)
 			{
 				var (figures, from, to) = periods[i];
-				var costs = await mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId && o.CompletedDate >= from && o.CompletedDate < to
-						&& (o.ActualParts != null || o.ActualLabor != null)).AsNoTracking()
+				var costs = await FleetOrderReader.CompletedWithCost(mRepository, companyId, from, to)
 					.Select(o => new { o.CompanyAssetId, Cost = (o.ActualParts ?? 0) + (o.ActualLabor ?? 0) }).ToListAsync(cancellationToken);
 				var counted = costs.Where(c => distances[i].ContainsKey(c.CompanyAssetId)).ToList();
 				figures.Cost = counted.Sum(c => c.Cost);

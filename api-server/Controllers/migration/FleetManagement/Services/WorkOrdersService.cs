@@ -48,6 +48,7 @@ namespace api_server.FleetManagement
 	/// <summary>Detail: the text for the caller when it names a service or an order.</summary>
 	public sealed record WorkOrderResult(WorkOrderOutcome Outcome, WorkOrderDto? Value = null, string? Detail = null);
 
+	public sealed record OpenWorkOrder(int Id, int Number, string AssetCode, string Title, short StatusId, short PriorityId, string? AssigneeName, DateOnly? DueDate, DateTime CreationDate, bool IsOutOfService);
 	public sealed record WorkOrderQuery(string? Search, short? StatusId, string? Sort, bool Descending, short? PriorityId = null);
 
 	public interface IWorkOrdersService
@@ -60,6 +61,8 @@ namespace api_server.FleetManagement
 
 		/// <summary>The count of every status, not affected by search.</summary>
 		Task<WorkOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
+		/// <summary>Every order that is neither completed nor archived, by number.</summary>
+		Task<List<OpenWorkOrder>> OpenAsync(int companyId, CancellationToken cancellationToken);
 
 		/// <summary>WorkOrderNotFound on failure.</summary>
 		Task<WorkOrderResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
@@ -194,6 +197,12 @@ namespace api_server.FleetManagement
 
 		public async Task<WorkOrderExportDto> ExportAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken) =>
 			new() { Items = await ToRowsAsync(Sorted(Matching(companyId, query), query.Sort, query.Descending), cancellationToken) };
+
+		public Task<List<OpenWorkOrder>> OpenAsync(int companyId, CancellationToken cancellationToken) =>
+			Orders(companyId).Where(r => r.Order.StatusId != WorkOrderStatus.Completed && r.Order.StatusId != WorkOrderStatus.Archived).OrderBy(r => r.Order.Number)
+				.Select(r => new OpenWorkOrder(r.Order.Id, r.Order.Number, r.AssetCode, r.Order.Title, r.Order.StatusId, r.Order.PriorityId, r.AssigneeName, r.Order.DueDate,
+					r.Order.CreationDate, r.Order.IsOutOfService))
+				.ToListAsync(cancellationToken);
 
 		public async Task<WorkOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{

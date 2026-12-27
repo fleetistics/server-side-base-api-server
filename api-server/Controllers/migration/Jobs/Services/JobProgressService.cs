@@ -29,12 +29,7 @@ namespace api_server.Jobs
 			int Wall(DateTime utc) => (int)(ReportTimes.LocalOf(utc, zone) - midnight).TotalMinutes;
 			int? WallOf(DateTime? utc) => utc == null ? null : Wall(utc.Value);
 
-			var jobs = await repository.GetQueryable<Job>(j => j.CompanyId == companyId && j.PlannedDate == day && j.StepId != JobStep.Cancelled).AsNoTracking()
-				.OrderBy(j => j.Number).ToListAsync(cancellationToken);
-			var ids = jobs.Select(j => j.Id).ToList();
-			var moves = (await repository.GetQueryable<JobEvent>(e => ids.Contains(e.JobId) && e.TypeId == JobEventType.Step).AsNoTracking().OrderBy(e => e.Id)
-				.ToListAsync(cancellationToken)).ToLookup(e => e.JobId, e => new StepMove(e.FromStepId, e.ToStepId, e.Date));
-			var names = await JobContacts.NamesAsync(repository, jobs.Where(j => j.AssigneeUserId != null).Select(j => j.AssigneeUserId!.Value).Distinct().ToList(), cancellationToken);
+			var (jobs, moves, names) = await JobProgressReader.LoadAsync(repository, companyId, day, day, cancellationToken);
 			var assetIds = jobs.Where(j => j.AssetId != null).Select(j => j.AssetId!.Value).Distinct().ToList();
 			var assets = await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && assetIds.Contains(a.Id)).AsNoTracking()
 				.ToDictionaryAsync(a => a.Id, a => a.AssetCode, cancellationToken);

@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace api_server.Kiosk
 {
+	public sealed record TimeCardEntry(int UserId, string? Name, string? Department, short ActionId, DateTime At, short StatusId);
 	/// <summary>From and to are calendar days of the company, both included.</summary>
 	public sealed record KioskEntryQuery(int? DepartmentId, short? StatusId, DateOnly? From, DateOnly? To);
 
@@ -19,6 +20,8 @@ namespace api_server.Kiosk
 	{
 		Task<KioskEntryPageDto> ListEntriesAsync(int companyId, KioskEntryQuery query, int page, int pageSize, CancellationToken cancellationToken);
 		Task<KioskEntryDto?> ReadEntryAsync(int companyId, int id, CancellationToken cancellationToken);
+		/// <summary>Every entry from the start of the first day to the end of the last, oldest first, with the status the records show.</summary>
+		Task<List<TimeCardEntry>> TimeCardEntriesAsync(int companyId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
 		Task<KioskResult<KioskEntryDto>> ChangeStatusAsync(int companyId, int userId, int id, KioskStatusChangeDto change, CancellationToken cancellationToken);
 		Task<KioskSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
 		Task<KioskGuestPageDto> ListGuestsAsync(int companyId, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken cancellationToken);
@@ -81,6 +84,20 @@ namespace api_server.Kiosk
 			var items = await rows.OrderByDescending(r => r.Entry.OccurredDate).ThenByDescending(r => r.Entry.Id).Skip(Skip(page, pageSize)).Take(pageSize)
 				.ToListAsync(cancellationToken);
 			return new KioskEntryPageDto { Items = await ToDtosAsync(companyId, items, cancellationToken), TotalMatching = total };
+		}
+
+		public async Task<List<TimeCardEntry>> TimeCardEntriesAsync(int companyId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+		{
+			var entries = Entries(companyId);
+			var (first, before) = await RangeAsync(companyId, from, to, cancellationToken);
+			if (first != null) entries = entries.Where(e => e.OccurredDate >= first);
+			if (before != null) entries = entries.Where(e => e.OccurredDate < before);
+			var rows = await Rows(companyId, entries).OrderBy(r => r.Entry.OccurredDate).ThenBy(r => r.Entry.Id).ToListAsync(cancellationToken);
+			var ids = rows.Select(r => r.Entry.UserId).Distinct().ToList();
+			var names = await NamesAsync(ids, cancellationToken);
+			var departments = await KioskPeople.DepartmentsAsync(mRepository, companyId, ids, cancellationToken);
+			return rows.Select(r => new TimeCardEntry(r.Entry.UserId, names.GetValueOrDefault(r.Entry.UserId), departments.GetValueOrDefault(r.Entry.UserId), r.Entry.ActionId,
+				r.Entry.OccurredDate, r.StatusId)).ToList();
 		}
 
 		public async Task<KioskEntryDto?> ReadEntryAsync(int companyId, int id, CancellationToken cancellationToken)
