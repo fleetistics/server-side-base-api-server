@@ -111,6 +111,84 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<CompanyAsset>().WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.DriverUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+			modelBuilder.Entity<FleetWorkOrder>(entity =>
+			{
+				entity.ToTable("fleet_work_order", t =>
+				{
+					t.HasCheckConstraint("CK_fleet_work_order_status", $"\"StatusId\" BETWEEN 1 AND {WorkOrderStatus.Max}");
+					t.HasCheckConstraint("CK_fleet_work_order_priority", $"\"PriorityId\" BETWEEN 1 AND {WorkOrderPriority.Max}");
+					t.HasCheckConstraint("CK_fleet_work_order_source", $"\"SourceId\" BETWEEN 1 AND {WorkOrderSource.Max}");
+					t.HasCheckConstraint("CK_fleet_work_order_category", $"\"CategoryId\" BETWEEN 1 AND {WorkOrderCategory.Max}");
+					t.HasCheckConstraint("CK_fleet_work_order_repair_type", $"\"RepairTypeId\" BETWEEN 1 AND {WorkOrderRepairType.Max}");
+					t.HasCheckConstraint("CK_fleet_work_order_location", $"\"ServiceLocationId\" BETWEEN 1 AND {WorkOrderServiceLocation.Max}");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Title).HasMaxLength(WorkOrderLimits.Title);
+				entity.Property(e => e.Vendor).HasMaxLength(WorkOrderLimits.Vendor);
+				entity.Property(e => e.PoNumber).HasMaxLength(WorkOrderLimits.PoNumber);
+				entity.Property(e => e.Description).HasMaxLength(WorkOrderLimits.Description);
+				entity.Property(e => e.DtcCodes).HasMaxLength(WorkOrderLimits.DtcCodes);
+				entity.Property(e => e.CompletionNotes).HasMaxLength(WorkOrderLimits.CompletionNotes);
+				entity.Property(e => e.EstimatedHours).HasPrecision(8, 2);
+				entity.Property(e => e.ActualHours).HasPrecision(8, 2);
+				entity.Property(e => e.EstimatedParts).HasPrecision(12, 2);
+				entity.Property(e => e.EstimatedLabor).HasPrecision(12, 2);
+				entity.Property(e => e.ActualParts).HasPrecision(12, 2);
+				entity.Property(e => e.ActualLabor).HasPrecision(12, 2);
+				entity.HasIndex(e => new { e.CompanyId, e.Number }).IsUnique();
+				entity.HasIndex(e => new { e.CompanyId, e.StatusId });
+				entity.HasIndex(e => e.CompanyAssetId);
+				entity.HasIndex(e => e.AssigneeUserId);
+				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne(e => e.CompanyAsset).WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.AssigneeUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetWorkOrderCounter>(entity =>
+			{
+				entity.ToTable("fleet_work_order_counter");
+				entity.HasKey(e => new { e.CompanyId });
+				entity.Property(e => e.CompanyId).ValueGeneratedNever();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetWorkOrderStatusChange>(entity =>
+			{
+				entity.ToTable("fleet_work_order_status_change");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => new { e.WorkOrderId, e.ChangedDate });
+				entity.HasOne<FleetWorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.AssigneeUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetWorkOrderOutOfService>(entity =>
+			{
+				entity.ToTable("fleet_work_order_out_of_service");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => e.WorkOrderId);
+				entity.HasIndex(e => e.WorkOrderId, "UX_fleet_work_order_out_of_service_open").IsUnique().HasFilter("\"EndDate\" IS NULL");
+				entity.HasOne<FleetWorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.StartedByUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.EndedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetWorkOrderPhoto>(entity =>
+			{
+				entity.ToTable("fleet_work_order_photo");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.FileName).HasMaxLength(WorkOrderLimits.PhotoFileName);
+				entity.Property(e => e.OriginalName).HasMaxLength(WorkOrderLimits.PhotoName);
+				entity.HasIndex(e => e.FileName).IsUnique();
+				entity.HasIndex(e => e.WorkOrderId);
+				entity.HasOne<FleetWorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }

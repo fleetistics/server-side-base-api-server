@@ -1,0 +1,118 @@
+using api_server.Controllers.Base;
+using api_server.Idempotency;
+using db_model.FleetManagement;
+using Microsoft.AspNetCore.Mvc;
+
+namespace api_server.FleetManagement
+{
+	/// <summary>
+	/// Fleet ▸ Maintenance Order: the maintenance orders of the caller's company. Any member of the company may read and write; every query is scoped to the CompanyId
+	/// of the token. There is no delete. Errors: 400 <c>ValidationFailed</c>, <c>AssetNotFound</c>, <c>AssetSold</c>, <c>AssigneeNotMember</c> (on the field);
+	/// 404 <c>WorkOrderNotFound</c>; 409 <c>WorkOrderChanged</c>.
+	/// </summary>
+	public class WorkOrdersController : AuthAPIController
+	{
+		public WorkOrdersController(IWorkOrdersService orders)
+		{
+			mOrders = orders;
+		}
+
+		/// <summary>One page of orders. Sort: number (default, newest first), asset, title, priority, assignee, source, due, status.</summary>
+		[HttpGet("/api/fleet/work-orders")]
+		[ProducesResponseType(typeof(WorkOrderPageDto), StatusCodes.Status200OK)]
+		public async Task<IActionResult> GetWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending,
+			[FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+		{
+			var size = Math.Clamp(pageSize, 1, WorkOrderLimits.PageSize);
+			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending), Math.Max(page, 1), size, cancellationToken));
+		}
+
+		/// <summary>The count of every status.</summary>
+		[HttpGet("/api/fleet/work-orders/summary")]
+		[ProducesResponseType(typeof(WorkOrderSummaryDto), StatusCodes.Status200OK)]
+		public async Task<IActionResult> GetWorkOrderSummary(CancellationToken cancellationToken)
+		{
+			return Ok(await mOrders.SummaryAsync(CompanyId, cancellationToken));
+		}
+
+		/// <summary>All orders matching the same filters and sort.</summary>
+		[HttpGet("/api/fleet/work-orders/export")]
+		[ProducesResponseType(typeof(WorkOrderExportDto), StatusCodes.Status200OK)]
+		public async Task<IActionResult> ExportWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending, CancellationToken cancellationToken)
+		{
+			return Ok(await mOrders.ExportAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending), cancellationToken));
+		}
+
+		[HttpGet("/api/fleet/work-orders/{id:int}")]
+		[ProducesResponseType(typeof(WorkOrderDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetWorkOrder([FromRoute] int id, CancellationToken cancellationToken)
+		{
+			var result = await mOrders.GetAsync(CompanyId, id, cancellationToken);
+			return result.Outcome == WorkOrderOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
+		}
+
+		/// <summary>An asset's facts and its orders, for the order window.</summary>
+		[HttpGet("/api/fleet/work-orders/assets/{assetId:int}")]
+		[ProducesResponseType(typeof(WorkOrderAssetDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetWorkOrderAsset([FromRoute] int assetId, CancellationToken cancellationToken)
+		{
+			var asset = await mOrders.AssetAsync(CompanyId, assetId, cancellationToken);
+			return asset != null ? Ok(asset) : Fail(StatusCodes.Status404NotFound, nameof(WorkOrderOutcome.AssetNotFound), "There is no such asset.");
+		}
+
+		/// <summary>Adds an order. Needs an Idempotency-Key.</summary>
+		[HttpPost("/api/fleet/work-orders")]
+		[Idempotent]
+		[ProducesResponseType(typeof(WorkOrderDto), StatusCodes.Status201Created)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		public async Task<IActionResult> CreateWorkOrder([FromBody] WorkOrderCreateDto body, CancellationToken cancellationToken)
+		{
+			var result = await mOrders.CreateAsync(CompanyId, UserId, body, cancellationToken);
+			return result.Outcome == WorkOrderOutcome.Done ? Created($"/api/fleet/work-orders/{result.Value!.Id}", result.Value) : Failure(result.Outcome);
+		}
+
+		/// <summary>Changes the fields that are sent and applies the action.</summary>
+		[HttpPatch("/api/fleet/work-orders/{id:int}")]
+		[ProducesResponseType(typeof(WorkOrderDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> PatchWorkOrder([FromRoute] int id, [FromBody] WorkOrderPatchDto body, CancellationToken cancellationToken)
+		{
+			var result = await mOrders.PatchAsync(CompanyId, UserId, id, body, cancellationToken);
+			return result.Outcome == WorkOrderOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
+		}
+
+		/// <summary>Adds the good rows of a CSV file and names the others. Needs an Idempotency-Key.</summary>
+		[HttpPost("/api/fleet/work-orders/import")]
+		[Idempotent]
+		[ProducesResponseType(typeof(WorkOrderImportResultDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		public async Task<IActionResult> ImportWorkOrders([FromBody] WorkOrderImportDto body, CancellationToken cancellationToken)
+		{
+			return Ok(await mOrders.ImportAsync(CompanyId, UserId, body, cancellationToken));
+		}
+
+		private ObjectResult Failure(WorkOrderOutcome outcome)
+		{
+			ObjectResult Field(string code, string field, string text) =>
+				FailFields(StatusCodes.Status400BadRequest, code, text, new Dictionary<string, string[]> { [field] = [text] });
+			return outcome switch
+			{
+				WorkOrderOutcome.WorkOrderNotFound => Fail(StatusCodes.Status404NotFound, nameof(WorkOrderOutcome.WorkOrderNotFound), "There is no such maintenance order."),
+				WorkOrderOutcome.AssetNotFound => Field(nameof(WorkOrderOutcome.AssetNotFound), "AssetId", "That asset is not available."),
+				WorkOrderOutcome.AssetSold => Field(nameof(WorkOrderOutcome.AssetSold), "AssetId", "That asset is sold."),
+				WorkOrderOutcome.AssigneeNotMember => Field(nameof(WorkOrderOutcome.AssigneeNotMember), "AssigneeUserId", "Choose an active member of your company."),
+				WorkOrderOutcome.NoScheduledDate => Field("ValidationFailed", "ScheduledDate", "Pick a scheduled date first."),
+				WorkOrderOutcome.NoAssignee => Field("ValidationFailed", "AssigneeUserId", "Assign a technician first."),
+				WorkOrderOutcome.TimeWithoutDate => Field("ValidationFailed", "ScheduledTime", "A scheduled time needs a scheduled date."),
+				WorkOrderOutcome.WorkOrderChanged => Fail(StatusCodes.Status409Conflict, nameof(WorkOrderOutcome.WorkOrderChanged), "Someone else changed this maintenance order."),
+				_ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
+			};
+		}
+
+		private readonly IWorkOrdersService mOrders;
+	}
+}
