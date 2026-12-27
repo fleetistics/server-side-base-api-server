@@ -33,6 +33,11 @@ namespace api_server.TimeOff
 		Task<TimeOffSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
 		/// <summary>Submits a request for the person <paramref name="userId"/>.</summary>
 		Task<TimeOffResult> CreateAsync(int companyId, int userId, TimeOffCreateDto request, CancellationToken cancellationToken);
+		/// <summary>
+		/// The same, and runs <paramref name="inTransaction"/> with the id of the new request before the commit, so another row can be saved together with it. The
+		/// callback may run again when the transaction is retried. An exception from it saves nothing.
+		/// </summary>
+		Task<TimeOffResult> CreateAsync(int companyId, int userId, TimeOffCreateDto request, Func<int, Task> inTransaction, CancellationToken cancellationToken);
 		/// <summary>Approves, or denies with a note, a pending request of another person.</summary>
 		Task<TimeOffResult> DecideAsync(int companyId, int userId, int id, bool approve, string? note, CancellationToken cancellationToken);
 		Task<TimeOffResult> CancelAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
@@ -178,7 +183,13 @@ namespace api_server.TimeOff
 			};
 		}
 
-		public async Task<TimeOffResult> CreateAsync(int companyId, int userId, TimeOffCreateDto request, CancellationToken cancellationToken)
+		public Task<TimeOffResult> CreateAsync(int companyId, int userId, TimeOffCreateDto request, CancellationToken cancellationToken) =>
+			SubmitAsync(companyId, userId, request, null, cancellationToken);
+
+		public Task<TimeOffResult> CreateAsync(int companyId, int userId, TimeOffCreateDto request, Func<int, Task> inTransaction, CancellationToken cancellationToken) =>
+			SubmitAsync(companyId, userId, request, inTransaction, cancellationToken);
+
+		private async Task<TimeOffResult> SubmitAsync(int companyId, int userId, TimeOffCreateDto request, Func<int, Task>? inTransaction, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
 			DateOnly start = request.StartDate!.Value, end = request.EndDate!.Value;
@@ -207,6 +218,7 @@ namespace api_server.TimeOff
 				mRepository.Create(Change(row.Id, null, TimeOffStatus.Pending, userId, null));
 				await mRepository.SaveAsync(cancellationToken);
 				id = row.Id;
+				if (inTransaction != null) await inTransaction(row.Id);
 				return new(TimeOffOutcome.Done);
 			}, cancellationToken);
 			if (result.Outcome != TimeOffOutcome.Done) return result;
