@@ -63,6 +63,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createKioskModel(modelBuilder);
 			createSupportCasesModel(modelBuilder);
 			createScheduledReportsModel(modelBuilder);
+			createMediaViewerModel(modelBuilder);
 		}
 	}
 }
