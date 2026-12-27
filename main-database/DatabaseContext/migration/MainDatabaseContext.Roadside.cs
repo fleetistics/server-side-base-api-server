@@ -2,6 +2,7 @@ using db_model.Assets;
 using db_model.Companies;
 using db_model.FleetManagement;
 using db_model.Roadside;
+using db_model.ScheduledReports;
 using db_model.UserManagement;
 using Microsoft.EntityFrameworkCore;
 
@@ -57,6 +58,68 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasIndex(e => e.FileName).IsUnique();
 				entity.HasOne<RoadsideEvent>().WithMany().HasForeignKey(e => e.EventId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+			createRoadsideSettingsModel(modelBuilder);
+		}
+
+		private void createRoadsideSettingsModel(ModelBuilder modelBuilder)
+		{
+			modelBuilder.Entity<RoadsideSettings>(entity =>
+			{
+				entity.ToTable("roadside_settings", t => t.HasCheckConstraint("CK_roadside_settings_minutes", $"\"RemindMinutes\" BETWEEN 1 AND {RoadsideSettingsDefaults.MaxRemindMinutes}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.PortalUrl).HasMaxLength(ScheduledReportLimits.Url);
+				entity.HasIndex(e => e.CompanyId).IsUnique();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<RoadsideSettingsPerson>(entity =>
+			{
+				entity.ToTable("roadside_settings_person", t => t.HasCheckConstraint("CK_roadside_settings_person_kind", $"\"KindId\" BETWEEN {RoadsideNoticeKind.Created} AND {RoadsideNoticeKind.Reminder}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => new { e.CompanyId, e.UserId, e.KindId }).IsUnique();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<RoadsideProvider>(entity =>
+			{
+				entity.ToTable("roadside_provider", t => t.HasCheckConstraint("CK_roadside_provider_default", "NOT \"IsDefault\" OR \"IsActive\""));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Name).HasMaxLength(RoadsideLimits.Provider).UseCollation(CaseInsensitiveCollation);
+				entity.Property(e => e.Phone).HasMaxLength(RoadsideLimits.Phone);
+				entity.HasIndex(e => new { e.CompanyId, e.Name }).IsUnique();
+				entity.HasIndex(e => e.CompanyId, "IX_roadside_provider_Default").IsUnique().HasFilter("\"IsDefault\"");
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<RoadsideNotice>(entity =>
+			{
+				entity.ToTable("roadside_notice", t =>
+				{
+					t.HasCheckConstraint("CK_roadside_notice_kind", $"\"KindId\" BETWEEN {RoadsideNoticeKind.Created} AND {RoadsideNoticeKind.Reminder}");
+					t.HasCheckConstraint("CK_roadside_notice_status", $"\"StatusId\" BETWEEN {RoadsideNoticeStatus.Waiting} AND {RoadsideNoticeStatus.Canceled}");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => new { e.EventId, e.KindId }).IsUnique();
+				// The worker looks only for waiting notices.
+				entity.HasIndex(e => e.DueDate).HasFilter($"\"StatusId\" = {RoadsideNoticeStatus.Waiting}");
+				entity.HasOne<RoadsideEvent>().WithMany().HasForeignKey(e => e.EventId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<RoadsideNoticeEmail>(entity =>
+			{
+				entity.ToTable("roadside_notice_email", t => t.HasCheckConstraint("CK_roadside_notice_email_status", $"\"EmailStatusId\" BETWEEN 1 AND {ReportEmailStatus.Max}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.EmailRef).HasMaxLength(ScheduledReportLimits.EmailRef);
+				entity.Property(e => e.Problem).HasMaxLength(ScheduledReportLimits.Problem);
+				entity.HasIndex(e => new { e.NoticeId, e.UserId }).IsUnique();
+				entity.HasIndex(e => new { e.EmailStatusId, e.Id }).HasFilter($"\"EmailStatusId\" IN ({ReportEmailStatus.Waiting}, {ReportEmailStatus.Sending}, {ReportEmailStatus.Accepted})");
+				entity.HasOne<RoadsideNotice>().WithMany().HasForeignKey(e => e.NoticeId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
 			});
 		}
 	}

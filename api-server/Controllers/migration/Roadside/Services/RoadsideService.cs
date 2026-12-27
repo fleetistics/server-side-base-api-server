@@ -162,6 +162,8 @@ namespace api_server.Roadside
 					};
 					repository.Create(row);
 					await repository.SaveAsync(cancellationToken);
+					// The notices are saved with the event, so that neither is without the other.
+					if (await RoadsideNotices.AddAsync(repository, row, cancellationToken)) await repository.SaveAsync(cancellationToken);
 					return (new(RoadsideOutcome.Done, new RoadsideEventDto { Id = row.Id }), true);
 				}, cancellationToken);
 			}
