@@ -699,7 +699,8 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<InvoiceDto>> CloseAsync(int companyId, int userId, int id, InvoiceReasonDto request, CancellationToken cancellationToken)
 		{
-			if (!await Invoices(companyId).AnyAsync(d => d.Id == id, cancellationToken)) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
+			var doc = await Invoices(companyId).Where(d => d.Id == id).AsNoTracking().Select(d => new { d.ContextId, d.SourceId, d.Number }).FirstOrDefaultAsync(cancellationToken);
+			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var reason = InvoiceRules.Normalize(request.Reason)!;
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var db = mRepository.DbContext;
@@ -716,6 +717,8 @@ namespace api_server.BillingManagement
 				if (rows != 1) { failure = InvoiceOutcome.InvoiceStatusChanged; return; }
 				var writtenOff = await Invoices(companyId).Where(d => d.Id == id).Select(d => d.WrittenOffAmount).FirstAsync(cancellationToken);
 				mRepository.Create(NewEvent(id, BillingDocumentEventType.Closed, userId, now, amount: writtenOff, note: reason));
+				if (doc.ContextId == BillingDocumentContext.Job && await JobBilling.LockAsync(mRepository, companyId, doc.SourceId!.Value, cancellationToken) is { } job)
+					await JobBilling.SettleAsync(mRepository, job, userId, now, $"Invoice {doc.Number} written off", cancellationToken);
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 			});

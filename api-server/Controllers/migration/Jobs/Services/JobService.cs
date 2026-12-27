@@ -32,8 +32,9 @@ namespace api_server.Jobs
 			var requestNumber = job.RequestId == null ? null
 				: await repository.GetQueryable<JobRequest>(r => r.CompanyId == companyId && r.Id == job.RequestId && !r.IsDeleted).AsNoTracking().Select(r => (int?)r.Number).SingleOrDefaultAsync(cancellationToken);
 			var quotes = await JobQuoteLinks.OfJobAsync(repository, companyId, id, cancellationToken);
-			var invoices = await JobBilling.Invoices(repository, companyId).Where(d => d.SourceId == id).AsNoTracking().OrderByDescending(d => d.Id)
-				.Select(d => new JobInvoiceLinkDto { Id = d.Id, Number = d.Number, StatusId = d.StatusId }).ToListAsync(cancellationToken);
+			var invoices = (await JobBilling.Invoices(repository, companyId).Where(d => d.SourceId == id).AsNoTracking().OrderByDescending(d => d.Id)
+				.Select(d => new { d.Id, d.Number, d.StatusId, d.Total, d.PaidAmount, d.WrittenOffAmount }).ToListAsync(cancellationToken))
+				.Select(d => new JobInvoiceLinkDto { Id = d.Id, Number = d.Number, StatusId = d.StatusId, Balance = DocumentRules.BalanceOf(d.StatusId, d.Total, d.PaidAmount, d.WrittenOffAmount) }).ToList();
 			return new(JobOutcome.Done, new JobDto
 			{
 				Quotes = quotes,
