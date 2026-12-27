@@ -42,7 +42,7 @@ namespace api_server.Jobs
 			var companyOf = ids.ToDictionary(id => id, id =>
 			{
 				var link = links.Where(l => l.ContactUserId == id).OrderBy(l => l.OwnerUserId == null ? 0 : 1).FirstOrDefault();
-				return link == null ? companyId : link.ContactCompanyId == CompanyConsts.PublicCompanyId ? null : link.ContactCompanyId;
+				return link == null ? companyId : link.ContactCompanyId;
 			});
 			var companyIds = companyOf.Values.Where(v => v != null).Select(v => v!.Value).Distinct().ToList();
 			var names = await repository.GetQueryable<Company>(c => companyIds.Contains(c.Id)).AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
