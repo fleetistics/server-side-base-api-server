@@ -212,6 +212,8 @@ namespace api_server.Jobs
 		public required List<JobInvoiceLinkDto> Invoices { get; set; }
 		/// <summary>A completed, invoiced or paid customer job.</summary>
 		public bool CanInvoice { get; set; }
+		/// <summary>The job is a work order: from Approved on.</summary>
+		public bool HasWorkOrder { get; set; }
 		/// <summary>The steps the job can be moved to by hand now.</summary>
 		public required List<short> AllowedSteps { get; set; }
 		/// <summary>False when closed or cancelled.</summary>
