@@ -56,8 +56,8 @@ namespace api_server.Roadside
 				.ToListAsync(cancellationToken);
 			var zone = await ZoneAsync(companyId, cancellationToken);
 			var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
-			var since = AuditLogRules.StartOfDayUtc(today.AddDays(-29), zone);
-			var recent = await Events(companyId).Where(e => e.CreationDate >= since && e.StatusId != RoadsideStatus.Cancelled)
+			var from = today.AddDays(-29);
+			var recent = await Events(companyId).Started(from, today, zone).Counted()
 				.Select(e => new { e.CreationDate, e.AcknowledgedDate }).ToListAsync(cancellationToken);
 			var responses = recent.Where(e => e.AcknowledgedDate != null).Select(e => (e.AcknowledgedDate!.Value - e.CreationDate).TotalMinutes).ToList();
 			return new RoadsideBoardDto
@@ -66,6 +66,8 @@ namespace api_server.Roadside
 				ActiveNow = open.Count(e => e.StatusId == RoadsideStatus.Active),
 				Dispatched = open.Count(e => e.StatusId == RoadsideStatus.Dispatched),
 				Events30Days = recent.Count,
+				EventsFrom = from,
+				EventsTo = today,
 				AverageResponseMinutes = responses.Count == 0 ? null : (int)Math.Round(responses.Average(), MidpointRounding.AwayFromZero),
 			};
 		}
@@ -73,37 +75,28 @@ namespace api_server.Roadside
 		private async Task<List<RoadsideEventDto>> DtosAsync(int companyId, List<RoadsideEvent> events, CancellationToken cancellationToken)
 		{
 			if (events.Count == 0) return [];
-			var assetIds = events.Select(e => e.CompanyAssetId).Distinct().ToList();
-			var assets = await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && assetIds.Contains(a.Id)).AsNoTracking()
-				.Select(a => new { a.Id, a.AssetCode, a.Year, a.Make, a.Model }).ToDictionaryAsync(a => a.Id, cancellationToken);
-			var userIds = events.SelectMany(e => new[] { e.DriverUserId, e.CreatedByUserId, e.AcknowledgedByUserId, e.DispatchedByUserId, e.ResolvedByUserId, e.CancelledByUserId })
-				.OfType<int>().Distinct().ToList();
-			var users = await repository.GetQueryable<User>(u => userIds.Contains(u.Id)).AsNoTracking()
-				.Select(u => new { u.Id, u.DisplayName, u.FirstName, u.LastName }).ToListAsync(cancellationToken);
-			var names = users.ToDictionary(u => u.Id, u => TrainingMembers.NameOf(u.DisplayName, u.FirstName, u.LastName));
+			var names = await RoadsideNames.LoadAsync(repository, companyId, events, cancellationToken);
 			var orderIds = events.Select(e => e.WorkOrderId).OfType<int>().Distinct().ToList();
 			var orders = orderIds.Count == 0 ? [] : await repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId && orderIds.Contains(o.Id)).AsNoTracking()
 				.Select(o => new { o.Id, o.Number }).ToDictionaryAsync(o => o.Id, o => o.Number, cancellationToken);
-			string? Name(int? id) => id is int known ? names.GetValueOrDefault(known) : null;
 
 			return events.Select(e =>
 			{
-				var asset = assets.GetValueOrDefault(e.CompanyAssetId);
-				var about = asset == null ? "" : string.Join(' ', new[] { asset.Year?.ToString(), asset.Make, asset.Model }.Where(x => !string.IsNullOrWhiteSpace(x)));
+				var asset = names.Asset(e.CompanyAssetId);
 				return new RoadsideEventDto
 				{
-					Id = e.Id, Number = e.Number, AssetId = e.CompanyAssetId, AssetCode = asset?.AssetCode ?? "", AssetName = about.Length > 0 ? about : null,
-					DriverUserId = e.DriverUserId, DriverName = Name(e.DriverUserId), DriverPhone = e.DriverPhone, TypeId = e.TypeId, Location = e.Location,
+					Id = e.Id, Number = e.Number, AssetId = e.CompanyAssetId, AssetCode = asset?.Code ?? "", AssetName = asset?.Name,
+					DriverUserId = e.DriverUserId, DriverName = names.User(e.DriverUserId), DriverPhone = e.DriverPhone, TypeId = e.TypeId, Location = e.Location,
 					Latitude = e.Point?.Y, Longitude = e.Point?.X, MileMarker = e.MileMarker, CustomerJob = e.CustomerJob,
 					WarningLights = e.WarningLights, ObjectInRoad = e.ObjectInRoad, LaneBlocked = e.LaneBlocked, Notes = e.Notes, StatusId = e.StatusId,
 					Provider = e.Provider, ExpectedArrival = e.ExpectedArrival, WorkOrderId = e.WorkOrderId,
 					WorkOrderNumber = e.WorkOrderId is int order && orders.TryGetValue(order, out var number) ? number : null,
 					Cost = e.Cost, DowntimeMinutes = e.DowntimeMinutes, Outcome = e.Outcome, CancelReason = e.CancelReason,
-					CreationDate = e.CreationDate, CreatedByName = Name(e.CreatedByUserId),
-					AcknowledgedDate = e.AcknowledgedDate, AcknowledgedByName = Name(e.AcknowledgedByUserId),
-					DispatchedDate = e.DispatchedDate, DispatchedByName = Name(e.DispatchedByUserId),
-					ResolvedDate = e.ResolvedDate, ResolvedByName = Name(e.ResolvedByUserId),
-					CancelledDate = e.CancelledDate, CancelledByName = Name(e.CancelledByUserId),
+					CreationDate = e.CreationDate, CreatedByName = names.User(e.CreatedByUserId),
+					AcknowledgedDate = e.AcknowledgedDate, AcknowledgedByName = names.User(e.AcknowledgedByUserId),
+					DispatchedDate = e.DispatchedDate, DispatchedByName = names.User(e.DispatchedByUserId),
+					ResolvedDate = e.ResolvedDate, ResolvedByName = names.User(e.ResolvedByUserId),
+					CancelledDate = e.CancelledDate, CancelledByName = names.User(e.CancelledByUserId),
 					Version = WorkOrderRules.Version(e.LatestUpdate),
 				};
 			}).ToList();

@@ -64,6 +64,9 @@ namespace api_server.Roadside
 		public int Dispatched { get; set; }
 		/// <summary>Events of the last 30 company days, today included; cancelled ones are not counted.</summary>
 		public int Events30Days { get; set; }
+		/// <summary>The first and the last of those company days, as the log takes them.</summary>
+		public DateOnly EventsFrom { get; set; }
+		public DateOnly EventsTo { get; set; }
 		/// <summary>Start to acknowledged, over those of the same events that were acknowledged; null when none was.</summary>
 		public int? AverageResponseMinutes { get; set; }
 	}
