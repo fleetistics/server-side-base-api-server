@@ -110,8 +110,8 @@ namespace api_server.BillingManagement
 
 		/// <summary>All the payments of a year (or of all years) as CSV, newest first: Payment, Date, Method, Invoice, Amount, Status.</summary>
 		[HttpGet("/api/billing/purchases/payments/export")]
-		[Produces("text/csv")]
-		[ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "text/csv")]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> ExportPayments([FromQuery] PurchasePaymentExportQuery query, CancellationToken cancellationToken)
 		{
