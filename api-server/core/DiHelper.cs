@@ -108,6 +108,7 @@ namespace api_server.core
 				.AddScoped<api_server.FleetManagement.IGeofencesService, api_server.FleetManagement.GeofencesService>()
 				.AddHostedService<api_server.FleetManagement.GeofenceDetector>()
 				.AddScoped<api_server.FleetManagement.IWorkOrdersService, api_server.FleetManagement.WorkOrdersService>()
+				.AddScoped<api_server.FleetManagement.IServiceSchedulesService, api_server.FleetManagement.ServiceSchedulesService>()
 				.Configure<api_server.FleetManagement.WorkOrderPhotoOptions>(configuration.GetSection("WorkOrders"))
 				.AddSingleton<api_server.FleetManagement.IWorkOrderPhotoStore, api_server.FleetManagement.FolderWorkOrderPhotoStore>()
 				.AddSingleton<api_server.FleetManagement.IWorkOrderPhotoProcessor, api_server.FleetManagement.WorkOrderPhotoProcessor>()

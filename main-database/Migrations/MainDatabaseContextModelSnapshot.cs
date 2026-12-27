@@ -5504,6 +5504,123 @@ namespace main_database.Migrations
                     b.ToTable("fleet_group2company_asset", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.FleetManagement.FleetServiceSchedule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short?>("CategoryId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("DistanceIntervalMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("EngineIntervalSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<bool>("EngineKept")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("EstimatedHours")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("LastServiceDate")
+                        .HasColumnType("date");
+
+                    b.Property<double?>("LastServiceEngineSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("LastServiceMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("OdometerKept")
+                        .HasColumnType("boolean");
+
+                    b.Property<short>("PriorityId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Task")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<short?>("TimeUnitId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int?>("TimeValue")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyAssetId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("CompanyId", "CompanyAssetId");
+
+                    b.HasIndex("CompanyId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("fleet_service_schedule", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_fleet_service_schedule_category", "\"CategoryId\" BETWEEN 1 AND 12");
+
+                            t.HasCheckConstraint("CK_fleet_service_schedule_distance", "\"DistanceIntervalMeters\" IS NULL OR (\"DistanceIntervalMeters\" > 0 AND \"LastServiceMeters\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_fleet_service_schedule_engine", "\"EngineIntervalSeconds\" IS NULL OR (\"EngineIntervalSeconds\" > 0 AND \"LastServiceEngineSeconds\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_fleet_service_schedule_interval", "\"TimeValue\" IS NOT NULL OR \"DistanceIntervalMeters\" IS NOT NULL OR \"EngineIntervalSeconds\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_fleet_service_schedule_priority", "\"PriorityId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_fleet_service_schedule_time", "(\"TimeValue\" IS NULL AND \"TimeUnitId\" IS NULL) OR (\"TimeValue\" > 0 AND \"TimeUnitId\" IS NOT NULL AND \"TimeUnitId\" BETWEEN 1 AND 2 AND \"LastServiceDate\" IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetServiceScheduleCounter", b =>
+                {
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LastNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("CompanyId");
+
+                    b.ToTable("fleet_service_schedule_counter", (string)null);
+                });
+
             modelBuilder.Entity("db_model.FleetManagement.FleetWorkOrder", b =>
                 {
                     b.Property<int>("Id")
@@ -5772,6 +5889,53 @@ namespace main_database.Migrations
                     b.HasIndex("WorkOrderId");
 
                     b.ToTable("fleet_work_order_photo", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetWorkOrderService", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AppliedRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("DateBefore")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("EngineKeptBefore")
+                        .HasColumnType("boolean");
+
+                    b.Property<double?>("EngineSecondsBefore")
+                        .HasColumnType("double precision");
+
+                    b.Property<bool>("IsOpen")
+                        .HasColumnType("boolean");
+
+                    b.Property<double?>("MetersBefore")
+                        .HasColumnType("double precision");
+
+                    b.Property<bool>("OdometerKeptBefore")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ScheduleId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("WorkOrderId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkOrderId", "ScheduleId")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "ScheduleId" }, "UX_fleet_work_order_service_open")
+                        .IsUnique()
+                        .HasFilter("\"IsOpen\"");
+
+                    b.ToTable("fleet_work_order_service", (string)null);
                 });
 
             modelBuilder.Entity("db_model.FleetManagement.FleetWorkOrderStatusChange", b =>
@@ -14906,6 +15070,40 @@ namespace main_database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("db_model.FleetManagement.FleetServiceSchedule", b =>
+                {
+                    b.HasOne("db_model.Assets.CompanyAsset", "CompanyAsset")
+                        .WithMany()
+                        .HasForeignKey("CompanyAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+
+                    b.Navigation("CompanyAsset");
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetServiceScheduleCounter", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.FleetManagement.FleetWorkOrder", b =>
                 {
                     b.HasOne("db_model.UserManagement.User", null)
@@ -14977,6 +15175,21 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("WorkOrderId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetWorkOrderService", b =>
+                {
+                    b.HasOne("db_model.FleetManagement.FleetServiceSchedule", null)
+                        .WithMany()
+                        .HasForeignKey("ScheduleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.FleetManagement.FleetWorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

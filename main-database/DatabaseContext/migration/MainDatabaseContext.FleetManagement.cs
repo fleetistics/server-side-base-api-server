@@ -189,6 +189,48 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<FleetWorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<FleetServiceSchedule>(entity =>
+			{
+				entity.ToTable("fleet_service_schedule", t =>
+				{
+					t.HasCheckConstraint("CK_fleet_service_schedule_priority", $"\"PriorityId\" BETWEEN 1 AND {WorkOrderPriority.Max}");
+					t.HasCheckConstraint("CK_fleet_service_schedule_category", $"\"CategoryId\" BETWEEN 1 AND {WorkOrderCategory.Max}");
+					t.HasCheckConstraint("CK_fleet_service_schedule_interval", "\"TimeValue\" IS NOT NULL OR \"DistanceIntervalMeters\" IS NOT NULL OR \"EngineIntervalSeconds\" IS NOT NULL");
+					t.HasCheckConstraint("CK_fleet_service_schedule_time", $"(\"TimeValue\" IS NULL AND \"TimeUnitId\" IS NULL) OR (\"TimeValue\" > 0 AND \"TimeUnitId\" IS NOT NULL AND \"TimeUnitId\" BETWEEN 1 AND {ServiceTimeUnit.Max} AND \"LastServiceDate\" IS NOT NULL)");
+					t.HasCheckConstraint("CK_fleet_service_schedule_distance", "\"DistanceIntervalMeters\" IS NULL OR (\"DistanceIntervalMeters\" > 0 AND \"LastServiceMeters\" IS NOT NULL)");
+					t.HasCheckConstraint("CK_fleet_service_schedule_engine", "\"EngineIntervalSeconds\" IS NULL OR (\"EngineIntervalSeconds\" > 0 AND \"LastServiceEngineSeconds\" IS NOT NULL)");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Task).HasMaxLength(ServiceScheduleLimits.Task);
+				entity.Property(e => e.EstimatedHours).HasPrecision(8, 2);
+				entity.HasIndex(e => new { e.CompanyId, e.Number }).IsUnique();
+				entity.HasIndex(e => new { e.CompanyId, e.CompanyAssetId });
+				entity.HasIndex(e => e.CompanyAssetId);
+				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne(e => e.CompanyAsset).WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetServiceScheduleCounter>(entity =>
+			{
+				entity.ToTable("fleet_service_schedule_counter");
+				entity.HasKey(e => new { e.CompanyId });
+				entity.Property(e => e.CompanyId).ValueGeneratedNever();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetWorkOrderService>(entity =>
+			{
+				entity.ToTable("fleet_work_order_service");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => new { e.WorkOrderId, e.ScheduleId }).IsUnique();
+				entity.HasIndex(e => e.ScheduleId, "UX_fleet_work_order_service_open").IsUnique().HasFilter("\"IsOpen\"");
+				entity.HasOne<FleetWorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<FleetServiceSchedule>().WithMany().HasForeignKey(e => e.ScheduleId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }
