@@ -2494,6 +2494,13 @@ namespace main_database.Migrations
                             CategoryId = (short)6,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Account lockout triggered"
+                        },
+                        new
+                        {
+                            Id = (short)48,
+                            CategoryId = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Session signed out"
                         });
                 });
 

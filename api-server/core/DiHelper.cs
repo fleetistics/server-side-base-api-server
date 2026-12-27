@@ -132,6 +132,7 @@ namespace api_server.core
 				.AddScoped<api_server.ScheduledReports.IReportCsvService, api_server.ScheduledReports.ReportCsvService>()
 				.AddScoped<api_server.ScheduledReports.ReportDelivery>()
 				.AddScoped<api_server.Security.ISecurityService, api_server.Security.SecurityService>()
+				.AddScoped<api_server.AccountAccess.IAccountAccessService, api_server.AccountAccess.AccountAccessService>()
 				.AddScoped<api_server.FormBuilder.IFormsService, api_server.FormBuilder.FormsService>()
 				.AddScoped<api_server.FormBuilder.IFormLogosService, api_server.FormBuilder.FormLogosService>()
 				.AddSingleton<api_server.FormBuilder.IFormLogoProcessor, api_server.FormBuilder.FormLogoProcessor>()
