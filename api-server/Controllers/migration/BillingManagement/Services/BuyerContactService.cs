@@ -25,6 +25,11 @@ namespace api_server.BillingManagement
 		public static Task<BillingBuyerContact?> ReadAsync(IRepository repository, int companyId, CancellationToken cancellationToken) =>
 			repository.GetQueryable<BillingBuyerContact>(c => c.CompanyId == companyId).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 
+		/// <summary>Those of the companies whose billing contact has a name or an email: the person their invoices show when none is chosen.</summary>
+		public static async Task<HashSet<int>> WithPersonAsync(IRepository repository, List<int> companyIds, CancellationToken cancellationToken) =>
+			companyIds.Count == 0 ? [] : (await repository.GetQueryable<BillingBuyerContact>(c => companyIds.Contains(c.CompanyId) && (c.Name != null || c.Email != null)).AsNoTracking()
+				.Select(c => c.CompanyId).ToListAsync(cancellationToken)).ToHashSet();
+
 		/// <summary>The read-only view for a seller; null when nothing is filled in.</summary>
 		public static async Task<BuyerContactFieldsDto?> ViewAsync(IRepository repository, int companyId, CancellationToken cancellationToken)
 		{

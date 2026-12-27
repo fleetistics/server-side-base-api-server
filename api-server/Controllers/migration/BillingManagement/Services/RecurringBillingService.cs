@@ -112,13 +112,14 @@ namespace api_server.BillingManagement
 		private static DocumentRules.DocumentTotals TotalsOf(IEnumerable<BillingDocumentLine> lines, decimal taxRate) =>
 			DocumentRules.Totals(lines.Select(l => new DocumentRules.MoneyLine(l.LineAmount, false, l.Unit)).ToList(), 0m, 0m, taxRate);
 
-		private BillingDocument Draft(int companyId, int userId, string number, int buyerId, IEnumerable<BillingRecurringCharge> charges, List<BillingDocumentLine> lines, decimal taxRate, short termId, DateOnly today, DateOnly month, DateTime now)
+		// A buyer whose billing contact names a person gets no contact on the draft, so it shows and issues that billing contact. Else the person of the newest order.
+		private BillingDocument Draft(int companyId, int userId, string number, int buyerId, bool hasBillingPerson, IEnumerable<BillingRecurringCharge> charges, List<BillingDocumentLine> lines, decimal taxRate, short termId, DateOnly today, DateOnly month, DateTime now)
 		{
 			var totals = TotalsOf(lines, taxRate);
 			return new BillingDocument
 			{
 				SellerCompanyId = companyId, DocumentTypeId = BillingDocumentType.Invoice, ContextId = BillingDocumentContext.Platform, Number = number, StatusId = BillingDocumentStatus.Draft,
-				BuyerCompanyId = buyerId, BuyerContactUserId = charges.OrderByDescending(c => c.OrderId).Select(c => c.BuyerContactUserId).FirstOrDefault(), IssueDate = today, TaxRate = taxRate,
+				BuyerCompanyId = buyerId, BuyerContactUserId = hasBillingPerson ? null : charges.OrderByDescending(c => c.OrderId).Select(c => c.BuyerContactUserId).FirstOrDefault(), IssueDate = today, TaxRate = taxRate,
 				Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total, RecurringMonthly = 0m,
 				CreatedByUserId = userId, CreationDate = now, DiscountPercent = 0m, DiscountAmount = 0m, ShippingCost = 0m, PaymentTermId = termId, BilledMonth = month, Lines = lines,
 			};
@@ -199,6 +200,7 @@ namespace api_server.BillingManagement
 			var alreadyBilled = await DueCharges(companyId, month).CountAsync(c => claims.Any(m => m.ChargeId == c.Id), cancellationToken);
 			var (batch, older, sales, hasMore) = await BuyersAsync(companyId, month, cancellationToken);
 			var books = await BooksAsync(companyId, batch, cancellationToken);
+			var withPerson = await BuyerContactReader.WithPersonAsync(mRepository, batch, cancellationToken);
 			short Term(int buyerId) => books.GetValueOrDefault(buyerId)?.PaymentTermId ?? BillingPaymentTerm.Net30;
 
 			var created = 0;
@@ -213,7 +215,7 @@ namespace api_server.BillingManagement
 					var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
 					var charges = await OlderDue(companyId, month).Where(c => c.BuyerCompanyId == buyerId).AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
 					if (charges.Count == 0) return null;
-					var doc = Draft(companyId, userId, number, buyerId, charges, OlderLines(charges), taxRate, Term(buyerId), today, month, now);
+					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), charges, OlderLines(charges), taxRate, Term(buyerId), today, month, now);
 					await SaveDraftAsync(doc, cancellationToken);
 					var ids = charges.Select(c => c.Id).ToArray();
 					if (!await ClaimAsync(ids, ids.Select(_ => month).ToArray(), doc.Id, cancellationToken)) return null;
@@ -239,7 +241,7 @@ namespace api_server.BillingManagement
 					if (due.Count == 0) return null;
 					var lines = SalesBilling.Lines(charges, due, month);
 					var billedCharges = due.Select(d => d.ChargeId).Distinct().Select(id => charges[id]).ToList();
-					var doc = Draft(companyId, userId, number, buyerId, billedCharges, lines.Select(l => l.Document).ToList(), 0m, Term(buyerId), today, month, now);
+					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), billedCharges, lines.Select(l => l.Document).ToList(), 0m, Term(buyerId), today, month, now);
 					await SaveDraftAsync(doc, cancellationToken);
 					var months = lines.Where(l => !l.Item.IsFirstDays).ToList();
 					if (!await ClaimAsync(months.Select(l => l.Item.ChargeId).ToArray(), months.Select(l => l.Item.From).ToArray(), doc.Id, cancellationToken)) return null;
