@@ -27,7 +27,8 @@ namespace api_server.SupportCases
 	{
 		/// <summary>Number of the new case, or of the case already made with this key.</summary>
 		Task<SupportCaseResult> CreateAsync(int companyId, int userId, SupportCaseCreateDto request, CancellationToken cancellationToken);
-		Task<SupportCaseResult> AddMessageAsync(int companyId, int userId, int number, SupportCaseMessageCreateDto request, CancellationToken cancellationToken);
+		/// <summary>For both sides; fromSupport is set by the calling endpoint, never by the request.</summary>
+		Task<SupportCaseResult> AddMessageAsync(int companyId, int userId, int number, SupportCaseMessageCreateDto request, bool fromSupport, CancellationToken cancellationToken);
 		Task<SupportCaseResult> CloseAsync(int companyId, int userId, int number, SupportCaseStatusDto request, CancellationToken cancellationToken);
 		Task<SupportCaseResult> ReopenAsync(int companyId, int userId, int number, SupportCaseStatusDto request, CancellationToken cancellationToken);
 	}
@@ -90,7 +91,8 @@ namespace api_server.SupportCases
 			});
 		}
 
-		public async Task<SupportCaseResult> AddMessageAsync(int companyId, int userId, int number, SupportCaseMessageCreateDto request, CancellationToken cancellationToken)
+		public async Task<SupportCaseResult> AddMessageAsync(int companyId, int userId, int number, SupportCaseMessageCreateDto request, bool fromSupport,
+			CancellationToken cancellationToken)
 		{
 			var errors = new Dictionary<string, string[]>();
 			var body = Required(errors, "Body", request.Body, SupportCaseLimits.Body, "Enter a message.");
@@ -106,7 +108,7 @@ namespace api_server.SupportCases
 				{
 					if (item.StatusId == SupportCaseStatus.Closed) return new(SupportCaseOutcome.CaseClosed);
 					var now = mTime.GetUtcNow().UtcDateTime;
-					message = new SupportCaseMessage { CaseId = item.Id, Body = body, CreatedByUserId = userId, RequestKey = request.RequestKey, CreationDate = now };
+					message = new SupportCaseMessage { CaseId = item.Id, Body = body, IsFromSupport = fromSupport, CreatedByUserId = userId, RequestKey = request.RequestKey, CreationDate = now };
 					mRepository.Create(message);
 					item.LastActivityDate = now;
 					await mRepository.SaveAsync(cancellationToken);
@@ -115,7 +117,7 @@ namespace api_server.SupportCases
 					.FirstOrDefaultAsync(cancellationToken);
 				return new(SupportCaseOutcome.Done, number, new SupportCaseMessageDto
 				{
-					Id = message.Id, Body = message.Body, IsFromSupport = message.IsFromSupport, Author = author, CreationDate = message.CreationDate,
+					Id = message.Id, Body = message.Body, IsFromSupport = message.IsFromSupport, Author = message.IsFromSupport ? null : author, CreationDate = message.CreationDate,
 				});
 			}, cancellationToken);
 		}

@@ -38,6 +38,18 @@ namespace db_model.SupportCases
 		public const short Max = 4;
 	}
 
+	/// <summary>Staff only: support, billing, sales, installation.</summary>
+	public static class SupportCaseDepartment
+	{
+		public const short Max = 4;
+	}
+
+	/// <summary>Staff only: hardware, installation, mobile app, portal login, GPS / tracking, reporting, billing, account change, integrations, training, other.</summary>
+	public static class SupportCaseType
+	{
+		public const short Max = 11;
+	}
+
 	public static class SupportCaseLimits
 	{
 		public const int Name = 200, Email = 320, Phone = 40, Remark = 500, Title = 200, Description = 5000, Body = 5000, Reason = 1000, Internal = 200, Memo = 2000;

@@ -96,6 +96,8 @@ namespace db_model.SupportCases
 		public string? Memo { get; set; }
 		public short? ColorTagId { get; set; }
 		public short? NextStepId { get; set; }
+		public short? DepartmentId { get; set; }
+		public short? TypeId { get; set; }
 		public int UpdatedByUserId { get; set; }
 		public DateTime LatestUpdate { get; set; }
 	}

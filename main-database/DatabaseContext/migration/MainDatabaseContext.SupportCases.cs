@@ -78,6 +78,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				{
 					t.HasCheckConstraint("CK_support_case_internal_tag", $"\"ColorTagId\" BETWEEN 1 AND {SupportCaseColorTag.Max}");
 					t.HasCheckConstraint("CK_support_case_internal_step", $"\"NextStepId\" BETWEEN 1 AND {SupportCaseNextStep.Max}");
+					t.HasCheckConstraint("CK_support_case_internal_department", $"\"DepartmentId\" BETWEEN 1 AND {SupportCaseDepartment.Max}");
+					t.HasCheckConstraint("CK_support_case_internal_type", $"\"TypeId\" BETWEEN 1 AND {SupportCaseType.Max}");
 				});
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();

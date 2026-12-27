@@ -34,11 +34,13 @@ namespace api_server.SupportCases
 			var cases = mRepository.GetQueryable<SupportCase>(c => c.CompanyId == companyId).AsNoTracking();
 			if (query.StatusId is { } status) cases = cases.Where(c => c.StatusId == status);
 			if (query.PriorityId is { } priority) cases = cases.Where(c => c.PriorityId == priority);
+			// A case that staff opened shows Support as its creator, also in the searches.
+			var memberships = mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId).AsNoTracking();
 
 			var rows = cases.Select(c => new
 			{
 				Case = c,
-				Creator = users.Where(u => u.Id == c.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault(),
+				Creator = users.Where(u => u.Id == c.CreatedByUserId && memberships.Any(m => m.UserId == u.Id)).Select(u => u.DisplayName).FirstOrDefault() ?? "Support",
 				Assignee = users.Where(u => u.Id == c.AssignedToUserId).Select(u => u.DisplayName).FirstOrDefault(),
 			});
 
@@ -139,7 +141,7 @@ namespace api_server.SupportCases
 				Number = item.Number, CompanyName = await CompanyNameAsync(companyId, cancellationToken), Title = item.Title, Description = item.Description,
 				CategoryId = item.CategoryId, PriorityId = item.PriorityId, StatusId = item.StatusId, ContactName = item.ContactName, Email = item.Email,
 				CcEmail = item.CcEmail, Phone = item.Phone, BestTimeId = item.BestTimeId, TimeZone = item.TimeZone, Remark = item.Remark,
-				CreatedBy = Name(item.CreatedByUserId), AssignedTo = Name(item.AssignedToUserId), CreationDate = item.CreationDate, LastActivityDate = item.LastActivityDate,
+				CreatedBy = members.Contains(item.CreatedByUserId) ? Name(item.CreatedByUserId) : "Support", AssignedTo = Name(item.AssignedToUserId), CreationDate = item.CreationDate, LastActivityDate = item.LastActivityDate,
 				Messages = messages.Select(m => new SupportCaseMessageDto
 				{
 					Id = m.Id, Body = m.Body, IsFromSupport = m.IsFromSupport, Author = m.IsFromSupport ? null : Name(m.CreatedByUserId), CreationDate = m.CreationDate,

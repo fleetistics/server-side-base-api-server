@@ -10846,6 +10846,9 @@ namespace main_database.Migrations
                     b.Property<short?>("ColorTagId")
                         .HasColumnType("smallint");
 
+                    b.Property<short?>("DepartmentId")
+                        .HasColumnType("smallint");
+
                     b.Property<string>("Installer")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -10871,6 +10874,9 @@ namespace main_database.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<short?>("TypeId")
+                        .HasColumnType("smallint");
+
                     b.Property<int>("UpdatedByUserId")
                         .HasColumnType("integer");
 
@@ -10883,9 +10889,13 @@ namespace main_database.Migrations
 
                     b.ToTable("support_case_internal", null, t =>
                         {
+                            t.HasCheckConstraint("CK_support_case_internal_department", "\"DepartmentId\" BETWEEN 1 AND 4");
+
                             t.HasCheckConstraint("CK_support_case_internal_step", "\"NextStepId\" BETWEEN 1 AND 4");
 
                             t.HasCheckConstraint("CK_support_case_internal_tag", "\"ColorTagId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_support_case_internal_type", "\"TypeId\" BETWEEN 1 AND 11");
                         });
                 });
 
