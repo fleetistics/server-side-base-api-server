@@ -9,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace api_server.Kiosk
 {
-	/// <summary>From and to are calendar days of the company, both included.</summary>
 	public sealed record TimeCardEntry(int UserId, string? Name, string? Department, short ActionId, DateTime At, short StatusId);
+	/// <summary>From and to are calendar days of the company, both included.</summary>
 	public sealed record KioskEntryQuery(int? DepartmentId, short? StatusId, DateOnly? From, DateOnly? To);
 
 	public sealed record KioskPhoto(KioskOutcome Outcome, Stream? Content = null);

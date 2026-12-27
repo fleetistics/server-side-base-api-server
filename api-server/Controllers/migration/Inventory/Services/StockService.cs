@@ -14,8 +14,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace api_server.Inventory
 {
-	/// <summary>The filters of the stock list. <c>Branch</c> is a unit id or "none".</summary>
 	public sealed record StockReorderItem(int Id, string Name, string PartNumber, string? Vendor, int? OnHand, int? ReorderPoint, long OnOrder, int? MinOrder, decimal UnitCost, bool OnBackorder);
+	/// <summary>The filters of the stock list. <c>Branch</c> is a unit id or "none".</summary>
 	public sealed record StockQuery(string? Search, short? TypeId, short? StatusId, short? StateId, int? LocationId, string? Branch, bool Attention, bool Archived);
 
 	public interface IStockService

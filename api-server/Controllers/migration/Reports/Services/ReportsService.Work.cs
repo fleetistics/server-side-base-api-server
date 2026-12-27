@@ -34,8 +34,8 @@ namespace api_server.Reports
 				}).ToListAsync(cancellationToken);
 			var ids = accounts.Select(a => (int?)a.Key).ToList();
 			var companies = await repository.GetQueryable<Company>(c => ids.Contains(c.Id)).AsNoTracking().Select(c => new { c.Id, c.Name }).ToListAsync(cancellationToken);
-			var names = companies.ToDictionary(c => (int?)c.Id, c => c.Name);
-			var rows = accounts.Select(a => (Id: (int?)a.Key, Name: names.GetValueOrDefault((int?)a.Key) ?? "Unknown account", a)).OrderByDescending(r => r.a.Total).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
+			var names = companies.ToDictionary(c => c.Id, c => c.Name);
+			var rows = accounts.Select(a => (Id: (int?)a.Key, Name: ((int?)a.Key is { } buyer ? names.GetValueOrDefault(buyer) : null) ?? "Unknown account", a)).OrderByDescending(r => r.a.Total).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
 			return new ReportTable
 			{
 				Columns = [new("account", "Account", "text"), new("current", "Current", "money", true), new("days30", $"1-{DocumentRules.AgeFirstDays}", "money", true),
@@ -110,8 +110,8 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> TimeCardAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			// Two days past the period, to find the end of a stretch that starts on the last day.
-			var entries = await kiosk.TimeCardEntriesAsync(frame.CompanyId, frame.From, frame.To.AddDays(2), cancellationToken);
+			// Two days around the period: a stretch can start the evening before it or end after its last day.
+			var entries = await kiosk.TimeCardEntriesAsync(frame.CompanyId, frame.From.AddDays(-2), frame.To.AddDays(2), cancellationToken);
 			var rows = entries.GroupBy(e => e.UserId).SelectMany(person =>
 			{
 				var latest = person.Last();
@@ -124,7 +124,7 @@ namespace api_server.Reports
 				Columns = [new("person", "Person", "text"), new("department", "Department", "text"), new("day", "Day", "date"), new("firstIn", "First in", "time"), new("lastOut", "Last out", "time"),
 					new("worked", "Worked (h)", "hours", true), new("break", "Break (h)", "hours", true), new("personal", "Personal (h)", "hours", true), new("entries", "Entries", "number", true),
 					new("remark", "Remark", "text")],
-				Lines = rows.Select(r => new ReportLine($"{r.Key}-{r.Day.Day:yyyy-MM-dd}", "/kiosk?tab=records",
+				Lines = rows.Select(r => new ReportLine($"{r.Key}-{r.Day.Day:yyyy-MM-dd}", $"/kiosk?tab=records&from={r.Day.Day:yyyy-MM-dd}&to={r.Day.Day:yyyy-MM-dd}",
 					[r.Name, r.Department, r.Day.Day, r.Day.FirstIn, r.Day.LastOut, Hours(r.Day.Worked), Hours(r.Day.Break), Hours(r.Day.Personal), r.Day.Entries, r.Day.Remark])).ToList(),
 				Notes = [new() { Text = "Time off and declined entries are counted as entries and give no time. A stretch without an end counts nothing." }],
 			};
