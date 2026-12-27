@@ -84,7 +84,7 @@ namespace db_model.FleetManagement
 		public const int MaxYear = 2100;
 		public const int FirstNumber = 1001;
 		public const int ImportRows = 1000;
-		public const int PageSize = 100;
+		public const int PageSize = 500;
 		public const int AssetOrders = 50;
 		public const int PhotoName = 200;
 		public const int PhotoFileName = 50;

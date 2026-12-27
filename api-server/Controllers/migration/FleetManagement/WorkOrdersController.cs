@@ -17,14 +17,14 @@ namespace api_server.FleetManagement
 			mOrders = orders;
 		}
 
-		/// <summary>One page of orders. Sort: number (default, newest first), asset, title, priority, assignee, source, due, status.</summary>
+		/// <summary>One page of orders. Sort: number (default, newest first), asset, title, priority, assignee, source, due, status, completed.</summary>
 		[HttpGet("/api/fleet/work-orders")]
 		[ProducesResponseType(typeof(WorkOrderPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending,
-			[FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+			[FromQuery] short? priorityId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
 		{
 			var size = Math.Clamp(pageSize, 1, WorkOrderLimits.PageSize);
-			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending), Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId), Math.Max(page, 1), size, cancellationToken));
 		}
 
 		/// <summary>The count of every status.</summary>
@@ -38,9 +38,10 @@ namespace api_server.FleetManagement
 		/// <summary>All orders matching the same filters and sort.</summary>
 		[HttpGet("/api/fleet/work-orders/export")]
 		[ProducesResponseType(typeof(WorkOrderExportDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> ExportWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending, CancellationToken cancellationToken)
+		public async Task<IActionResult> ExportWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending, [FromQuery] short? priorityId,
+			CancellationToken cancellationToken)
 		{
-			return Ok(await mOrders.ExportAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending), cancellationToken));
+			return Ok(await mOrders.ExportAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId), cancellationToken));
 		}
 
 		[HttpGet("/api/fleet/work-orders/{id:int}")]
