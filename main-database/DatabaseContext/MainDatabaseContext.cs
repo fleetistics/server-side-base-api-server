@@ -55,6 +55,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createAiDevelopmentModel(modelBuilder);
 			createAppDevelopmentModel(modelBuilder);
 			createFleetManagementModel(modelBuilder);
+			createFormBuilderModel(modelBuilder);
 		}
 	}
 }
