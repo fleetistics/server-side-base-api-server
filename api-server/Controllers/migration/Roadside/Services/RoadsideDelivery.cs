@@ -3,6 +3,7 @@ using System.Net;
 using api_server.AuditLogs;
 using api_server.CompanySettings;
 using api_server.FleetManagement;
+using api_server.OutboxResults;
 using api_server.ScheduledReports;
 using api_server.Services.Notifications;
 using db_model.Assets;
@@ -200,18 +201,7 @@ namespace api_server.Roadside
 					}
 					else
 					{
-						// Only plain reasons: the mail server's text may hold an address. notSent: certain that nothing went out.
-						(status, problem, notSent) = mail.State switch
-						{
-							OutboxState.Pending => (ReportEmailStatus.Sending, (string?)null, false),
-							OutboxState.Submitted => (ReportEmailStatus.Accepted, null, false),
-							OutboxState.Completed when mail.ResultStatus == ResultStatuses.Sent => (ReportEmailStatus.Sent, null, false),
-							OutboxState.Completed when mail.ErrorKind == ErrorKinds.DestinationInvalid => (ReportEmailStatus.Failed, "The address does not accept email.", false),
-							OutboxState.Completed when mail.ResultStatus is ResultStatuses.Failed or ResultStatuses.Expired => (ReportEmailStatus.Failed, "The email could not be delivered.", true),
-							OutboxState.Rejected => (ReportEmailStatus.Failed, "The email service refused the message.", true),
-							OutboxState.Expired => (ReportEmailStatus.Failed, "The message could not be sent in time.", true),
-							_ => (ReportEmailStatus.Failed, "The result is not known.", false),
-						};
+						(status, problem, notSent) = OutboxResultMapping.Of(mail.State, mail.ResultStatus, mail.ErrorKind);
 					}
 					if (status == e.EmailStatusId) continue;
 					DateTime? next = null;
