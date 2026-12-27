@@ -12,6 +12,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createBillingOrdersModel(modelBuilder);
 			createBillingInvoicesModel(modelBuilder);
 			createBillingCatalogModel(modelBuilder);
+			createBillingTermsModel(modelBuilder);
 			modelBuilder.Entity<ProductCategory>(entity =>
 			{
 				entity.ToTable("bill_product_category");
