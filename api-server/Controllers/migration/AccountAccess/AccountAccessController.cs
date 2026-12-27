@@ -4,8 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace api_server.AccountAccess
 {
 	/// <summary>
-	/// The active sessions of the company of the session, for any signed-in user of it. A session of another company does not exist. Errors: 404
-	/// <c>SessionNotFound</c>; 409 <c>CurrentSession</c>, <c>DeviceSession</c>.
+	/// The active sessions of the company of the session, for any signed-in user of it. A session of another company does not exist. Errors: 401
+	/// <c>SessionEnded</c> (the session of the caller has ended); 404 <c>SessionNotFound</c>; 409 <c>CurrentSession</c>, <c>DeviceSession</c>.
 	/// </summary>
 	public class AccountAccessController(IAccountAccessService access) : AuthAPIController
 	{
@@ -17,6 +17,7 @@ namespace api_server.AccountAccess
 
 		[HttpPost("/api/account-access/sessions/{id:int}/sign-out")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> SignOutAccountSession([FromRoute] int id, CancellationToken cancellationToken) =>
@@ -24,6 +25,7 @@ namespace api_server.AccountAccess
 			{
 				SignOutOutcome.Done => NoContent(),
 				SignOutOutcome.SessionNotFound => Fail(StatusCodes.Status404NotFound, "SessionNotFound", "This session was not found."),
+				SignOutOutcome.SessionEnded => CallerEnded(),
 				SignOutOutcome.CurrentSession => Fail(StatusCodes.Status409Conflict, "CurrentSession", "You cannot sign out the session you are using."),
 				_ => Fail(StatusCodes.Status409Conflict, "DeviceSession", "This device signs in by itself and cannot be signed out here."),
 			};
@@ -31,7 +33,12 @@ namespace api_server.AccountAccess
 		/// <summary>Ends every session of the company but the caller's and those of devices that sign in by themselves.</summary>
 		[HttpPost("/api/account-access/sessions/sign-out-others")]
 		[ProducesResponseType(typeof(SignOutOthersResultDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
 		public async Task<IActionResult> SignOutOtherAccountSessions(CancellationToken cancellationToken) =>
-			Ok(new SignOutOthersResultDto { SignedOut = await access.SignOutOthersAsync(CompanyId, UserId, SessionId, cancellationToken) });
+			await access.SignOutOthersAsync(CompanyId, UserId, SessionId, cancellationToken) is { } signedOut
+				? Ok(new SignOutOthersResultDto { SignedOut = signedOut })
+				: CallerEnded();
+
+		private ObjectResult CallerEnded() => Fail(StatusCodes.Status401Unauthorized, "SessionEnded", "Your session has ended. Sign in again.");
 	}
 }

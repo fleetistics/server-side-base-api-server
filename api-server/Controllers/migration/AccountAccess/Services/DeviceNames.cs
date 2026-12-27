@@ -24,7 +24,8 @@ namespace api_server.AccountAccess
 				var kind = sessionSourceId == UserSessionSource.Login_Portal ? "Portal" : sessionSourceId == UserSessionSource.Login_App ? "App" : "Device";
 				return Cut($"{kind}, {text}", Max);
 			}
-			catch (JsonException)
+			// GetString throws InvalidOperationException for half of a character pair.
+			catch (Exception ex) when (ex is JsonException or InvalidOperationException)
 			{
 				return Unknown;
 			}

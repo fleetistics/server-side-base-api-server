@@ -10,13 +10,14 @@ using Microsoft.Extensions.Options;
 
 namespace api_server.AccountAccess
 {
-	public enum SignOutOutcome { Done, SessionNotFound, CurrentSession, DeviceSession }
+	public enum SignOutOutcome { Done, SessionNotFound, SessionEnded, CurrentSession, DeviceSession }
 
 	public interface IAccountAccessService
 	{
 		Task<AccountSessionPageDto> SessionsAsync(int companyId, int currentSessionId, string? search, int page, CancellationToken cancellationToken);
 		Task<SignOutOutcome> SignOutAsync(int companyId, int userId, int currentSessionId, int sessionId, CancellationToken cancellationToken);
-		Task<int> SignOutOthersAsync(int companyId, int userId, int currentSessionId, CancellationToken cancellationToken);
+		/// <summary>How many were ended; null when the session of the caller has ended.</summary>
+		Task<int?> SignOutOthersAsync(int companyId, int userId, int currentSessionId, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -82,14 +83,16 @@ namespace api_server.AccountAccess
 		public async Task<SignOutOutcome> SignOutAsync(int companyId, int userId, int currentSessionId, int sessionId, CancellationToken cancellationToken) =>
 			(await EndAsync(companyId, userId, currentSessionId, sessionId, cancellationToken)).Outcome;
 
-		public async Task<int> SignOutOthersAsync(int companyId, int userId, int currentSessionId, CancellationToken cancellationToken)
+		public async Task<int?> SignOutOthersAsync(int companyId, int userId, int currentSessionId, CancellationToken cancellationToken)
 		{
 			var ids = await Others(companyId, currentSessionId).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(cancellationToken);
 			var signedOut = 0;
 			foreach (var id in ids)
 			{
 				// One transaction each: a failure ends the request but keeps what is done, and a repeat goes on from there.
-				if ((await EndAsync(companyId, userId, currentSessionId, id, cancellationToken)).Ended) signedOut++;
+				var (outcome, ended) = await EndAsync(companyId, userId, currentSessionId, id, cancellationToken);
+				if (outcome == SignOutOutcome.SessionEnded) return null;
+				if (ended) signedOut++;
 			}
 			return signedOut;
 		}
@@ -104,6 +107,8 @@ namespace api_server.AccountAccess
 				var locked = await db.Database.SqlQuery<int>($"SELECT \"Id\" AS \"Value\" FROM user_session WHERE \"Id\" = {sessionId} AND \"CompanyId\" = {companyId} FOR UPDATE")
 					.ToListAsync(cancellationToken);
 				if (locked.Count == 0) return (SignOutOutcome.SessionNotFound, false);
+				// An access token outlives its session: a device that was just signed out must not sign out others with it.
+				if (!await Active(companyId).AnyAsync(s => s.Id == currentSessionId, cancellationToken)) return (SignOutOutcome.SessionEnded, false);
 				if (sessionId == currentSessionId) return (SignOutOutcome.CurrentSession, false);
 
 				var row = repository.GetQueryable<UserSession>(s => s.Id == sessionId && s.CompanyId == companyId).AsNoTracking();
