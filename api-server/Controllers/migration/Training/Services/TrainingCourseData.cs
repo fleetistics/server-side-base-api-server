@@ -226,7 +226,7 @@ namespace api_server.Training
 			["/driver-manager/background"] = "Planned: Driver Manager course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/driver-manager/training"] = "Planned: Driver Manager course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet-management/status"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
-			["/fleet/work-orders"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
+			["/fleet-management/work-orders"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet/incidents"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet/maintenance"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet/technicians"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
