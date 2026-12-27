@@ -173,22 +173,26 @@ namespace api_server.Jobs
 		}
 
 		/// <summary>Active one-time products: a job has no monthly lines.</summary>
-		private IQueryable<ProductRow> Products(int companyId) =>
-			from p in repository.GetQueryable<Product>(p => p.SellerCompanyId == companyId).AsNoTracking()
+		private IQueryable<ProductRow> Products(int companyId)
+		{
+			var unpriced = repository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet);
+			return from p in repository.GetQueryable<Product>(p => p.SellerCompanyId == companyId).AsNoTracking()
 			join c in repository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
-			select new ProductRow { Product = p, CategoryRecurs = c.IsRecurring };
+			select new ProductRow { Product = p, CategoryRecurs = c.IsRecurring, PriceNotSet = unpriced.Any(d => d.ProductId == p.Id) };
+		}
 
 		private sealed class ProductRow
 		{
 			public Product Product { get; set; } = default!;
 			public bool CategoryRecurs { get; set; }
+			public bool PriceNotSet { get; set; }
 		}
 
 		private static bool OneTime(ProductRow row) => row.Product.IsActive && !DocumentRules.IsRecurringLine(row.CategoryRecurs, row.Product.Unit);
 
 		public async Task<List<JobQuoteProductDto>> ProductsAsync(int companyId, string? search, CancellationToken cancellationToken)
 		{
-			var rows = Products(companyId).Where(r => r.Product.IsActive && !r.CategoryRecurs);
+			var rows = Products(companyId).Where(r => r.Product.IsActive && !r.CategoryRecurs && !r.PriceNotSet);
 			if (JobText.Clean(search) is { } text)
 			{
 				var like = "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
@@ -295,7 +299,11 @@ namespace api_server.Jobs
 					{
 						var kept = oldLines.FirstOrDefault(o => o.ProductId == productId);
 						if (kept != null) (sku, unit) = (kept.Sku, kept.Unit);
-						else if (products.TryGetValue(productId, out var p) && OneTime(p)) (sku, unit) = (p.Product.Sku, p.Product.Unit);
+						else if (products.TryGetValue(productId, out var p) && OneTime(p))
+						{
+							if (p.PriceNotSet) Bad($"Lines[{i}].ProductId", api_server.BillingManagement.CatalogRules.NoPriceYet);
+							else (sku, unit) = (p.Product.Sku, p.Product.Unit);
+						}
 						else Bad($"Lines[{i}].ProductId", "Choose an active one-time product of your catalog.");
 					}
 					if (errors.Count > 0) continue;

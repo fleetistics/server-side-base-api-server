@@ -176,9 +176,12 @@ namespace api_server.BillingManagement
 			var products = await (from p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == companyId && ids.Contains(p.Id)).AsNoTracking()
 								  join c in mRepository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
 								  select new ProductRow(p.Id, p.Sku, p.Name, p.Description, p.Unit, p.Price, p.IsActive, c.IsRecurring)).ToDictionaryAsync(p => p.Id, cancellationToken);
+			// Refused also with a price typed by hand.
+			var unpriced = (await mRepository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet && ids.Contains(d.ProductId)).AsNoTracking().Select(d => d.ProductId).ToListAsync(cancellationToken)).ToHashSet();
 			var errors = new Dictionary<string, string[]>();
 			for (var i = 0; i < lines.Count; i++)
 				if (!products.TryGetValue(lines[i].ProductId, out var p) || !p.IsActive) errors[$"Lines[{i}].ProductId"] = ["Choose an active product of your catalog."];
+				else if (unpriced.Contains(p.Id)) errors[$"Lines[{i}].ProductId"] = [CatalogRules.NoPriceYet];
 			if (errors.Count > 0) return OrderResult<OrderWizardResultDto>.Fail(OrderOutcome.InvalidProduct, errors);
 			var tierRows = await mRepository.GetQueryable<PriceTier>(t => ids.Contains(t.ProductId)).AsNoTracking().Select(t => new { t.ProductId, t.Id, t.PricingUnitId, t.FromQty, t.ToQty, t.RetailPrice }).ToListAsync(cancellationToken);
 			var tiers = tierRows.GroupBy(t => t.ProductId).ToDictionary(g => g.Key, g => g.Select(t => new DocumentRules.TierInfo(t.Id, t.PricingUnitId, t.FromQty, t.ToQty, t.RetailPrice)).ToList());

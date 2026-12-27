@@ -2652,6 +2652,43 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingCatalogSection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SellerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SellerCompanyId")
+                        .HasDatabaseName("IX_bill_catalog_section_SellerCompanyId");
+
+                    b.ToTable("bill_catalog_section", (string)null);
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingDocument", b =>
                 {
                     b.Property<int>("Id")
@@ -3500,6 +3537,139 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingProductDetail", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AgreementMonths")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CheckNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal?>("Cost")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<short?>("DeliveryId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Group")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("PartNumber")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<bool>("PriceNotSet")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RequiredProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SectionId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StartDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SupplierPartNumber")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<bool>("Taxable")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_product_detail_ProductId");
+
+                    b.HasIndex("RequiredProductId")
+                        .HasDatabaseName("IX_bill_product_detail_RequiredProductId");
+
+                    b.HasIndex("SectionId")
+                        .HasDatabaseName("IX_bill_product_detail_SectionId");
+
+                    b.ToTable("bill_product_detail", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_product_detail_cost", "\"Cost\" IS NULL OR (\"Cost\" >= 0 AND \"Cost\" <= 1000000.00)");
+
+                            t.HasCheckConstraint("CK_bill_product_detail_delivery", "\"DeliveryId\" IS NULL OR \"DeliveryId\" IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_bill_product_detail_months", "\"AgreementMonths\" IS NULL OR \"AgreementMonths\" BETWEEN 1 AND 120");
+
+                            t.HasCheckConstraint("CK_bill_product_detail_start_days", "\"StartDays\" BETWEEN 0 AND 90");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingProductPriceChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("FromQty")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal?>("NewPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("OldPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<short?>("PricingUnitId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PricingUnitId")
+                        .HasDatabaseName("IX_bill_product_price_change_PricingUnitId");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_bill_product_price_change_UserId");
+
+                    b.HasIndex("ProductId", "Date")
+                        .HasDatabaseName("IX_bill_product_price_change_ProductId_Date");
+
+                    b.ToTable("bill_product_price_change", (string)null);
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingRecurringCharge", b =>
                 {
                     b.Property<int>("Id")
@@ -3964,6 +4134,14 @@ namespace main_database.Migrations
                             IsRecurring = true,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Support"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            IsPhysical = false,
+                            IsRecurring = false,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Fee"
                         });
                 });
 
@@ -19090,6 +19268,15 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingCatalogSection", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SellerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingDocument", b =>
                 {
                     b.HasOne("db_model.Companies.Company", null)
@@ -19240,6 +19427,45 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("VoidedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingProductDetail", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.Product", null)
+                        .WithMany()
+                        .HasForeignKey("RequiredProductId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.BillingManagement.BillingCatalogSection", null)
+                        .WithMany()
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingProductPriceChange", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.PricingUnit", null)
+                        .WithMany()
+                        .HasForeignKey("PricingUnitId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.BillingManagement.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("db_model.BillingManagement.BillingRecurringCharge", b =>

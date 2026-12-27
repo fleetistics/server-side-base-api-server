@@ -150,6 +150,7 @@ namespace api_server.core
 				.AddScoped<api_server.CompanyManagement.ICannedMessagesService, api_server.CompanyManagement.CannedMessagesService>()
 				.AddScoped<api_server.CompanyManagement.ILinksService, api_server.CompanyManagement.LinksService>()
 				.AddScoped<api_server.BillingManagement.IProductsService, api_server.BillingManagement.ProductsService>()
+				.AddScoped<api_server.BillingManagement.ICatalogService, api_server.BillingManagement.CatalogService>()
 				.AddScoped<api_server.BillingManagement.IQuotesService, api_server.BillingManagement.QuotesService>()
 				.AddScoped<api_server.BillingManagement.IDocumentNumberService, api_server.BillingManagement.DocumentNumberService>()
 				.AddScoped<api_server.BillingManagement.IOrdersService, api_server.BillingManagement.OrdersService>()

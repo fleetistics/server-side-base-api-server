@@ -55,7 +55,10 @@ namespace api_server.BillingManagement
 							   join p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == companyId) on t.ProductId equals p.Id
 							   select t).ToListAsync(cancellationToken);
 			var byProduct = tiers.ToLookup(t => t.ProductId);
-			return rows.Select(r => ProductRules.ToDto(r.Product, r.VendorName, byProduct[r.Product.Id])).ToList();
+			var unpriced = (await (from d in mRepository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet)
+								   join p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == companyId) on d.ProductId equals p.Id
+								   select d.ProductId).ToListAsync(cancellationToken)).ToHashSet();
+			return rows.Select(r => ProductRules.ToDto(r.Product, r.VendorName, byProduct[r.Product.Id], unpriced.Contains(r.Product.Id))).ToList();
 		}
 
 		public async Task<BillingManagementResult<ProductDto>> CreateAsync(int companyId, int userId, ProductCreateDto request, CancellationToken cancellationToken)
@@ -102,8 +105,8 @@ namespace api_server.BillingManagement
 					db.ChangeTracker.Clear();
 					failure = BillingManagementOutcome.Done;
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-					// The 404 comes first, so another company's product never answers 409.
-					var row = await mRepository.GetQueryable<Product>(p => p.Id == id && p.SellerCompanyId == companyId).SingleOrDefaultAsync(cancellationToken);
+					// The 404 comes first, so another company's product never answers 409. The row is locked: the catalog page writes it too.
+					var row = (await db.Set<Product>().FromSql($"SELECT * FROM bill_product WHERE \"Id\" = {id} AND \"SellerCompanyId\" = {companyId} FOR UPDATE").ToListAsync(cancellationToken)).SingleOrDefault();
 					if (row == null) { failure = BillingManagementOutcome.ProductNotFound; return; }
 					if (!ProductRules.TryParseVersion(request.Version, out var ticks) || DateTime.SpecifyKind(row.LatestUpdate, DateTimeKind.Utc).Ticks != ticks) { failure = BillingManagementOutcome.ProductChanged; return; }
 					// Only a changed vendor is re-checked, so an old product with a since-retyped vendor can still be edited.
@@ -112,7 +115,12 @@ namespace api_server.BillingManagement
 						failure = BillingManagementOutcome.VendorNotFound;
 						return;
 					}
+					// Of the catalog page's details only "no price yet" is touched: a price above 0 ends it.
+					var detail = await mRepository.GetQueryable<BillingProductDetail>(d => d.ProductId == id).SingleOrDefaultAsync(cancellationToken);
+					var oldTiers = await mRepository.GetQueryable<PriceTier>(t => t.ProductId == id).AsNoTracking().ToListAsync(cancellationToken);
+					var before = ProductPriceHistory.Prices.Of(row.Price, detail?.PriceNotSet == true, oldTiers);
 					Apply(row, request);
+					if (detail is { PriceNotSet: true } && row.Price > 0) detail.PriceNotSet = false;
 					// A change of the tiers alone must still update the product row, so its LatestUpdate (the trigger) moves.
 					db.Entry(row).Property(p => p.Name).IsModified = true;
 					// The unique index is not deferrable, so the old tiers go first (set-based), then the new ones are added.
@@ -120,6 +128,7 @@ namespace api_server.BillingManagement
 					row.Tiers = NewTiers(request);
 					foreach (var t in row.Tiers) t.ProductId = row.Id;
 					foreach (var t in row.Tiers) mRepository.Create(t);
+					ProductPriceHistory.Add(mRepository, row.Id, userId, mTime.GetUtcNow().UtcDateTime, before, ProductPriceHistory.Prices.Of(row.Price, detail?.PriceNotSet == true, row.Tiers));
 					await mRepository.SaveAsync(cancellationToken);
 					await transaction.CommitAsync(cancellationToken);
 					saved = row;
@@ -170,7 +179,8 @@ namespace api_server.BillingManagement
 			string? vendorName = null;
 			if (row.VendorCompanyId is { } vendorId)
 				vendorName = await mRepository.GetQueryable<Company>(c => c.Id == vendorId).AsNoTracking().Select(c => c.Name).SingleOrDefaultAsync(cancellationToken);
-			return ProductRules.ToDto(row, vendorName, row.Tiers);
+			var priceNotSet = await mRepository.GetQueryable<BillingProductDetail>(d => d.ProductId == row.Id && d.PriceNotSet).AnyAsync(cancellationToken);
+			return ProductRules.ToDto(row, vendorName, row.Tiers, priceNotSet);
 		}
 
 		private readonly IRepository mRepository;
