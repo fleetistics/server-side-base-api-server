@@ -8,7 +8,7 @@ namespace api_server.BillingManagement
 {
 	public interface IPurchaseInvoicesService
 	{
-		/// <summary>One page of the caller's visible invoices with the KPI figures. Empty for the public company.</summary>
+		/// <summary>One page of the caller's visible invoices with the KPI figures.</summary>
 		Task<PurchaseInvoiceListDto> ListAsync(int companyId, PurchaseInvoiceListQuery query, CancellationToken cancellationToken);
 
 		/// <summary>InvoiceNotFound on failure (also another buyer's invoice, a draft and a never-issued void invoice).</summary>
@@ -71,8 +71,6 @@ namespace api_server.BillingManagement
 		{
 			var page = query.Page;
 			var pageSize = query.PageSize;
-			if (companyId == CompanyConsts.PublicCompanyId)
-				return new PurchaseInvoiceListDto { Items = [], TotalMatching = 0, Page = page, PageSize = pageSize, Summary = new PurchaseInvoiceSummaryDto { BalanceDue = 0m, PastDueAmount = 0m, PastDueCount = 0, PaidThisYear = 0m } };
 			var invoices = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible);
 			if (query.SellerCompanyId != null) invoices = invoices.Where(d => d.SellerCompanyId == query.SellerCompanyId);
 			// Query 1: the visible invoices, narrow.
@@ -123,7 +121,6 @@ namespace api_server.BillingManagement
 
 		public async Task<PurchaseResult<PurchaseInvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return PurchaseResult<PurchaseInvoiceDto>.Fail(PurchaseOutcome.InvoiceNotFound);
 			var h = await (from d in Documents().Where(d => d.Id == id && d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible)
 						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
 						   join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id

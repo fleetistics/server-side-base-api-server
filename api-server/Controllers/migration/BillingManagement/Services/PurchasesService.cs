@@ -14,7 +14,7 @@ namespace api_server.BillingManagement
 		/// <summary>Whether the caller's company is a seller, and the sellers it buys from (also when the caller's company is suspended or archived).</summary>
 		Task<PurchaseContextDto> GetContextAsync(int companyId, CancellationToken cancellationToken);
 
-		/// <summary>The caller's visible quotes, newest first, with the KPI counts. Empty for the public company.</summary>
+		/// <summary>The caller's visible quotes, newest first, with the KPI counts.</summary>
 		Task<PurchaseQuoteListDto> ListQuotesAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken);
 
 		/// <summary>QuoteNotFound on failure (also another buyer's quote and a draft that is not the buyer's own request).</summary>
@@ -57,7 +57,6 @@ namespace api_server.BillingManagement
 
 		public async Task<PurchaseContextDto> GetContextAsync(int companyId, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return new PurchaseContextDto { IsSeller = false, Sellers = [] };
 			// Query 1: is the company a seller. Query 2: its book rows with the seller's name.
 			var isSeller = await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
 			var sellers = await (from a in mRepository.GetQueryable<CompanyAccount>(a => a.CompanyId == companyId).AsNoTracking()
@@ -86,7 +85,6 @@ namespace api_server.BillingManagement
 
 		public async Task<PurchaseQuoteListDto> ListQuotesAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return new PurchaseQuoteListDto { Items = [], Summary = new PurchaseQuoteSummaryDto { AwaitingResponse = 0, Accepted = 0, Total = 0 } };
 			var quotes = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.QuoteVisible);
 			if (sellerCompanyId != null) quotes = quotes.Where(d => d.SellerCompanyId == sellerCompanyId);
 			// Query 1: the rows with the seller's name and the order made from the quote.
@@ -125,7 +123,6 @@ namespace api_server.BillingManagement
 
 		public async Task<PurchaseResult<PurchaseQuoteDto>> GetQuoteAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return PurchaseResult<PurchaseQuoteDto>.Fail(PurchaseOutcome.QuoteNotFound);
 			// Query 1: the header, only when it is the caller's and visible.
 			var h = await (from d in Documents().Where(d => d.Id == id && d.BuyerCompanyId == companyId).Where(PurchaseRules.QuoteVisible)
 						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
@@ -178,7 +175,6 @@ namespace api_server.BillingManagement
 
 		public async Task<PurchaseOrderListDto> ListOrdersAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return new PurchaseOrderListDto { Items = [], Summary = new PurchaseOrderSummaryDto { Open = 0, Completed = 0, SpendYtd = 0m } };
 			var orders = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.OrderVisible);
 			if (sellerCompanyId != null) orders = orders.Where(d => d.SellerCompanyId == sellerCompanyId);
 			// Query 1: the orders with the seller's name, the quote number and the invoice, which counts only once it is issued.
@@ -208,7 +204,6 @@ namespace api_server.BillingManagement
 
 		public async Task<PurchaseResult<PurchaseOrderDto>> GetOrderAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return PurchaseResult<PurchaseOrderDto>.Fail(PurchaseOutcome.OrderNotFound);
 			var h = await (from d in Documents().Where(d => d.Id == id && d.BuyerCompanyId == companyId).Where(PurchaseRules.OrderVisible)
 						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
 						   join q in Documents() on d.SourceQuoteId equals (int?)q.Id
