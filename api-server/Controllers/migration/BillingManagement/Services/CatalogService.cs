@@ -12,8 +12,6 @@ namespace api_server.BillingManagement
 	public enum CatalogOutcome
 	{
 		Done,
-		/// <summary>400 <c>NoCompany</c>.</summary>
-		NoCompany,
 		/// <summary>400 <c>ValidationFailed</c> with field errors.</summary>
 		Invalid,
 		/// <summary>404 <c>ProductNotFound</c> (also another company's).</summary>
@@ -37,7 +35,7 @@ namespace api_server.BillingManagement
 
 	public interface ICatalogService
 	{
-		/// <summary>The company's sections in order and all its products with their details. Empty for the public company.</summary>
+		/// <summary>The company's sections in order and all its products with their details.</summary>
 		Task<CatalogDto> GetAsync(int companyId, CancellationToken cancellationToken);
 		/// <summary>Null when the company has no such product.</summary>
 		Task<CatalogPriceHistoryDto?> HistoryAsync(int companyId, int id, CancellationToken cancellationToken);
@@ -65,14 +63,12 @@ namespace api_server.BillingManagement
 
 		public async Task<CatalogDto> GetAsync(int companyId, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return new CatalogDto { Sections = [], Items = [] };
 			return new CatalogDto { Sections = await SectionsAsync(companyId, cancellationToken), Items = await ItemsAsync(companyId, null, cancellationToken) };
 		}
 
 		public async Task<CatalogPriceHistoryDto?> HistoryAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId
-				|| !await mRepository.GetQueryable<Product>(p => p.Id == id && p.SellerCompanyId == companyId).AnyAsync(cancellationToken)) return null;
+			if (!await mRepository.GetQueryable<Product>(p => p.Id == id && p.SellerCompanyId == companyId).AnyAsync(cancellationToken)) return null;
 			var changes = mRepository.GetQueryable<BillingProductPriceChange>(c => c.ProductId == id).AsNoTracking();
 			var rows = await (from c in changes
 							  join u0 in mRepository.GetQueryable<User>().AsNoTracking() on c.UserId equals u0.Id into users
@@ -98,7 +94,6 @@ namespace api_server.BillingManagement
 
 		private async Task<CatalogResult<CatalogItemDto>> SaveAsync(int companyId, int userId, int? id, CatalogItemWriteDto d, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return CatalogResult<CatalogItemDto>.Fail(CatalogOutcome.NoCompany);
 			var savedId = 0;
 			try
 			{
@@ -234,7 +229,6 @@ namespace api_server.BillingManagement
 
 		public async Task<CatalogResult<CatalogItemDto>> SetActiveAsync(int companyId, int id, CatalogActiveDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return CatalogResult<CatalogItemDto>.Fail(CatalogOutcome.NoCompany);
 			try
 			{
 				var outcome = await StockTransactions.RunAsync<CatalogOutcome>(mRepository, async () =>
@@ -259,7 +253,6 @@ namespace api_server.BillingManagement
 
 		public async Task<CatalogResult<List<CatalogSectionDto>>> SaveSectionsAsync(int companyId, CatalogSectionsSaveDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return CatalogResult<List<CatalogSectionDto>>.Fail(CatalogOutcome.NoCompany);
 			var rows = request.Sections ?? [];
 			var removed = request.Removed ?? [];
 			var errors = new Dictionary<string, string[]>();

@@ -7,7 +7,7 @@ namespace api_server.BillingManagement
 	/// <summary>
 	/// The catalog a company sells from: its products with sections, cost and delivery details. Any member of the company may read and write; every query is scoped to the CompanyId
 	/// of the token. These are the only endpoints that return a product's cost.
-	/// Errors: 400 <c>ValidationFailed</c>, 400 <c>NoCompany</c>, 404 <c>ProductNotFound</c>, 409 <c>ProductChanged</c>, <c>SkuTaken</c>, <c>SectionsChanged</c>, <c>SectionInUse</c>.
+	/// Errors: 400 <c>ValidationFailed</c>, 404 <c>ProductNotFound</c>, 409 <c>ProductChanged</c>, <c>SkuTaken</c>, <c>SectionsChanged</c>, <c>SectionInUse</c>.
 	/// </summary>
 	public class CatalogController : AuthAPIController
 	{
@@ -72,7 +72,6 @@ namespace api_server.BillingManagement
 
 		private ObjectResult Failure(CatalogOutcome outcome, Dictionary<string, string[]>? errors, string? section) => outcome switch
 		{
-			CatalogOutcome.NoCompany => Fail(StatusCodes.Status400BadRequest, nameof(CatalogOutcome.NoCompany), "You are not in a company."),
 			CatalogOutcome.Invalid => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the marked fields.", errors!),
 			CatalogOutcome.ItemNotFound => Fail(StatusCodes.Status404NotFound, "ProductNotFound", "There is no such product."),
 			CatalogOutcome.ItemChanged => Fail(StatusCodes.Status409Conflict, "ProductChanged", "Someone else changed this item."),
