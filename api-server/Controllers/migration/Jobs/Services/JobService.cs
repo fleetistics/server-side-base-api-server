@@ -172,7 +172,8 @@ namespace api_server.Jobs
 				if (to == JobStep.OnHold && note == null) return JobResult<JobDto>.Field("Note", "Say why it is on hold.");
 
 				string? schedule = null;
-				if (to == JobStep.Scheduled)
+				// Several steps may be taken at once, so every step that needs a plan asks for it, not Scheduled alone.
+				if (JobSteps.NeedsSchedule(to))
 				{
 					var date = d.PlannedDate ?? job.PlannedDate;
 					var at = d.PlannedTime ?? job.PlannedTime;
@@ -185,7 +186,8 @@ namespace api_server.Jobs
 					job.PlannedDate = date;
 					job.PlannedTime = at;
 					job.AssigneeUserId = who;
-					schedule = string.Create(CultureInfo.InvariantCulture, $"{date:yyyy-MM-dd} {at:HH:mm}");
+					if (d.PlannedDate != null || d.PlannedTime != null || d.AssigneeUserId != null)
+						schedule = string.Create(CultureInfo.InvariantCulture, $"{date:yyyy-MM-dd} {at:HH:mm}");
 				}
 				if (JobSteps.IsSide(to))
 				{

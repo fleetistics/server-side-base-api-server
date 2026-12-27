@@ -220,7 +220,7 @@ namespace api_server.Jobs
 		public short StepId { get; set; }
 		/// <summary>The reason of a hold (required); an optional note otherwise.</summary>
 		public string? Note { get; set; }
-		/// <summary>With a move to Scheduled; what is left out stays as it is.</summary>
+		/// <summary>With a move to Scheduled, Dispatched, En route or On site; what is left out stays as it is.</summary>
 		public DateOnly? PlannedDate { get; set; }
 		public TimeOnly? PlannedTime { get; set; }
 		public int? AssigneeUserId { get; set; }
