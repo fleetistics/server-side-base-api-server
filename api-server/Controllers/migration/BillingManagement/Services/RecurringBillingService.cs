@@ -13,13 +13,16 @@ namespace api_server.BillingManagement
 		/// <summary>Called by the order's complete, inside its transaction: one charge for every recurring line of the order, starting in <paramref name="startMonth"/>. The unique OrderLineId index is the backstop.</summary>
 		Task CreateChargesAsync(int sellerCompanyId, int orderId, DateOnly startMonth, CancellationToken cancellationToken);
 
-		/// <summary>Bills one month for at most 200 buyers. Invalid (Month) or NoCompany on failure.</summary>
+		/// <summary>Bills one month for at most 200 buyers. Invalid (Month) on failure.</summary>
 		Task<InvoiceResult<RecurringRunResultDto>> RunAsync(int companyId, int userId, RecurringRunDto request, CancellationToken cancellationToken);
+
+		/// <summary>The invoices a run of that month would make now, for at most 200 buyers. Writes nothing and takes no number. Invalid (Month) on failure.</summary>
+		Task<InvoiceResult<RecurringPreviewDto>> PreviewAsync(int companyId, DateOnly month, CancellationToken cancellationToken);
 
 		/// <summary>OrderNotFound on failure.</summary>
 		Task<InvoiceResult<List<RecurringChargeDto>>> ListChargesAsync(int companyId, int orderId, CancellationToken cancellationToken);
 
-		/// <summary>Stop takes effect from the current month. NoCompany, ChargeNotFound or ChargeStatusChanged on failure.</summary>
+		/// <summary>Stop takes effect from the current month. ChargeNotFound or ChargeStatusChanged on failure.</summary>
 		Task<InvoiceResult<RecurringChargeDto>> StopAsync(int companyId, int chargeId, CancellationToken cancellationToken);
 
 		Task<InvoiceResult<RecurringChargeDto>> ResumeAsync(int companyId, int chargeId, CancellationToken cancellationToken);
@@ -27,7 +30,8 @@ namespace api_server.BillingManagement
 
 	/// <summary>
 	/// Recurring billing: a charge per recurring line of a completed order, and the run that turns the due charges of one month into draft invoices, one per buyer. A month of a charge is claimed once
-	/// (unique (ChargeId, Month)); one seller's runs queue on the INV counter row, so a second run meets the first's committed claims and creates nothing. One call bills at most 200 buyers and
+	/// (unique (ChargeId, Month)).
+	/// A sales plan (see <see cref="SalesBilling"/>) is billed on an invoice of its own, with its first days and any month not billed earlier. One seller's runs queue on the INV counter row, so a second run meets the first's committed claims and creates nothing. One call bills at most 200 buyers and
 	/// the caller repeats it while HasMore: there is no background service, and a stopped or failed run is safe to start again.
 	/// </summary>
 	public sealed class RecurringBillingService : IRecurringBillingService
@@ -58,91 +62,236 @@ namespace api_server.BillingManagement
 		private IQueryable<BillingRecurringCharge> DueCharges(int companyId, DateOnly month) =>
 			mRepository.GetQueryable<BillingRecurringCharge>(c => c.SellerCompanyId == companyId && c.StartMonth <= month && (c.StoppedFrom == null || c.StoppedFrom > month));
 
+		private bool IsAfterToday(DateOnly month, DateOnly today) => month > DocumentRules.FirstOfMonth(today);
+
+		private static InvoiceResult<T> MonthRefused<T>() => InvoiceResult<T>.Fail(InvoiceOutcome.Invalid, new Dictionary<string, string[]> { ["Month"] = ["Month must not be after the current month."] });
+
+		private async Task<DateOnly> TodayAsync(int companyId, CancellationToken cancellationToken) =>
+			CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _);
+
+		/// <summary>The due, unclaimed charges of older plans: every charge that is not a sales plan.</summary>
+		private IQueryable<BillingRecurringCharge> OlderDue(int companyId, DateOnly month)
+		{
+			var claims = mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.Month == month);
+			var sales = mRepository.GetQueryable<BillingSalesLine>();
+			return DueCharges(companyId, month).Where(c => !claims.Any(m => m.ChargeId == c.Id) && !sales.Any(s => s.LineId == c.OrderLineId));
+		}
+
+		private sealed record BuyerBook(bool TaxExempt, short? PaymentTermId);
+
+		/// <summary>Who has something due: the buyers of older plans and the buyers of sales plans, one batch over both.</summary>
+		private async Task<(List<int> Batch, HashSet<int> Older, List<SalesBilling.Due> Sales, bool HasMore)> BuyersAsync(int companyId, DateOnly month, CancellationToken cancellationToken)
+		{
+			var older = (await OlderDue(companyId, month).Select(c => c.BuyerCompanyId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+			var sales = await SalesBilling.DueAsync(mRepository, companyId, month, 0, cancellationToken);
+			var all = older.Union(sales.Select(d => d.BuyerCompanyId)).Order().ToList();
+			return (all.Take(InvoiceLimits.RecurringBatch).ToList(), older, sales, all.Count > InvoiceLimits.RecurringBatch);
+		}
+
+		private async Task<Dictionary<int, BuyerBook>> BooksAsync(int companyId, List<int> buyers, CancellationToken cancellationToken) =>
+			buyers.Count == 0 ? [] : await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && buyers.Contains(a.CompanyId)).AsNoTracking()
+				.Select(a => new { a.CompanyId, a.TaxExempt, a.PaymentTermId }).ToDictionaryAsync(a => a.CompanyId, a => new BuyerBook(a.TaxExempt, a.PaymentTermId), cancellationToken);
+
+		// One line per charge of an older plan, quantity 1 at the monthly amount (exact); the description keeps the quantity and unit.
+		private static List<BillingDocumentLine> OlderLines(List<BillingRecurringCharge> charges) => charges.Select((c, i) => new BillingDocumentLine
+		{
+			Position = i + 1, ProductId = c.ProductId, Sku = c.Sku, Name = c.Name, Description = SalesBilling.Describe(c), Unit = "month", Quantity = 1m, UnitPrice = c.MonthlyAmount, LineAmount = c.MonthlyAmount, IsRecurring = false,
+		}).ToList();
+
+		private static DocumentRules.DocumentTotals TotalsOf(IEnumerable<BillingDocumentLine> lines, decimal taxRate) =>
+			DocumentRules.Totals(lines.Select(l => new DocumentRules.MoneyLine(l.LineAmount, false, l.Unit)).ToList(), 0m, 0m, taxRate);
+
+		private BillingDocument Draft(int companyId, int userId, string number, int buyerId, IEnumerable<BillingRecurringCharge> charges, List<BillingDocumentLine> lines, decimal taxRate, short termId, DateOnly today, DateOnly month, DateTime now)
+		{
+			var totals = TotalsOf(lines, taxRate);
+			return new BillingDocument
+			{
+				SellerCompanyId = companyId, DocumentTypeId = BillingDocumentType.Invoice, ContextId = BillingDocumentContext.Platform, Number = number, StatusId = BillingDocumentStatus.Draft,
+				BuyerCompanyId = buyerId, BuyerContactUserId = charges.OrderByDescending(c => c.OrderId).Select(c => c.BuyerContactUserId).FirstOrDefault(), IssueDate = today, TaxRate = taxRate,
+				Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total, RecurringMonthly = 0m,
+				CreatedByUserId = userId, CreationDate = now, DiscountPercent = 0m, DiscountAmount = 0m, ShippingCost = 0m, PaymentTermId = termId, BilledMonth = month, Lines = lines,
+			};
+		}
+
+		/// <summary>The claims of full months. The unique (ChargeId, Month) index is the backstop: a month claimed meanwhile is not returned, and then nothing is committed.</summary>
+		private async Task<bool> ClaimAsync(int[] chargeIds, DateOnly[] months, int invoiceId, CancellationToken cancellationToken)
+		{
+			if (chargeIds.Length == 0) return true;
+			var claimed = await mRepository.DbContext.Database.SqlQuery<int>($"""
+				INSERT INTO bill_recurring_charge_month ("ChargeId", "Month", "InvoiceId")
+				SELECT unnest({chargeIds}), unnest({months}), {invoiceId}
+				ON CONFLICT DO NOTHING
+				RETURNING "ChargeId" AS "Value"
+				""").ToListAsync(cancellationToken);
+			return claimed.Count == chargeIds.Length;
+		}
+
+		/// <summary>The first days billed: their rows and the mark on the order line. False when another invoice has one of them.</summary>
+		private async Task<bool> ClaimFirstDaysAsync(List<SalesBilling.Line> first, IReadOnlyDictionary<int, BillingRecurringCharge> charges, int invoiceId, CancellationToken cancellationToken)
+		{
+			if (first.Count == 0) return true;
+			var ids = first.Select(l => l.Item.ChargeId).ToArray();
+			var from = first.Select(l => l.Item.From).ToArray();
+			var to = first.Select(l => l.To).ToArray();
+			var amounts = first.Select(l => l.Document.LineAmount).ToArray();
+			var claimed = await mRepository.DbContext.Database.SqlQuery<int>($"""
+				INSERT INTO bill_recurring_first_days ("ChargeId", "InvoiceId", "FromDate", "ToDate", "Amount")
+				SELECT unnest({ids}), {invoiceId}, unnest({from}), unnest({to}), unnest({amounts})
+				ON CONFLICT DO NOTHING
+				RETURNING "ChargeId" AS "Value"
+				""").ToListAsync(cancellationToken);
+			if (claimed.Count != ids.Length) return false;
+			var lineIds = ids.Select(id => charges[id].OrderLineId).ToList();
+			await mRepository.GetQueryable<BillingOrderLineProgress>(p => lineIds.Contains(p.LineId)).ExecuteUpdateAsync(s => s.SetProperty(p => p.FirstDaysBilled, true), cancellationToken);
+			return true;
+		}
+
+		/// <summary>One buyer's draft in one transaction; null when nothing was left to bill or another run had part of it, and then nothing is written. Returns the number of charges billed.</summary>
+		private async Task<int?> InTransactionAsync(Func<Task<int?>> work, CancellationToken cancellationToken)
+		{
+			var db = mRepository.DbContext;
+			int? billed = null;
+			await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+			{
+				db.ChangeTracker.Clear();
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				billed = await work();
+				// Leaving without a commit rolls the number back too.
+				if (billed != null) await transaction.CommitAsync(cancellationToken);
+			});
+			db.ChangeTracker.Clear();
+			return billed;
+		}
+
+		private async Task SaveDraftAsync(BillingDocument doc, CancellationToken cancellationToken)
+		{
+			mRepository.Create(doc);
+			await mRepository.SaveAsync(cancellationToken);
+		}
+
+		private async Task SaveCreatedAsync(int invoiceId, int userId, DateTime now, CancellationToken cancellationToken)
+		{
+			mRepository.Create(new BillingDocumentEvent { DocumentId = invoiceId, EventTypeId = BillingDocumentEventType.Created, UserId = userId, CreationDate = now });
+			await mRepository.SaveAsync(cancellationToken);
+		}
+
 		public async Task<InvoiceResult<RecurringRunResultDto>> RunAsync(int companyId, int userId, RecurringRunDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<RecurringRunResultDto>.Fail(InvoiceOutcome.NoCompany);
-			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
-			var today = CompanyToday.In(zone, mTime.GetUtcNow(), out _);
+			var today = await TodayAsync(companyId, cancellationToken);
 			var month = DocumentRules.FirstOfMonth(request.Month);
-			if (month > DocumentRules.FirstOfMonth(today)) return InvoiceResult<RecurringRunResultDto>.Fail(InvoiceOutcome.Invalid, new Dictionary<string, string[]> { ["Month"] = ["Month must not be after the current month."] });
+			if (IsAfterToday(month, today)) return MonthRefused<RecurringRunResultDto>();
 			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			var now = mTime.GetUtcNow().UtcDateTime;
 
-			// Reads without a lock. The buyers that still have a due, unclaimed charge (one more than a batch, to know if there are more), and the due charges that already have their claim.
+			// Reads without a lock. Who has something due, and the due charges that already have their claim.
 			var claims = mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.Month == month);
-			var buyerIds = await DueCharges(companyId, month).Where(c => !claims.Any(m => m.ChargeId == c.Id)).Select(c => c.BuyerCompanyId).Distinct().OrderBy(b => b).Take(InvoiceLimits.RecurringBatch + 1).ToListAsync(cancellationToken);
 			var alreadyBilled = await DueCharges(companyId, month).CountAsync(c => claims.Any(m => m.ChargeId == c.Id), cancellationToken);
-			var batch = buyerIds.Take(InvoiceLimits.RecurringBatch).ToList();
-			var books = batch.Count == 0 ? [] : await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && batch.Contains(a.CompanyId)).AsNoTracking()
-				.Select(a => new { a.CompanyId, a.TaxExempt, a.PaymentTermId }).ToDictionaryAsync(a => a.CompanyId, cancellationToken);
+			var (batch, older, sales, hasMore) = await BuyersAsync(companyId, month, cancellationToken);
+			var books = await BooksAsync(companyId, batch, cancellationToken);
+			short Term(int buyerId) => books.GetValueOrDefault(buyerId)?.PaymentTermId ?? BillingPaymentTerm.Net30;
 
-			var db = mRepository.DbContext;
 			var created = 0;
 			var billed = 0;
-			foreach (var buyerId in batch)
+			// Older plans first.
+			foreach (var buyerId in batch.Where(older.Contains))
 			{
-				var done = false;
-				var billedHere = 0;
-				books.TryGetValue(buyerId, out var book);
-				var termId = book?.PaymentTermId ?? BillingPaymentTerm.Net30;
-				var taxRate = book is { TaxExempt: true } ? 0m : rate;
-				await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+				var taxRate = books.GetValueOrDefault(buyerId) is { TaxExempt: true } ? 0m : rate;
+				var count = await InTransactionAsync(async () =>
 				{
-					db.ChangeTracker.Clear();
-					done = false;
-					billedHere = 0;
-					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 					// (1) The INV counter row: it serialises this seller's runs. (2) Then the buyer's due, unclaimed charges again: whatever a parallel run committed meanwhile is seen now.
 					var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
-					var charges = await DueCharges(companyId, month).Where(c => c.BuyerCompanyId == buyerId && !claims.Any(m => m.ChargeId == c.Id)).AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
-					if (charges.Count == 0) return;   // nothing to bill: leaving without a commit rolls the number back
-					// (3) One line per charge, quantity 1 at the monthly amount (exact); the description keeps the quantity and unit.
-					var lines = charges.Select((c, i) => new BillingDocumentLine
-					{
-						Position = i + 1, ProductId = c.ProductId, Sku = c.Sku, Name = c.Name, Description = Describe(c), Unit = "month", Quantity = 1m, UnitPrice = c.MonthlyAmount, LineAmount = c.MonthlyAmount, IsRecurring = false,
-					}).ToList();
-					var totals = DocumentRules.Totals(lines.Select(l => new DocumentRules.MoneyLine(l.LineAmount, false, l.Unit)).ToList(), 0m, 0m, taxRate);
-					var contact = charges.OrderByDescending(c => c.OrderId).Select(c => c.BuyerContactUserId).FirstOrDefault();
-					var doc = new BillingDocument
-					{
-						SellerCompanyId = companyId, DocumentTypeId = BillingDocumentType.Invoice, ContextId = BillingDocumentContext.Platform, Number = number, StatusId = BillingDocumentStatus.Draft,
-						BuyerCompanyId = buyerId, BuyerContactUserId = contact, IssueDate = today, TaxRate = taxRate, Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total, RecurringMonthly = 0m,
-						CreatedByUserId = userId, CreationDate = now, DiscountPercent = 0m, DiscountAmount = 0m, ShippingCost = 0m, PaymentTermId = termId, BilledMonth = month, Lines = lines,
-					};
-					mRepository.Create(doc);
-					await mRepository.SaveAsync(cancellationToken);
-					// (4) The claims. The unique (ChargeId, Month) index is the backstop: a charge claimed meanwhile is not returned, and then nothing is committed.
+					var charges = await OlderDue(companyId, month).Where(c => c.BuyerCompanyId == buyerId).AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
+					if (charges.Count == 0) return null;
+					var doc = Draft(companyId, userId, number, buyerId, charges, OlderLines(charges), taxRate, Term(buyerId), today, month, now);
+					await SaveDraftAsync(doc, cancellationToken);
 					var ids = charges.Select(c => c.Id).ToArray();
-					var claimed = await db.Database.SqlQuery<int>($"""
-						INSERT INTO bill_recurring_charge_month ("ChargeId", "Month", "InvoiceId")
-						SELECT unnest({ids}), {month}, {doc.Id}
-						ON CONFLICT DO NOTHING
-						RETURNING "ChargeId" AS "Value"
-						""").ToListAsync(cancellationToken);
-					if (claimed.Count != ids.Length) return;
-					mRepository.Create(new BillingDocumentEvent { DocumentId = doc.Id, EventTypeId = BillingDocumentEventType.Created, UserId = userId, CreationDate = now });
-					await mRepository.SaveAsync(cancellationToken);
-					await transaction.CommitAsync(cancellationToken);
-					done = true;
-					billedHere = ids.Length;
-				});
-				db.ChangeTracker.Clear();
-				if (done) { created++; billed += billedHere; }
+					if (!await ClaimAsync(ids, ids.Select(_ => month).ToArray(), doc.Id, cancellationToken)) return null;
+					await SaveCreatedAsync(doc.Id, userId, now, cancellationToken);
+					return ids.Length;
+				}, cancellationToken);
+				if (count is { } n) { created++; billed += n; }
 			}
+
+			// Then sales plans, on an invoice of their own without tax: the signed quote shows none on monthly amounts.
+			var salesBuyers = sales.Select(d => d.BuyerCompanyId).ToHashSet();
+			foreach (var buyerId in batch.Where(salesBuyers.Contains))
+			{
+				var count = await InTransactionAsync(async () =>
+				{
+					// (1) The INV counter row. (2) The buyer's charges, locked in Id order: a stop, a void or a fulfilment step waits or is seen. (3) What is due, read again.
+					var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
+					var charges = (await mRepository.DbContext.Set<BillingRecurringCharge>()
+						.FromSql($"SELECT * FROM bill_recurring_charge WHERE \"SellerCompanyId\" = {companyId} AND \"BuyerCompanyId\" = {buyerId} ORDER BY \"Id\" FOR UPDATE")
+						.AsNoTracking().ToListAsync(cancellationToken)).ToDictionary(c => c.Id);
+					// A plan made after the lock is left for the next run.
+					var due = (await SalesBilling.DueAsync(mRepository, companyId, month, buyerId, cancellationToken)).Where(d => charges.ContainsKey(d.ChargeId)).ToList();
+					if (due.Count == 0) return null;
+					var lines = SalesBilling.Lines(charges, due, month);
+					var billedCharges = due.Select(d => d.ChargeId).Distinct().Select(id => charges[id]).ToList();
+					var doc = Draft(companyId, userId, number, buyerId, billedCharges, lines.Select(l => l.Document).ToList(), 0m, Term(buyerId), today, month, now);
+					await SaveDraftAsync(doc, cancellationToken);
+					var months = lines.Where(l => !l.Item.IsFirstDays).ToList();
+					if (!await ClaimAsync(months.Select(l => l.Item.ChargeId).ToArray(), months.Select(l => l.Item.From).ToArray(), doc.Id, cancellationToken)) return null;
+					if (!await ClaimFirstDaysAsync(lines.Where(l => l.Item.IsFirstDays).ToList(), charges, doc.Id, cancellationToken)) return null;
+					await SaveCreatedAsync(doc.Id, userId, now, cancellationToken);
+					return billedCharges.Count;
+				}, cancellationToken);
+				if (count is { } n) { created++; billed += n; }
+			}
+
 			return InvoiceResult<RecurringRunResultDto>.Ok(new RecurringRunResultDto
 			{
 				Month = month, InvoicesCreated = created, ChargesBilled = billed, ChargesAlreadyBilled = alreadyBilled,
 				// A call that created nothing never says "more": the caller's loop cannot spin.
-				HasMore = buyerIds.Count > InvoiceLimits.RecurringBatch && created > 0,
+				HasMore = hasMore && created > 0,
 			});
 		}
 
-		private static string Describe(BillingRecurringCharge c) =>
-			$"{c.Quantity:0.##} × {c.Unit}" + (c.Unit.Trim().EndsWith("/yr", StringComparison.OrdinalIgnoreCase) ? ", 1/12 of yearly" : "");
+		public async Task<InvoiceResult<RecurringPreviewDto>> PreviewAsync(int companyId, DateOnly requested, CancellationToken cancellationToken)
+		{
+			var today = await TodayAsync(companyId, cancellationToken);
+			var month = DocumentRules.FirstOfMonth(requested);
+			if (IsAfterToday(month, today)) return MonthRefused<RecurringPreviewDto>();
+			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
+			var (batch, older, sales, hasMore) = await BuyersAsync(companyId, month, cancellationToken);
+			var books = await BooksAsync(companyId, batch, cancellationToken);
+
+			var olderCharges = await OlderDue(companyId, month).Where(c => batch.Contains(c.BuyerCompanyId)).AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
+			var salesDue = sales.Where(d => batch.Contains(d.BuyerCompanyId)).ToList();
+			var salesIds = salesDue.Select(d => d.ChargeId).Distinct().ToList();
+			var salesCharges = salesIds.Count == 0 ? [] : await mRepository.GetQueryable<BillingRecurringCharge>(c => salesIds.Contains(c.Id) && c.SellerCompanyId == companyId).AsNoTracking().ToDictionaryAsync(c => c.Id, cancellationToken);
+			var orderIds = olderCharges.Concat(salesCharges.Values).Select(c => c.OrderId).Distinct().ToList();
+			var numbers = orderIds.Count == 0 ? [] : await mRepository.GetQueryable<BillingDocument>(d => orderIds.Contains(d.Id) && d.SellerCompanyId == companyId).AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Number, cancellationToken);
+			var names = batch.Count == 0 ? [] : await mRepository.GetQueryable<Company>(c => batch.Contains(c.Id)).AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+
+			RecurringPreviewInvoiceDto Invoice(int buyerId, IEnumerable<BillingRecurringCharge> charges, List<RecurringPreviewLineDto> lines, DocumentRules.DocumentTotals totals) => new()
+			{
+				BuyerCompanyId = buyerId, BuyerName = names.GetValueOrDefault(buyerId) ?? "", Lines = lines, Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total,
+				OrderNumbers = charges.Select(c => c.OrderId).Distinct().Order().Select(id => numbers.GetValueOrDefault(id) ?? "").ToList(),
+			};
+			static RecurringPreviewLineDto LineOf(BillingDocumentLine l, bool late, bool first) => new() { Name = l.Name, Description = l.Description, Amount = l.LineAmount, IsLate = late, IsFirstDays = first };
+
+			var invoices = new List<RecurringPreviewInvoiceDto>();
+			foreach (var buyerId in batch)
+			{
+				var mine = older.Contains(buyerId) ? olderCharges.Where(c => c.BuyerCompanyId == buyerId).ToList() : [];
+				if (mine.Count > 0)
+				{
+					var lines = OlderLines(mine);
+					invoices.Add(Invoice(buyerId, mine, lines.Select(l => LineOf(l, false, false)).ToList(), TotalsOf(lines, books.GetValueOrDefault(buyerId) is { TaxExempt: true } ? 0m : rate)));
+				}
+				var due = salesDue.Where(d => d.BuyerCompanyId == buyerId).ToList();
+				if (due.Count > 0)
+				{
+					var lines = SalesBilling.Lines(salesCharges, due, month);
+					invoices.Add(Invoice(buyerId, due.Select(d => d.ChargeId).Distinct().Select(id => salesCharges[id]), lines.Select(l => LineOf(l.Document, l.IsLate, l.Item.IsFirstDays)).ToList(), TotalsOf(lines.Select(l => l.Document), 0m)));
+				}
+			}
+			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { Month = month, Invoices = invoices, HasMore = hasMore });
+		}
 
 		public async Task<InvoiceResult<List<RecurringChargeDto>>> ListChargesAsync(int companyId, int orderId, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<List<RecurringChargeDto>>.Fail(InvoiceOutcome.OrderNotFound);
 			if (!await mRepository.GetQueryable<BillingDocument>(d => d.Id == orderId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Order).AnyAsync(cancellationToken))
 				return InvoiceResult<List<RecurringChargeDto>>.Fail(InvoiceOutcome.OrderNotFound);
 			// Query 1: the charges. Query 2: the last billed month of each, one grouped read of the claims.
@@ -161,26 +310,63 @@ namespace api_server.BillingManagement
 
 		public async Task<InvoiceResult<RecurringChargeDto>> StopAsync(int companyId, int chargeId, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<RecurringChargeDto>.Fail(InvoiceOutcome.NoCompany);
-			var charge = await mRepository.GetQueryable<BillingRecurringCharge>(c => c.Id == chargeId && c.SellerCompanyId == companyId).AsNoTracking().Select(c => new { c.StartMonth }).FirstOrDefaultAsync(cancellationToken);
-			if (charge == null) return InvoiceResult<RecurringChargeDto>.Fail(InvoiceOutcome.ChargeNotFound);
-			var today = CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _);
 			// D-6: no billing from the current month on; claims already made stay. Never before the start month (the check requires StoppedFrom >= StartMonth).
-			var from = DocumentRules.FirstOfMonth(today);
-			if (from < charge.StartMonth) from = charge.StartMonth;
-			var rows = await mRepository.GetQueryable<BillingRecurringCharge>(c => c.Id == chargeId && c.SellerCompanyId == companyId && c.StoppedFrom == null)
-				.ExecuteUpdateAsync(s => s.SetProperty(c => c.StoppedFrom, (DateOnly?)from), cancellationToken);
-			if (rows != 1) return InvoiceResult<RecurringChargeDto>.Fail(InvoiceOutcome.ChargeStatusChanged);
-			return InvoiceResult<RecurringChargeDto>.Ok((await ReadAsync(companyId, chargeId, cancellationToken))!);
+			var current = DocumentRules.FirstOfMonth(await TodayAsync(companyId, cancellationToken));
+			return await ChangeAsync(companyId, chargeId, async (charge, isSalesPlan) =>
+			{
+				if (charge.StoppedFrom != null) return false;
+				charge.StoppedFrom = current < charge.StartMonth ? charge.StartMonth : current;
+				// A sales plan also gets a pause from the real current month, so that the stopped months are never caught up.
+				if (isSalesPlan && !await mRepository.GetQueryable<BillingRecurringPause>(p => p.ChargeId == chargeId && p.ToMonth == null).AnyAsync(cancellationToken))
+					mRepository.Create(new BillingRecurringPause { ChargeId = chargeId, FromMonth = current });
+				return true;
+			}, cancellationToken);
 		}
 
 		public async Task<InvoiceResult<RecurringChargeDto>> ResumeAsync(int companyId, int chargeId, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<RecurringChargeDto>.Fail(InvoiceOutcome.NoCompany);
-			if (!await mRepository.GetQueryable<BillingRecurringCharge>(c => c.Id == chargeId && c.SellerCompanyId == companyId).AnyAsync(cancellationToken)) return InvoiceResult<RecurringChargeDto>.Fail(InvoiceOutcome.ChargeNotFound);
-			var rows = await mRepository.GetQueryable<BillingRecurringCharge>(c => c.Id == chargeId && c.SellerCompanyId == companyId && c.StoppedFrom != null)
-				.ExecuteUpdateAsync(s => s.SetProperty(c => c.StoppedFrom, (DateOnly?)null), cancellationToken);
-			if (rows != 1) return InvoiceResult<RecurringChargeDto>.Fail(InvoiceOutcome.ChargeStatusChanged);
+			var current = DocumentRules.FirstOfMonth(await TodayAsync(companyId, cancellationToken));
+			return await ChangeAsync(companyId, chargeId, async (charge, isSalesPlan) =>
+			{
+				if (charge.StoppedFrom is not { } stoppedFrom) return false;
+				// A plan of a cancelled order is never billed again.
+				var orderId = charge.OrderId;
+				if (isSalesPlan && await mRepository.GetQueryable<BillingDocument>(d => d.Id == orderId && d.StatusId == BillingDocumentStatus.Cancelled).AnyAsync(cancellationToken)) return false;
+				charge.StoppedFrom = null;
+				if (!isSalesPlan) return true;
+				var open = await mRepository.GetQueryable<BillingRecurringPause>(p => p.ChargeId == chargeId && p.ToMonth == null).FirstOrDefaultAsync(cancellationToken);
+				if (open != null)
+				{
+					if (open.FromMonth >= current) await mRepository.GetQueryable<BillingRecurringPause>(p => p.Id == open.Id).ExecuteDeleteAsync(cancellationToken);
+					else open.ToMonth = current;
+				}
+				// Stopped before pauses were recorded: the months since the stop still count as stopped.
+				else if (stoppedFrom < current)
+					mRepository.Create(new BillingRecurringPause { ChargeId = chargeId, FromMonth = stoppedFrom, ToMonth = current });
+				return true;
+			}, cancellationToken);
+		}
+
+		/// <summary>One change of one charge with its row locked, so it cannot cross a run.</summary>
+		private async Task<InvoiceResult<RecurringChargeDto>> ChangeAsync(int companyId, int chargeId, Func<BillingRecurringCharge, bool, Task<bool>> change, CancellationToken cancellationToken)
+		{
+			var db = mRepository.DbContext;
+			var outcome = InvoiceOutcome.Done;
+			await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+			{
+				db.ChangeTracker.Clear();
+				outcome = InvoiceOutcome.Done;
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				var charge = (await db.Set<BillingRecurringCharge>().FromSql($"SELECT * FROM bill_recurring_charge WHERE \"Id\" = {chargeId} AND \"SellerCompanyId\" = {companyId} FOR UPDATE").ToListAsync(cancellationToken)).SingleOrDefault();
+				if (charge == null) { outcome = InvoiceOutcome.ChargeNotFound; return; }
+				var lineId = charge.OrderLineId;
+				var isSalesPlan = await mRepository.GetQueryable<BillingSalesLine>(s => s.LineId == lineId).AnyAsync(cancellationToken);
+				if (!await change(charge, isSalesPlan)) { outcome = InvoiceOutcome.ChargeStatusChanged; return; }
+				await mRepository.SaveAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
+			});
+			db.ChangeTracker.Clear();
+			if (outcome != InvoiceOutcome.Done) return InvoiceResult<RecurringChargeDto>.Fail(outcome);
 			return InvoiceResult<RecurringChargeDto>.Ok((await ReadAsync(companyId, chargeId, cancellationToken))!);
 		}
 

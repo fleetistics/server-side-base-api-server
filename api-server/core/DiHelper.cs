@@ -165,6 +165,7 @@ namespace api_server.core
 				.AddScoped<api_server.BillingManagement.IInvoicesService, api_server.BillingManagement.InvoicesService>()
 				.AddScoped<api_server.BillingManagement.IInvoicePaymentsService, api_server.BillingManagement.InvoicePaymentsService>()
 				.AddScoped<api_server.BillingManagement.IRecurringBillingService, api_server.BillingManagement.RecurringBillingService>()
+				.AddScoped<api_server.BillingManagement.IRemitToService, api_server.BillingManagement.RemitToService>()
 				.AddScoped<api_server.BillingManagement.IStatementsService, api_server.BillingManagement.StatementsService>()
 				.AddScoped<api_server.BillingManagement.IPurchasesService, api_server.BillingManagement.PurchasesService>()
 				.AddScoped<api_server.SalesManagement.IPipelineService, api_server.SalesManagement.PipelineService>()

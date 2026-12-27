@@ -19,8 +19,9 @@ namespace api_server.BillingManagement
 	/// </summary>
 	public sealed class PurchaseSigningService : IPurchaseSigningService
 	{
-		public PurchaseSigningService(IRepository repository, IOrdersService orders, IDiscountRuleService discounts, TimeProvider time)
+		public PurchaseSigningService(IRepository repository, IOrdersService orders, IDiscountRuleService discounts, TimeProvider time, IInvoicesService invoices)
 		{
+			mInvoices = invoices;
 			mRepository = repository;
 			mOrders = orders;
 			mDiscounts = discounts;
@@ -118,6 +119,8 @@ namespace api_server.BillingManagement
 
 				var order = await mOrders.CreateFromSignedQuoteAsync(doc, sales, userId, today, now, cancellationToken);
 				await SalesProgress.ApplyAsync(mRepository, order, await SalesProgress.ItemsAsync(mRepository, order.Id, cancellationToken), userId, now, cancellationToken);
+				// Last: the invoice number's counter row is the last lock a signing takes.
+				await mInvoices.AddSignedOrderDraftAsync(userId, order, today, now, cancellationToken);
 				return SalesOutcome.Done;
 			}, cancellationToken);
 		}
@@ -189,6 +192,7 @@ namespace api_server.BillingManagement
 
 		private readonly IRepository mRepository;
 		private readonly IOrdersService mOrders;
+		private readonly IInvoicesService mInvoices;
 		private readonly IDiscountRuleService mDiscounts;
 		private readonly TimeProvider mTime;
 	}

@@ -145,8 +145,11 @@ namespace api_server.BillingManagement
 				BilledMonth = d0.BilledMonth, IssueDate = d0.IssueDate, DueDate = d0.DueDate, Total = d0.Total, PaidAmount = d0.PaidAmount, WrittenOffAmount = d0.WrittenOffAmount,
 			};
 			var item = ToItem(row, today);
+			// The seller's remit-to, not the caller's.
+			var remitTo = await RemitToReader.ReadAsync(mRepository, d0.SellerCompanyId, cancellationToken);
 			return PurchaseResult<PurchaseInvoiceDto>.Ok(new PurchaseInvoiceDto
 			{
+				RemitTo = remitTo,
 				Id = item.Id, Number = item.Number, SellerCompanyId = item.SellerCompanyId, SellerName = item.SellerName, ShownStatus = item.ShownStatus, SourceKind = item.SourceKind, SourceOrderId = item.SourceOrderId,
 				SourceOrderNumber = item.SourceOrderNumber, BilledMonth = item.BilledMonth, IssueDate = item.IssueDate, DueDate = item.DueDate, Total = item.Total, Balance = item.Balance, DaysPastDue = item.DaysPastDue,
 				BuyerName = d0.BuyerName ?? h.LiveName, BuyerAddress = d0.BuyerAddress, BuyerContactName = d0.BuyerContactName, BuyerContactEmail = d0.BuyerContactEmail, PaymentTermName = h.TermName,

@@ -31,6 +31,8 @@ namespace api_server.BillingManagement
 		public string? ClosedByName { get; set; }
 		/// <summary>The reason of a void or close.</summary>
 		public string? Reason { get; set; }
+		/// <summary>Where the seller is paid by check or bank transfer, as stored now; null when nothing is stored.</summary>
+		public InvoiceRemitToDto? RemitTo { get; set; }
 		public required List<InvoiceLineDto> Lines { get; set; }
 		/// <summary>Newest first.</summary>
 		public required List<InvoicePaymentDto> Payments { get; set; }
