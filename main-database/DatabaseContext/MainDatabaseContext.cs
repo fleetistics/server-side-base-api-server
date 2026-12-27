@@ -58,6 +58,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createFormBuilderModel(modelBuilder);
 			createTimeOffModel(modelBuilder);
 			createKioskModel(modelBuilder);
+			createSupportCasesModel(modelBuilder);
 		}
 	}
 }
