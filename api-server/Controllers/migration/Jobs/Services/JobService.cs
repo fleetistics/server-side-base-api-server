@@ -3,17 +3,23 @@ using api_server.BillingManagement;
 using api_server.Inventory;
 using api_server.Training;
 using db_model.Assets;
+using db_model.Companies;
 using db_model.Jobs;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
 namespace api_server.Jobs
 {
+	/// <summary>A company task another area asks for. Texts longer than the job's columns are cut.</summary>
+	public sealed record CompanyTaskDraft(string Title, string? SiteLabel, string? Scope, DateOnly? PlannedDate, TimeOnly? PlannedTime, int? AssigneeUserId, string EventNote);
+
 	public interface IJobService
 	{
 		Task<JobResult<JobDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<JobResult<JobDto>> UpdateAsync(int companyId, int userId, int id, UpdateJobDto request, CancellationToken cancellationToken);
 		Task<JobResult<JobDto>> MoveAsync(int companyId, int userId, int id, MoveJobDto request, CancellationToken cancellationToken);
+		/// <summary>Makes a scheduled company task with the user as its contact, inside the caller's transaction. Saves.</summary>
+		Task<JobResult<CreatedJobRecordDto>> CreateTaskInTransactionAsync(int companyId, int userId, CompanyTaskDraft draft, CancellationToken cancellationToken);
 	}
 
 	public sealed class JobService(IRepository repository, TimeProvider time) : IJobService
@@ -52,6 +58,30 @@ namespace api_server.Jobs
 				AllowedSteps = JobSteps.AllowedFrom(job.KindId, job.StepId),
 				CanEdit = job.StepId is not (JobStep.Closed or JobStep.Cancelled),
 			});
+		}
+
+		public async Task<JobResult<CreatedJobRecordDto>> CreateTaskInTransactionAsync(int companyId, int userId, CompanyTaskDraft draft, CancellationToken cancellationToken)
+		{
+			if (repository.DbContext.Database.CurrentTransaction == null) throw new InvalidOperationException("CreateTaskInTransactionAsync must be called inside the caller's transaction.");
+			if (await JobSchedule.RefusedAsync(repository, companyId, draft.PlannedDate, draft.PlannedTime, draft.AssigneeUserId, null, cancellationToken) is var (field, message))
+				return JobResult<CreatedJobRecordDto>.Field(field, message);
+			var names = await JobContacts.NamesAsync(repository, [userId], cancellationToken);
+			var company = await repository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => c.Name).SingleAsync(cancellationToken);
+			var now = time.GetUtcNow().UtcDateTime;
+			var job = new Job
+			{
+				CompanyId = companyId, Number = await JobNumbers.NextAsync(repository, companyId, JobCounterKind.Job, cancellationToken), KindId = JobKind.CompanyTask,
+				StepId = JobStep.Scheduled, Title = JobText.Cut(draft.Title, JobLimits.Title)!, ContactUserId = userId,
+				ContactName = JobText.Cut(names.GetValueOrDefault(userId) ?? "Unnamed", JobLimits.Name)!, ContactCompanyId = companyId, CompanyName = JobText.Cut(company, JobLimits.Name),
+				SiteLabel = JobText.Cut(JobText.Clean(draft.SiteLabel), JobLimits.SiteLabel), Scope = JobText.Cut(JobText.Clean(draft.Scope), JobLimits.Scope),
+				AssigneeUserId = draft.AssigneeUserId, PlannedDate = draft.PlannedDate, PlannedTime = draft.PlannedTime, DurationMinutes = JobLimits.DefaultMinutes,
+				CreatedByUserId = userId, CreationDate = now,
+			};
+			repository.Create(job);
+			await repository.SaveAsync(cancellationToken);
+			repository.Create(new JobEvent { JobId = job.Id, TypeId = JobEventType.Created, ToStepId = job.StepId, UserId = userId, Date = now, Note = JobText.Cut(draft.EventNote, JobLimits.Note) });
+			await repository.SaveAsync(cancellationToken);
+			return new(JobOutcome.Done, new CreatedJobRecordDto { Id = job.Id, Number = job.Number });
 		}
 
 		/// <summary>Locks the job row, checks the version, runs the step and raises the version.</summary>

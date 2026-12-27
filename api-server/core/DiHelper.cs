@@ -199,6 +199,8 @@ namespace api_server.core
 				.AddScoped<api_server.Roadside.IRoadsideLogService, api_server.Roadside.RoadsideLogService>()
 				.AddScoped<api_server.Roadside.IRoadsideSettingsService, api_server.Roadside.RoadsideSettingsService>()
 				.AddScoped<api_server.Roadside.RoadsideDelivery>()
+				.AddScoped<api_server.CitizenManager.ICitizenCaseService, api_server.CitizenManager.CitizenCaseService>()
+				.AddScoped<api_server.CitizenManager.ICitizenFilesService, api_server.CitizenManager.CitizenFilesService>()
 				.AddScoped<api_server.AuditLogs.IAuditLogService, api_server.AuditLogs.AuditLogService>()
 				.AddScoped<api_server.DesignComponents.IDesignComponentsService, api_server.DesignComponents.DesignComponentsService>()
 				.AddSingleton<MediaUrlResolver>()
