@@ -11,7 +11,7 @@ namespace api_server.SupportCases
 	/// 400 <c>ValidationFailed</c>, <c>FileRejected</c>; 404 <c>CaseNotFound</c>, <c>CompanyNotFound</c>, <c>FileNotFound</c>, <c>FileMissing</c>; 409
 	/// <c>CaseClosed</c>, <c>CaseChanged</c> (with <c>changed</c> and <c>changedBy</c>), <c>TooManyFiles</c>; 503 <c>FileStorageUnavailable</c>.
 	/// </summary>
-	[TypeFilter(typeof(SiteOwnerOnlyFilter))]
+	[TypeFilter(typeof(SiteOwnerOnlyFilter), Arguments = ["Only the operator can manage support cases."])]
 	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
 	public class SupportCasesAdminController : AuthAPIController
 	{
