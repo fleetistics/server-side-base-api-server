@@ -5193,6 +5193,78 @@ namespace main_database.Migrations
                     b.ToTable("crm_user_info", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.FleetManagement.FleetGroup", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.ToTable("fleet_group", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_fleet_group_color", "\"Color\" IN ('blue', 'green', 'purple', 'orange', 'red', 'yellow', 'pink', 'indigo')");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGroup2CompanyAsset", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FleetGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyAssetId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_fleet_group2company_asset_asset");
+
+                    b.HasIndex("FleetGroupId");
+
+                    b.ToTable("fleet_group2company_asset", (string)null);
+                });
+
             modelBuilder.Entity("db_model.Geocoding.GeocodeReverseCache", b =>
                 {
                     b.Property<long>("Id")
@@ -14160,6 +14232,32 @@ namespace main_database.Migrations
                     b.HasOne("db_model.UserManagement.User", null)
                         .WithOne()
                         .HasForeignKey("db_model.Contacts.UserInfo", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGroup", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetGroup2CompanyAsset", b =>
+                {
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyAssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.FleetManagement.FleetGroup", null)
+                        .WithMany()
+                        .HasForeignKey("FleetGroupId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
