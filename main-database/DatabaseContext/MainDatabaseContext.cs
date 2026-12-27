@@ -50,6 +50,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createPortalAdminDocumentationModel(modelBuilder);
 			createTrainingModel(modelBuilder);
 			createTrainingAssignmentsModel(modelBuilder);
+			createInventoryModel(modelBuilder);
 			createWeatherAlertsModel(modelBuilder);
 			createGeocodingModel(modelBuilder);
 			createAuditLogsModel(modelBuilder);
