@@ -121,6 +121,8 @@ namespace api_server.core
 				.AddScoped<api_server.FleetManagement.IIncidentSharesService, api_server.FleetManagement.IncidentSharesService>()
 				.AddScoped<api_server.FleetManagement.IExpensesService, api_server.FleetManagement.ExpensesService>()
 				.AddScoped<api_server.FleetManagement.IExpenseFilesService, api_server.FleetManagement.ExpenseFilesService>()
+				.AddScoped<api_server.FleetManagement.IFuelTransactionsService, api_server.FleetManagement.FuelTransactionsService>()
+				.AddScoped<api_server.FleetManagement.IFuelImportService, api_server.FleetManagement.FuelImportService>()
 				.AddScoped<api_server.CompanySettings.ICompanySettingsService, api_server.CompanySettings.CompanySettingsService>()
 				.AddScoped<api_server.OrgStructure.IOrgUnitsService, api_server.OrgStructure.OrgUnitsService>()
 				.AddScoped<api_server.OrgStructure.IOrgAssignmentsService, api_server.OrgStructure.OrgAssignmentsService>()
