@@ -7405,6 +7405,219 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.Kiosk.KioskEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<double?>("AccuracyMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<short>("ActionId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsUnusual")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<short?>("NoPhotoReasonId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("OccurredDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PhotoFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("RecordedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RequestKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("StatusByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("StatusDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("StatusNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int?>("TimeOffRequestId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("StatusByUserId");
+
+                    b.HasIndex("TimeOffRequestId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CompanyId", "OccurredDate");
+
+                    b.HasIndex("CompanyId", "RequestKey")
+                        .IsUnique();
+
+                    b.HasIndex("CompanyId", "UserId", "OccurredDate");
+
+                    b.ToTable("kiosk_entry", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_kiosk_entry_action", "\"ActionId\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_kiosk_entry_photo", "(\"PhotoFileName\" IS NULL) <> (\"NoPhotoReasonId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_kiosk_entry_point", "(\"Latitude\" IS NULL AND \"Longitude\" IS NULL) OR (\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL AND \"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180)");
+
+                            t.HasCheckConstraint("CK_kiosk_entry_reason", "\"NoPhotoReasonId\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_kiosk_entry_status", "\"StatusId\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_kiosk_entry_time_off", "(\"ActionId\" = 5) = (\"TimeOffRequestId\" IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Kiosk.KioskEntryChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ChangedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ChangedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("EntryId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("FromStatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<short>("ToStatusId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangedByUserId");
+
+                    b.HasIndex("EntryId");
+
+                    b.ToTable("kiosk_entry_change", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Kiosk.KioskGuestVisit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<double?>("AccuracyMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GuestName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<short?>("NoPhotoReasonId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("OccurredDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PhotoFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("RecordedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RequestKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Visiting")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("CompanyId", "OccurredDate");
+
+                    b.HasIndex("CompanyId", "RequestKey")
+                        .IsUnique();
+
+                    b.ToTable("kiosk_guest_visit", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_kiosk_guest_visit_photo", "(\"PhotoFileName\" IS NULL) <> (\"NoPhotoReasonId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_kiosk_guest_visit_point", "(\"Latitude\" IS NULL AND \"Longitude\" IS NULL) OR (\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL AND \"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180)");
+
+                            t.HasCheckConstraint("CK_kiosk_guest_visit_reason", "\"NoPhotoReasonId\" BETWEEN 1 AND 3");
+                        });
+                });
+
             modelBuilder.Entity("db_model.Log.ClientLogRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -16729,6 +16942,71 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.Kiosk.KioskEntry", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("StatusByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.TimeOff.TimeOffRequest", null)
+                        .WithMany()
+                        .HasForeignKey("TimeOffRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("db_model.Kiosk.KioskEntryChange", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Kiosk.KioskEntry", null)
+                        .WithMany()
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Kiosk.KioskGuestVisit", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Company");
                 });
 
             modelBuilder.Entity("db_model.Map.GpsDeviceHourlyTotal", b =>
