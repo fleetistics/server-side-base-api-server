@@ -127,6 +127,24 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
 			});
 
+			modelBuilder.Entity<JobTask>(entity =>
+			{
+				entity.ToTable("job_task", t =>
+				{
+					t.HasCheckConstraint("CK_job_task_Ids", "\"TypeId\" BETWEEN 1 AND 5 AND \"PriorityId\" BETWEEN 1 AND 3 AND \"StatusId\" BETWEEN 1 AND 3");
+					t.HasCheckConstraint("CK_job_task_Done", "(\"DoneByUserId\" IS NOT NULL) = (\"StatusId\" = 3) AND (\"DoneDate\" IS NOT NULL) = (\"StatusId\" = 3)");
+				});
+				entity.Property(e => e.Title).HasMaxLength(JobLimits.Title);
+				entity.HasIndex(e => new { e.CompanyId, e.Number }).IsUnique();
+				entity.HasIndex(e => e.JobId);
+				entity.HasIndex(e => new { e.CompanyId, e.StatusId, e.DueDate });
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<Job>().WithMany().HasForeignKey(e => e.JobId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.AssigneeUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.DoneByUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
 			modelBuilder.Entity<JobCounter>(entity =>
 			{
 				entity.ToTable("job_counter", t =>

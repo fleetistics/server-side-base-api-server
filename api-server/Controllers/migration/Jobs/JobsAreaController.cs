@@ -24,6 +24,8 @@ namespace api_server.Jobs
 				JobOutcome.QuoteStatus => (StatusCodes.Status409Conflict, "The quote's status does not allow this."),
 				JobOutcome.QuoteChanged => (StatusCodes.Status409Conflict, "Someone else changed this quote. Load it again."),
 				JobOutcome.QuoteExpired => (StatusCodes.Status409Conflict, "This quote has expired. Give it a new expiry date first."),
+				JobOutcome.TaskNotFound => (StatusCodes.Status404NotFound, "That task does not exist."),
+				JobOutcome.TaskChanged => (StatusCodes.Status409Conflict, "Someone else changed this task. Load it again."),
 				_ => (StatusCodes.Status500InternalServerError, "Unexpected result."),
 			};
 			var code = result.Outcome == JobOutcome.Invalid ? "ValidationFailed" : result.Outcome.ToString();
