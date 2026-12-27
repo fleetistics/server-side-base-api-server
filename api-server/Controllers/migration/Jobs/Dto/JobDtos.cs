@@ -180,6 +180,8 @@ namespace api_server.Jobs
 		public string Number { get; set; } = default!;
 		/// <summary>1 Draft, 8 Issued, 9 Void, 10 Closed.</summary>
 		public short StatusId { get; set; }
+		/// <summary>What is still owed; 0 for a draft and a void invoice.</summary>
+		public decimal Balance { get; set; }
 	}
 
 	public sealed class JobDto : JobContactFactsDto
