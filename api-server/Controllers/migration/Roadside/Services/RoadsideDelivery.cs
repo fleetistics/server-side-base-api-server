@@ -102,6 +102,13 @@ namespace api_server.Roadside
 						email.Problem = "No longer a member of the company.";
 						continue;
 					}
+					// A reminder that waited for email, or for another try, must not follow an answered event.
+					if (notice.KindId == RoadsideNoticeKind.Reminder && events[notice.EventId].StatusId != RoadsideStatus.Active)
+					{
+						email.EmailStatusId = ReportEmailStatus.Canceled;
+						email.Problem = "The event is no longer waiting.";
+						continue;
+					}
 					if (!UserEmailDestinationResolver.IsBareAddress(address))
 					{
 						Fail(email, "No email address");
