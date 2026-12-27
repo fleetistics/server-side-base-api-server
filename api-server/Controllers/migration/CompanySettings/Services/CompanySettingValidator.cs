@@ -38,6 +38,8 @@ namespace api_server.CompanySettings
 					CompanySettingNames.DateFormat => OneOf(root, DateFormats, "Choose one of the listed date formats."),
 					CompanySettingNames.BusinessHours => BusinessHours(root),
 					CompanySettingNames.TaxRate => TaxRate(root),
+					CompanySettingNames.ExpenseApprovalRequired => Flag(root),
+					CompanySettingNames.ExpenseMileageRate => MileageRate(root),
 					_ => CompanySettingCheck.Invalid("That setting does not exist."),
 				};
 			}
@@ -55,6 +57,18 @@ namespace api_server.CompanySettings
 			if (root.ValueKind != JsonValueKind.Number) return CompanySettingCheck.Invalid("The tax rate must be a number.");
 			if (!root.TryGetDecimal(out var rate) || rate < 0 || rate >= 100) return CompanySettingCheck.Invalid("The tax rate must be at least 0 and less than 100.");
 			if (decimal.Round(rate, 3) != rate) return CompanySettingCheck.Invalid("The tax rate can have at most 3 decimals.");
+			return CompanySettingCheck.Valid(rate.ToString("0.###", CultureInfo.InvariantCulture));
+		}
+
+		private static CompanySettingCheck Flag(JsonElement root) => root.ValueKind is JsonValueKind.True or JsonValueKind.False
+			? CompanySettingCheck.Valid(root.GetBoolean() ? "true" : "false")
+			: CompanySettingCheck.Invalid("Choose on or off.");
+
+		private static CompanySettingCheck MileageRate(JsonElement root)
+		{
+			if (root.ValueKind != JsonValueKind.Number) return CompanySettingCheck.Invalid("The mileage rate must be a number.");
+			if (!root.TryGetDecimal(out var rate) || rate <= 0 || rate >= 100) return CompanySettingCheck.Invalid("The mileage rate must be above 0 and less than 100.");
+			if (decimal.Round(rate, 3) != rate) return CompanySettingCheck.Invalid("The mileage rate can have at most 3 decimals.");
 			return CompanySettingCheck.Valid(rate.ToString("0.###", CultureInfo.InvariantCulture));
 		}
 

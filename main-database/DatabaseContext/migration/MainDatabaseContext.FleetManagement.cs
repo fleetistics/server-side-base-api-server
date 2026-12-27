@@ -325,6 +325,80 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<FleetIncident>().WithMany().HasForeignKey(e => e.IncidentId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.SharedByUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<FleetExpense>(entity =>
+			{
+				entity.ToTable("fleet_expense", t =>
+				{
+					t.HasCheckConstraint("CK_fleet_expense_category", $"\"CategoryId\" BETWEEN 1 AND {ExpenseCategory.Max}");
+					t.HasCheckConstraint("CK_fleet_expense_kind", $"\"KindId\" BETWEEN 1 AND {ExpenseKind.Max}");
+					t.HasCheckConstraint("CK_fleet_expense_status", $"\"StatusId\" BETWEEN 1 AND {ExpenseStatus.Max}");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Item).HasMaxLength(ExpenseLimits.Text);
+				entity.Property(e => e.Vendor).HasMaxLength(ExpenseLimits.Text);
+				entity.Property(e => e.Job).HasMaxLength(ExpenseLimits.Text);
+				entity.Property(e => e.Amount).HasPrecision(12, 2);
+				entity.Property(e => e.Tip).HasPrecision(12, 2);
+				entity.Property(e => e.Tax).HasPrecision(12, 2);
+				entity.Property(e => e.Total).HasPrecision(12, 2);
+				entity.Property(e => e.Miles).HasPrecision(9, 2);
+				entity.Property(e => e.MileageRate).HasPrecision(6, 3);
+				entity.Property(e => e.Notes).HasMaxLength(ExpenseLimits.Notes);
+				entity.Property(e => e.Reason).HasMaxLength(ExpenseLimits.Reason);
+				entity.HasIndex(e => new { e.CompanyId, e.Number }).IsUnique();
+				entity.HasIndex(e => new { e.CompanyId, e.ExpenseDate });
+				entity.HasIndex(e => e.CompanyId, "IX_fleet_expense_awaiting").HasFilter($"\"StatusId\" = {ExpenseStatus.Awaiting}");
+				entity.HasOne(e => e.Company).WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.DecidedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetExpenseCounter>(entity =>
+			{
+				entity.ToTable("fleet_expense_counter");
+				entity.HasKey(e => new { e.CompanyId });
+				entity.Property(e => e.CompanyId).ValueGeneratedNever();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetExpenseAsset>(entity =>
+			{
+				entity.ToTable("fleet_expense_asset");
+				entity.HasKey(e => new { e.ExpenseId, e.CompanyAssetId });
+				entity.Property(e => e.Share).HasPrecision(12, 2);
+				entity.HasIndex(e => e.CompanyAssetId);
+				entity.HasOne<FleetExpense>().WithMany().HasForeignKey(e => e.ExpenseId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne(e => e.CompanyAsset).WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetExpenseChange>(entity =>
+			{
+				entity.ToTable("fleet_expense_change", t => t.HasCheckConstraint("CK_fleet_expense_change_kind", $"\"KindId\" BETWEEN 1 AND {ExpenseChangeKind.Max}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.FromTotal).HasPrecision(12, 2);
+				entity.Property(e => e.ToTotal).HasPrecision(12, 2);
+				entity.Property(e => e.Reason).HasMaxLength(ExpenseLimits.Reason);
+				entity.HasIndex(e => e.ExpenseId);
+				entity.HasOne<FleetExpense>().WithMany().HasForeignKey(e => e.ExpenseId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<FleetExpenseFile>(entity =>
+			{
+				entity.ToTable("fleet_expense_file", t => t.HasCheckConstraint("CK_fleet_expense_file_kind", $"\"KindId\" IN ({IncidentFileKind.Photo}, {IncidentFileKind.Pdf})"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.FileName).HasMaxLength(ExpenseLimits.FileName);
+				entity.Property(e => e.OriginalName).HasMaxLength(ExpenseLimits.Text);
+				entity.Property(e => e.ContentType).HasMaxLength(ExpenseLimits.ContentType);
+				entity.HasIndex(e => e.FileName).IsUnique();
+				entity.HasIndex(e => e.ExpenseId);
+				entity.HasOne<FleetExpense>().WithMany().HasForeignKey(e => e.ExpenseId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }
