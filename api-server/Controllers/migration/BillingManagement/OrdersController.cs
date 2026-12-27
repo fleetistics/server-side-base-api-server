@@ -95,6 +95,7 @@ namespace api_server.BillingManagement
 			OrderOutcome.Invalid => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Some fields are not valid.", Fields(result)),
 			OrderOutcome.OrderNotFound => Fail(StatusCodes.Status404NotFound, nameof(OrderOutcome.OrderNotFound), "There is no such order."),
 			OrderOutcome.OrderStatusChanged => Fail(StatusCodes.Status409Conflict, nameof(OrderOutcome.OrderStatusChanged), "The status of this order has changed. Reload it and try again."),
+			OrderOutcome.ManagedInQuotesOrders => Fail(StatusCodes.Status409Conflict, nameof(OrderOutcome.ManagedInQuotesOrders), "This order is managed on Quotes & Orders."),
 			OrderOutcome.OrderInvoiced => Fail(StatusCodes.Status409Conflict, nameof(OrderOutcome.OrderInvoiced), "This order has an invoice and cannot be cancelled. Void the invoice first."),
 			OrderOutcome.InvalidBuyer => FailFields(StatusCodes.Status400BadRequest, nameof(OrderOutcome.InvalidBuyer), "That customer is not available.",
 				new Dictionary<string, string[]> { ["BuyerCompanyId"] = ["Choose one of your active accounts."] }),

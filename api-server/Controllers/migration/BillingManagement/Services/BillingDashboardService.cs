@@ -128,18 +128,22 @@ namespace api_server.BillingManagement
 			// Collection: issued and closed invoices due in the last 90 days; paid over total, by amount.
 			var due = await seller.Where(d => (d.StatusId == BillingDocumentStatus.Issued || d.StatusId == BillingDocumentStatus.Closed) && d.DueDate >= from && d.DueDate <= today)
 				.GroupBy(d => 1).Select(g => new { Paid = g.Sum(d => d.PaidAmount), Total = g.Sum(d => d.Total), N = g.Count() }).FirstOrDefaultAsync(cancellationToken);
+			// Account credit is not money received: it counts neither as paid nor as due here.
+			var dueIds = seller.Where(d => (d.StatusId == BillingDocumentStatus.Issued || d.StatusId == BillingDocumentStatus.Closed) && d.DueDate >= from && d.DueDate <= today).Select(d => d.Id);
+			var dueCredit = await mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId == BillingPaymentMethod.AccountCredit && dueIds.Contains(p.InvoiceId)).AsNoTracking()
+				.SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0m;
 			// Issued this month.
 			var issuedMtd = await seller.CountAsync(d => (d.StatusId == BillingDocumentStatus.Issued || d.StatusId == BillingDocumentStatus.Closed) && d.IssueDate >= monthStart && d.IssueDate <= today, cancellationToken);
 			// Average days to pay: the invoices with a valid payment in the window, then those that are fully paid with the last payment date.
-			var paidIds = await mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.PaymentDate >= from && p.PaymentDate <= today).AsNoTracking().Select(p => p.InvoiceId).Distinct().ToListAsync(cancellationToken);
-			var paid = paidIds.Count == 0 ? [] : await (from p in mRepository.GetQueryable<BillingPayment>(p => paidIds.Contains(p.InvoiceId) && !p.IsVoid).AsNoTracking()
+			var paidIds = await mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= from && p.PaymentDate <= today).AsNoTracking().Select(p => p.InvoiceId).Distinct().ToListAsync(cancellationToken);
+			var paid = paidIds.Count == 0 ? [] : await (from p in mRepository.GetQueryable<BillingPayment>(p => paidIds.Contains(p.InvoiceId) && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit).AsNoTracking()
 														join d in seller.Where(d => d.StatusId == BillingDocumentStatus.Issued && d.PaidAmount + d.WrittenOffAmount >= d.Total) on p.InvoiceId equals d.Id
 														group p by new { d.Id, d.IssueDate } into g
 														select new { g.Key.IssueDate, Last = g.Max(p => p.PaymentDate) }).ToListAsync(cancellationToken);
 			var inWindow = paid.Where(p => p.Last >= from && p.Last <= today).ToList();
 			return new BillingQualityDto
 			{
-				CollectionRate = due == null || due.N == 0 || due.Total == 0m ? null : decimal.Round(due.Paid / due.Total * 100m, 1, MidpointRounding.AwayFromZero), InvoicesDue = due?.N ?? 0,
+				CollectionRate = due == null || due.N == 0 || due.Total - dueCredit == 0m ? null : decimal.Round((due.Paid - dueCredit) / (due.Total - dueCredit) * 100m, 1, MidpointRounding.AwayFromZero), InvoicesDue = due?.N ?? 0,
 				AverageDaysToPay = inWindow.Count == 0 ? null : decimal.Round((decimal)inWindow.Average(p => p.Last.DayNumber - p.IssueDate.DayNumber), 1, MidpointRounding.AwayFromZero), PaidInvoices = inWindow.Count,
 				InvoicesIssuedMtd = issuedMtd,
 			};

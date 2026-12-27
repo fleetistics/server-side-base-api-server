@@ -13,6 +13,8 @@ namespace api_server.BillingManagement
 		public required DateTime CreationDate { get; set; }
 		public string? AuthorName { get; set; }
 		public required bool IsCurrent { get; set; }
+		/// <summary>Quotes signed under this version; each made an order.</summary>
+		public required int OrdersSigned { get; set; }
 	}
 
 	/// <summary>One version as its seller and a customer with a quote on it read it.</summary>

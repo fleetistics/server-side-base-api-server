@@ -156,6 +156,7 @@ namespace api_server.BillingManagement
 					var platform = BillingDocumentContext.Platform;
 					var doc = (await db.Set<BillingDocument>().FromSql($"SELECT * FROM bill_document WHERE \"Id\" = {id} AND \"SellerCompanyId\" = {companyId} AND \"DocumentTypeId\" = {quoteType} AND \"ContextId\" = {platform} FOR UPDATE").ToListAsync(cancellationToken)).SingleOrDefault();
 					if (doc == null) { failure = QuoteOutcome.QuoteNotFound; return; }
+					if (await SalesMarks.IsSalesQuoteAsync(mRepository, id, cancellationToken)) { failure = QuoteOutcome.ManagedInQuotesOrders; return; }
 					if (doc.StatusId != BillingDocumentStatus.Draft) { failure = QuoteOutcome.QuoteStatusChanged; return; }
 					if (request.Version != DocumentRules.VersionOf(doc.LatestUpdate)) { failure = QuoteOutcome.QuoteChanged; return; }
 
@@ -230,6 +231,7 @@ namespace api_server.BillingManagement
 			db.ChangeTracker.Clear();
 			var doc = await mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).SingleOrDefaultAsync(cancellationToken);
 			if (doc == null) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteNotFound);
+			if (await SalesMarks.IsSalesQuoteAsync(mRepository, id, cancellationToken)) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.ManagedInQuotesOrders);
 			if (doc.StatusId != BillingDocumentStatus.Draft) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteStatusChanged);
 			if (request.Version != DocumentRules.VersionOf(doc.LatestUpdate)) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteChanged);
 			doc.StatusId = BillingDocumentStatus.Sent;
@@ -246,6 +248,7 @@ namespace api_server.BillingManagement
 			db.ChangeTracker.Clear();
 			var doc = await mRepository.GetQueryable<BillingDocument>(d => d.Id == id && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).SingleOrDefaultAsync(cancellationToken);
 			if (doc == null) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteNotFound);
+			if (await SalesMarks.IsSalesQuoteAsync(mRepository, id, cancellationToken)) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.ManagedInQuotesOrders);
 			if (doc.StatusId != BillingDocumentStatus.Sent) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteStatusChanged);
 			doc.StatusId = BillingDocumentStatus.Declined;
 			try { await mRepository.SaveAsync(cancellationToken); }

@@ -24,7 +24,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new BillingPaymentMethod { Id = BillingPaymentMethod.Cash, Name = "Cash" },
 					new BillingPaymentMethod { Id = BillingPaymentMethod.Ach, Name = "ACH / Bank transfer" },
 					new BillingPaymentMethod { Id = BillingPaymentMethod.Card, Name = "Card (recorded by hand)" },
-					new BillingPaymentMethod { Id = BillingPaymentMethod.Other, Name = "Other" });
+					new BillingPaymentMethod { Id = BillingPaymentMethod.Other, Name = "Other" },
+					new BillingPaymentMethod { Id = BillingPaymentMethod.AccountCredit, Name = "Account credit" });
 			});
 
 			modelBuilder.Entity<BillingDocumentEventType>(entity =>
