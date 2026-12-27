@@ -51,6 +51,9 @@ namespace api_server.Assets
 		/// <summary>The full record with its accessories; null when the asset does not exist or is not in <paramref name="companyId"/>.</summary>
 		Task<AssetDto?> GetAsync(int companyId, int assetId, CancellationToken cancellationToken);
 
+		/// <summary>The number of assets per status, sold ones left out (the cards of the inventory).</summary>
+		Task<Dictionary<short, int>> StatusCountsAsync(int companyId, CancellationToken cancellationToken);
+
 		/// <summary>Creates an asset. Fails with GpsDeviceNotFound, OrgUnitNotFound, OrgUnitNotBranch, OrgUnitInactive, UserNotMember, then CodeTaken or GpsDeviceTaken.</summary>
 		Task<AssetResult<AssetDto>> CreateAsync(int companyId, AssetCreateDto request, CancellationToken cancellationToken);
 
@@ -113,6 +116,10 @@ namespace api_server.Assets
 				WarrantyCount = summaries.TryGetValue(r.Id, out var ws) ? ws.Count : 0, WarrantyStatusId = summaries.TryGetValue(r.Id, out var ws2) ? ws2.StatusId : null,
 			}).ToList();
 		}
+
+		public Task<Dictionary<short, int>> StatusCountsAsync(int companyId, CancellationToken cancellationToken) =>
+			mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking()
+				.GroupBy(a => a.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 
 		public async Task<AssetDto?> GetAsync(int companyId, int assetId, CancellationToken cancellationToken)
 		{

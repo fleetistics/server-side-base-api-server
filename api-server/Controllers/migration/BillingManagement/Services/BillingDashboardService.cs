@@ -8,7 +8,7 @@ namespace api_server.BillingManagement
 {
 	public interface IBillingDashboardService
 	{
-		/// <summary>The seller's dashboard figures for a range of 3, 6 or 12 months. Zeros and empty lists for a company that sells nothing and for the public company.</summary>
+		/// <summary>The seller's dashboard figures for a range of 3, 6 or 12 months. Zeros and empty lists for a company that sells nothing.</summary>
 		Task<BillingDashboardDto> GetDashboardAsync(int companyId, int range, CancellationToken cancellationToken);
 
 		/// <summary>One page of the seller's recurring charges.</summary>
@@ -36,49 +36,17 @@ namespace api_server.BillingManagement
 
 		public async Task<BillingDashboardDto> GetDashboardAsync(int companyId, int range, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId)
-			{
-				var t0 = DateOnly.FromDateTime(mTime.GetUtcNow().UtcDateTime);
-				return Build(range, t0, 0m, null, 0, 0m, 0, 0m, 0, MonthPoints(range, t0, new Dictionary<DateOnly, decimal>()), [], [], new BillingQualityDto { CollectionRate = null, InvoicesDue = 0, AverageDaysToPay = null, PaidInvoices = 0, InvoicesIssuedMtd = 0 });
-			}
 			// Query 1: the zone.
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var today = CompanyToday.In(zone, mTime.GetUtcNow(), out _);
 			var thisMonth = DocumentRules.FirstOfMonth(today);
 			var firstMonth = thisMonth.AddMonths(-(range - 1));
-			var charges = mRepository.GetQueryable<BillingRecurringCharge>(c => c.SellerCompanyId == companyId).AsNoTracking();
-			var active = charges.Where(c => c.StoppedFrom == null);
-
-			// Query 2: MRR and the number of active charges.
-			var mrr = await active.GroupBy(c => 1).Select(g => new { Mrr = g.Sum(c => c.MonthlyAmount), N = g.Count() }).FirstOrDefaultAsync(cancellationToken);
-
-			// Query 3: the trend, from the claims of non-void invoices of this seller.
-			var trendRows = await (from m in mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.Month >= firstMonth && m.Month <= thisMonth).AsNoTracking()
-								   join c in charges on m.ChargeId equals c.Id
-								   join i in Documents().Where(i => i.SellerCompanyId == companyId && i.StatusId != BillingDocumentStatus.Void) on m.InvoiceId equals i.Id
-								   group c by m.Month into g
-								   select new { Month = g.Key, Amount = g.Sum(c => c.MonthlyAmount) }).ToListAsync(cancellationToken);
-			var trend = MonthPoints(range, today, trendRows.ToDictionary(r => r.Month, r => r.Amount));
-
-			// Query 4: this month's MRR by product (grouped by product id and copied name), then the products' current names.
-			var byProduct = await active.GroupBy(c => new { c.ProductId, c.Name }).Select(g => new { g.Key.ProductId, g.Key.Name, Amount = g.Sum(c => c.MonthlyAmount) }).ToListAsync(cancellationToken);
-			var productIds = byProduct.Where(p => p.ProductId != null).Select(p => p.ProductId!.Value).Distinct().ToList();
-			var names = productIds.Count == 0 ? [] : await mRepository.GetQueryable<Product>(p => productIds.Contains(p.Id)).AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
-			var slices = byProduct.GroupBy(p => p.ProductId != null ? (object)p.ProductId.Value : "n:" + p.Name)
-				.Select(g => new RevenueSliceDto { ProductId = g.First().ProductId, Name = g.First().ProductId is { } pid && names.TryGetValue(pid, out var n) ? n : g.First().Name, Amount = g.Sum(p => p.Amount), IsOther = false })
-				.OrderByDescending(s => s.Amount).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
-			if (slices.Count > 5)
-			{
-				var rest = slices.Skip(5).Sum(s => s.Amount);
-				slices = slices.Take(5).Append(new RevenueSliceDto { ProductId = null, Name = "Other", Amount = rest, IsOther = true }).ToList();
-			}
-
-			// Query 5: the five largest accounts by active MRR (names from the join, so ties break by name).
-			var top = await (from c in active
-							 join b in mRepository.GetQueryable<Company>().AsNoTracking() on c.BuyerCompanyId equals b.Id
-							 group c by new { c.BuyerCompanyId, b.Name } into g
-							 select new { g.Key.BuyerCompanyId, g.Key.Name, Mrr = g.Sum(c => c.MonthlyAmount) })
-							.OrderByDescending(a => a.Mrr).ThenBy(a => a.Name).Take(5).ToListAsync(cancellationToken);
+			// Queries 2 to 5: the recurring revenue, from the reader shared with the Revenue Growth dashboard.
+			var (mrrNow, activeCharges) = await RecurringRevenueReader.MrrAsync(mRepository, companyId, cancellationToken);
+			var trend = MonthPoints(range, today, await RecurringRevenueReader.TrendAsync(mRepository, companyId, firstMonth, thisMonth, cancellationToken));
+			var slices = (await RecurringRevenueReader.ByProductAsync(mRepository, companyId, cancellationToken))
+				.Select((p, i) => new RevenueSliceDto { ProductId = p.ProductId, Name = p.Name, Amount = p.Amount, IsOther = i == 5 }).ToList();
+			var top = await RecurringRevenueReader.TopAccountsAsync(mRepository, companyId, 5, cancellationToken);
 
 			// Query 6: completed orders closed since a day before the range starts; the exact day test is in memory, in the seller's zone.
 			var rangeStart = firstMonth;
@@ -93,8 +61,7 @@ namespace api_server.BillingManagement
 			var quality = await QualityAsync(companyId, today, cancellationToken);
 
 			var previous = trend.Count >= 2 ? trend[^2].Amount : 0m;
-			var mrrNow = mrr?.Mrr ?? 0m;
-			return Build(range, today, mrrNow, previous == 0m ? null : decimal.Round((mrrNow - previous) / previous * 100m, 1, MidpointRounding.AwayFromZero), mrr?.N ?? 0, closed.Sum(d => d.Total), closed.Count,
+			return Build(range, today, mrrNow, previous == 0m ? null : decimal.Round((mrrNow - previous) / previous * 100m, 1, MidpointRounding.AwayFromZero), activeCharges, closed.Sum(d => d.Total), closed.Count,
 				pastDue.Sum(), pastDue.Count, trend, slices,
 				top.Select(a => new TopAccountDto { BuyerCompanyId = a.BuyerCompanyId, Name = a.Name, Mrr = a.Mrr }).ToList(), quality);
 		}
@@ -216,7 +183,6 @@ namespace api_server.BillingManagement
 
 		public async Task<RecurringChargePageDto> ListChargesAsync(int companyId, RecurringChargeListQuery query, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return new RecurringChargePageDto { Items = [], TotalMatching = 0, Page = query.Page, PageSize = query.PageSize };
 			var rows = ChargeRows(companyId, query);
 			var total = await rows.CountAsync(cancellationToken);
 			var page = total == 0 ? [] : await rows.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(cancellationToken);
@@ -227,7 +193,7 @@ namespace api_server.BillingManagement
 		{
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var today = CompanyToday.In(zone, mTime.GetUtcNow(), out _);
-			var dtos = companyId == CompanyConsts.PublicCompanyId ? [] : await ToDtosAsync(await ChargeRows(companyId, query).ToListAsync(cancellationToken), cancellationToken);
+			var dtos = await ToDtosAsync(await ChargeRows(companyId, query).ToListAsync(cancellationToken), cancellationToken);
 			return (PurchaseRules.CsvFile(dtos), $"recurring-charges-{today:yyyy-MM-dd}.csv");
 		}
 

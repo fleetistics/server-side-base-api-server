@@ -39,6 +39,8 @@ namespace api_server.Inventory
 		Task<List<StockLocationDto>> LocationsAsync(int companyId, CancellationToken cancellationToken);
 		/// <summary>Adds a location, or renames the one with <paramref name="id"/>.</summary>
 		Task<StockResult<StockLocationDto>> SaveLocationAsync(int companyId, int? id, SaveStockLocationDto request, CancellationToken cancellationToken);
+		/// <summary>The not archived items per status, and those with the highest value.</summary>
+		Task<(Dictionary<short, int> Statuses, List<StockRowDto> HighestValue)> BreakdownAsync(int companyId, int top, CancellationToken cancellationToken);
 		Task<StockFleetAssetPageDto> FleetAssetsAsync(int companyId, string? search, int page, CancellationToken cancellationToken);
 		/// <summary>The company's items with these ids, archived ones included.</summary>
 		Task<Dictionary<int, StockItemInfo>> ItemsAsync(int companyId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken);
@@ -170,6 +172,15 @@ namespace api_server.Inventory
 				InventoryValue = await items.SumAsync(i => (i.Quantity ?? 0) * i.UnitCost, cancellationToken),
 				NeedsAttention = await Attention(Rows(companyId)).CountAsync(cancellationToken),
 			};
+		}
+
+		public async Task<(Dictionary<short, int> Statuses, List<StockRowDto> HighestValue)> BreakdownAsync(int companyId, int top, CancellationToken cancellationToken)
+		{
+			var statuses = await repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.ArchivedDate == null).AsNoTracking()
+				.GroupBy(i => i.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+			var highest = await Rows(companyId).Where(r => r.Item.ArchivedDate == null && r.Item.Quantity > 0 && r.Item.UnitCost > 0)
+				.OrderByDescending(r => r.Item.Quantity * r.Item.UnitCost).ThenBy(r => r.Item.Id).Take(top).ToListAsync(cancellationToken);
+			return (statuses, highest.Select(ToRow).ToList());
 		}
 
 		private static readonly string[] TypeNames = ["Product", "Service", "Equipment"];
