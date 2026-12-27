@@ -9,6 +9,8 @@ namespace api_server.BillingManagement
 		public string? Description { get; set; }
 		public required short CategoryId { get; set; }
 		public required decimal Price { get; set; }
+		/// <summary>The price is not known yet (Price is 0): the product cannot be quoted or ordered.</summary>
+		public required bool PriceNotSet { get; set; }
 		public required string Unit { get; set; }
 		public required bool IsActive { get; set; }
 		public required short ServiceLevelId { get; set; }

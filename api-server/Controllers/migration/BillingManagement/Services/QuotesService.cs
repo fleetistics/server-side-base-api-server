@@ -261,7 +261,7 @@ namespace api_server.BillingManagement
 			Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = amount, IsRecurring = isRecurring,
 		};
 
-		private sealed record ProductCopy(int Id, string Sku, string Name, string Unit, bool IsActive, bool IsRecurring);
+		private sealed record ProductCopy(int Id, string Sku, string Name, string Unit, bool IsActive, bool IsRecurring, bool PriceNotSet);
 
 		/// <summary>One query for the seller's products of the given lines.</summary>
 		private async Task<Dictionary<int, ProductCopy>> FindProductsAsync(int companyId, List<QuoteLineInDto> lines, CancellationToken cancellationToken)
@@ -269,14 +269,16 @@ namespace api_server.BillingManagement
 			var ids = lines.Select(l => l.ProductId).Distinct().ToList();
 			if (ids.Count == 0) return [];
 			// One query: the category joins in for the recurring flag.
+			var unpriced = mRepository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet);
 			return await (from p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == companyId && ids.Contains(p.Id)).AsNoTracking()
 						  join c in mRepository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
-						  select new ProductCopy(p.Id, p.Sku, p.Name, p.Unit, p.IsActive, DocumentRules.IsRecurringLine(c.IsRecurring, p.Unit))).ToDictionaryAsync(p => p.Id, cancellationToken);
+						  select new ProductCopy(p.Id, p.Sku, p.Name, p.Unit, p.IsActive, DocumentRules.IsRecurringLine(c.IsRecurring, p.Unit), unpriced.Any(d => d.ProductId == p.Id))).ToDictionaryAsync(p => p.Id, cancellationToken);
 		}
 
 		private static void CheckProduct(Dictionary<int, ProductCopy> products, int productId, int index, Dictionary<string, string[]> errors)
 		{
 			if (!products.TryGetValue(productId, out var p) || !p.IsActive) errors[$"Lines[{index}].ProductId"] = ["Choose an active product of your catalog."];
+			else if (p.PriceNotSet) errors[$"Lines[{index}].ProductId"] = [CatalogRules.NoPriceYet];
 		}
 
 		/// <summary>

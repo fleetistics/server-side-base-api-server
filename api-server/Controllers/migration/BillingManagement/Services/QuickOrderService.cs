@@ -49,8 +49,10 @@ namespace api_server.BillingManagement
 			var book = sellerCompanyId == null ? books.FirstOrDefault() : books.FirstOrDefault(b => b.SellerCompanyId == sellerCompanyId);
 			if (book == null) return OrderResult<QuickOrderContextDto>.Fail(OrderOutcome.NotAnAccount);
 
+			var unpriced = mRepository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet);
 			var rows = await (from p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == book.SellerCompanyId && p.IsActive).AsNoTracking()
 							  join c in mRepository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
+							  where !unpriced.Any(d => d.ProductId == p.Id)
 							  orderby p.Sku
 							  select new { p.Id, p.Sku, p.Name, p.Description, p.CategoryId, p.Unit, p.Price, c.IsRecurring }).ToListAsync(cancellationToken);
 			var ids = rows.Select(r => r.Id).ToList();
@@ -88,8 +90,10 @@ namespace api_server.BillingManagement
 			if (book == null) return OrderResult<QuickOrderResultDto>.Fail(OrderOutcome.NotAnAccount);
 			var sellerId = book.SellerCompanyId;
 
+			var unpriced = mRepository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet);
 			var product = await (from p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == sellerId && p.Id == request.ProductId && p.IsActive).AsNoTracking()
 								 join c in mRepository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
+								 where !unpriced.Any(d => d.ProductId == p.Id)
 								 select new { p.Id, p.Sku, p.Name, p.Description, p.Unit, p.Price, c.IsRecurring }).FirstOrDefaultAsync(cancellationToken);
 			if (product == null) return OrderResult<QuickOrderResultDto>.Fail(OrderOutcome.InvalidProduct, new Dictionary<string, string[]> { ["ProductId"] = ["Choose an active product of this seller."] });
 			var tiers = await mRepository.GetQueryable<PriceTier>(t => t.ProductId == product.Id).AsNoTracking().Select(t => new { t.Id, t.PricingUnitId, t.FromQty, t.ToQty, t.RetailPrice }).ToListAsync(cancellationToken);
