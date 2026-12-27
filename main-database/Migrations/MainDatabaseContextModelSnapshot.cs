@@ -5213,6 +5213,24 @@ namespace main_database.Migrations
                     b.ToTable("crm_user_info", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.FieldApp.FieldAlertAcknowledgement", b =>
+                {
+                    b.Property<int>("UserEmergencyAlertId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserEmergencyAlertId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("field_alert_acknowledgement", (string)null);
+                });
+
             modelBuilder.Entity("db_model.FleetManagement.FleetExpense", b =>
                 {
                     b.Property<int>("Id")
@@ -18478,6 +18496,21 @@ namespace main_database.Migrations
                         .WithOne()
                         .HasForeignKey("db_model.Contacts.UserInfo", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.FieldApp.FieldAlertAcknowledgement", b =>
+                {
+                    b.HasOne("db_model.UserManagement.UserEmergencyAlert", null)
+                        .WithOne()
+                        .HasForeignKey("db_model.FieldApp.FieldAlertAcknowledgement", "UserEmergencyAlertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
