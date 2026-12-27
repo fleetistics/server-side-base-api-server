@@ -17,6 +17,8 @@ namespace api_server.Jobs
 	{
 		Task<JobQuotePageDto> ListAsync(int companyId, string? status, string? search, int page, CancellationToken cancellationToken);
 		Task<JobQuoteSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
+		/// <summary>The first drafts and sent quotes for Home: sent and expired, then drafts, then sent; each in the page's order.</summary>
+		Task<List<JobQuoteRowDto>> FirstAsync(int companyId, int count, CancellationToken cancellationToken);
 		Task<JobQuoteSettingsDto> SettingsAsync(int companyId, int userId, int? contactUserId, CancellationToken cancellationToken);
 		Task<List<JobQuoteJobDto>> JobsAsync(int companyId, int userId, int contactUserId, CancellationToken cancellationToken);
 		Task<List<JobQuoteProductDto>> ProductsAsync(int companyId, string? search, CancellationToken cancellationToken);
@@ -124,19 +126,33 @@ namespace api_server.Jobs
 			var rows = Matching(Rows(companyId), search);
 			if (statusId != null) rows = rows.Where(r => r.Document.StatusId == statusId);
 			var found = await rows.OrderByDescending(r => r.Document.IssueDate).ThenByDescending(r => r.Document.Id).Skip((page - 1) * PageSize).Take(PageSize).ToListAsync(cancellationToken);
-			var names = await JobContacts.NamesAsync(repository, found.Select(r => r.Document.BuyerContactUserId!.Value), cancellationToken);
-			var today = await TodayAsync(companyId, cancellationToken);
 			return new JobQuotePageDto
 			{
-				Items = found.Select(r => new JobQuoteRowDto
-				{
-					Id = r.Document.Id, Number = r.Document.Number, JobId = r.Job?.Id, JobNumber = r.Job?.Number,
-					ContactName = names.GetValueOrDefault(r.Document.BuyerContactUserId!.Value) ?? "", CompanyName = r.CompanyName, Item = r.Info.Item, Total = r.Document.Total,
-					StatusId = r.Document.StatusId, IsExpired = DocumentRules.IsExpired(r.Document.StatusId, r.Document.ExpiryDate, today), ExpiryDate = r.Document.ExpiryDate!.Value,
-				}).ToList(),
+				Items = await ToRowsAsync(companyId, found, await TodayAsync(companyId, cancellationToken), cancellationToken),
 				Total = await rows.CountAsync(cancellationToken),
 				All = await Quotes(companyId).CountAsync(cancellationToken),
 			};
+		}
+
+		public async Task<List<JobQuoteRowDto>> FirstAsync(int companyId, int count, CancellationToken cancellationToken)
+		{
+			var today = await TodayAsync(companyId, cancellationToken);
+			var found = await Rows(companyId)
+				.Where(r => r.Document.StatusId == BillingDocumentStatus.Draft || r.Document.StatusId == BillingDocumentStatus.Sent)
+				.OrderBy(r => r.Document.StatusId == BillingDocumentStatus.Sent && r.Document.ExpiryDate < today ? 0 : r.Document.StatusId == BillingDocumentStatus.Draft ? 1 : 2)
+				.ThenByDescending(r => r.Document.IssueDate).ThenByDescending(r => r.Document.Id).Take(count).ToListAsync(cancellationToken);
+			return await ToRowsAsync(companyId, found, today, cancellationToken);
+		}
+
+		private async Task<List<JobQuoteRowDto>> ToRowsAsync(int companyId, List<Row> found, DateOnly today, CancellationToken cancellationToken)
+		{
+			var names = await JobContacts.NamesAsync(repository, found.Select(r => r.Document.BuyerContactUserId!.Value), cancellationToken);
+			return found.Select(r => new JobQuoteRowDto
+			{
+				Id = r.Document.Id, Number = r.Document.Number, JobId = r.Job?.Id, JobNumber = r.Job?.Number,
+				ContactName = names.GetValueOrDefault(r.Document.BuyerContactUserId!.Value) ?? "", CompanyName = r.CompanyName, Item = r.Info.Item, Total = r.Document.Total,
+				StatusId = r.Document.StatusId, IsExpired = DocumentRules.IsExpired(r.Document.StatusId, r.Document.ExpiryDate, today), ExpiryDate = r.Document.ExpiryDate!.Value,
+			}).ToList();
 		}
 
 		public async Task<JobQuoteSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
@@ -146,8 +162,12 @@ namespace api_server.Jobs
 			decimal ValueOf(short status) => rows.FirstOrDefault(r => r.Key == status)?.Value ?? 0m;
 			var accepted = Of(BillingDocumentStatus.Accepted);
 			var decided = accepted + Of(BillingDocumentStatus.Declined);
+			// The rule of DocumentRules.IsExpired, on the rows the list shows.
+			var today = await TodayAsync(companyId, cancellationToken);
+			var expired = await Rows(companyId).CountAsync(r => r.Document.StatusId == BillingDocumentStatus.Sent && r.Document.ExpiryDate < today, cancellationToken);
 			return new JobQuoteSummaryDto
 			{
+				ExpiredSent = expired,
 				All = rows.Sum(r => r.Count), Draft = Of(BillingDocumentStatus.Draft), Sent = Of(BillingDocumentStatus.Sent), Accepted = accepted,
 				Declined = Of(BillingDocumentStatus.Declined), SentValue = ValueOf(BillingDocumentStatus.Sent), AcceptedValue = ValueOf(BillingDocumentStatus.Accepted),
 				AcceptRate = decided == 0 ? 0 : (int)Math.Round(accepted * 100m / decided, MidpointRounding.AwayFromZero),
