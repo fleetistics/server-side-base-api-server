@@ -54,6 +54,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createAuditLogsModel(modelBuilder);
 			createAiDevelopmentModel(modelBuilder);
 			createAppDevelopmentModel(modelBuilder);
+			createFleetManagementModel(modelBuilder);
 		}
 	}
 }

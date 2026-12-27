@@ -104,6 +104,7 @@ namespace api_server.core
 				.AddScoped<ITranslationService, TranslationService>()
 				.AddScoped<api_server.FleetManagement.IFleetDevicesService, api_server.FleetManagement.FleetDevicesService>()
 				.AddScoped<api_server.FleetManagement.IFleetFuelService, api_server.FleetManagement.FleetFuelService>()
+				.AddScoped<api_server.FleetManagement.IFleetGroupsService, api_server.FleetManagement.FleetGroupsService>()
 				.AddScoped<api_server.CompanySettings.ICompanySettingsService, api_server.CompanySettings.CompanySettingsService>()
 				.AddScoped<api_server.OrgStructure.IOrgUnitsService, api_server.OrgStructure.OrgUnitsService>()
 				.AddScoped<api_server.OrgStructure.IOrgAssignmentsService, api_server.OrgStructure.OrgAssignmentsService>()
