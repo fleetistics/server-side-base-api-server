@@ -50,6 +50,7 @@ namespace api_server.Dashboard
 				"due" => a.Row.Due,
 				"soon" => a.Row.Soon,
 				"unknown-age" => a.AgeDays == null,
+				{ } age when age.StartsWith("age-") && int.TryParse(age.AsSpan(4), out var years) => a.Row.AgeYears == years,
 				_ => true,
 			}).OrderByDescending(a => a.Row.Due).ThenByDescending(a => a.Row.Soon).ThenByDescending(a => a.Row.SharePercent ?? -1).ThenBy(a => a.Row.AssetCode, StringComparer.OrdinalIgnoreCase).ToList();
 			return new LifecyclePageDto { Items = assets.Skip((Math.Clamp(page, 1, 10_000) - 1) * PageSize).Take(PageSize).Select(a => a.Row).ToList(), Total = assets.Count, PageSize = PageSize };

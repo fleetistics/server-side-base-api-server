@@ -45,7 +45,7 @@ namespace api_server.Dashboard
 		[ProducesResponseType(typeof(LifecycleDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetLifecycle(CancellationToken cancellationToken) => Ok(await lifecycle.FiguresAsync(CompanyId, cancellationToken));
 
-		/// <summary><paramref name="filter"/>: all (also when unknown), target, due, soon or unknown-age.</summary>
+		/// <summary><paramref name="filter"/>: all (also when unknown), target, due, soon, unknown-age or age-&lt;whole years&gt;.</summary>
 		[HttpGet("/api/dashboard/lifecycle/assets")]
 		[ProducesResponseType(typeof(LifecyclePageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetLifecycleAssets([FromQuery] string? filter, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
