@@ -5616,6 +5616,12 @@ namespace main_database.Migrations
                     b.Property<int>("LastNumber")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
                     b.HasKey("CompanyId");
 
                     b.ToTable("fleet_service_schedule_counter", (string)null);
@@ -5913,6 +5919,12 @@ namespace main_database.Migrations
 
                     b.Property<bool>("IsOpen")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<double?>("MetersBefore")
                         .HasColumnType("double precision");

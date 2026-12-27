@@ -74,7 +74,8 @@ namespace main_database.Migrations
                 columns: table => new
                 {
                     CompanyId = table.Column<int>(type: "integer", nullable: false),
-                    LastNumber = table.Column<int>(type: "integer", nullable: false)
+                    LastNumber = table.Column<int>(type: "integer", nullable: false),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -101,7 +102,8 @@ namespace main_database.Migrations
                     MetersBefore = table.Column<double>(type: "double precision", nullable: true),
                     EngineSecondsBefore = table.Column<double>(type: "double precision", nullable: true),
                     OdometerKeptBefore = table.Column<bool>(type: "boolean", nullable: false),
-                    EngineKeptBefore = table.Column<bool>(type: "boolean", nullable: false)
+                    EngineKeptBefore = table.Column<bool>(type: "boolean", nullable: false),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {

@@ -5,5 +5,6 @@ namespace db_model.FleetManagement
 	{
 		public int CompanyId { get; set; }
 		public int LastNumber { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 }

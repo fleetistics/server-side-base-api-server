@@ -18,5 +18,7 @@ namespace db_model.FleetManagement
 		public double? EngineSecondsBefore { get; set; }
 		public bool OdometerKeptBefore { get; set; }
 		public bool EngineKeptBefore { get; set; }
+
+		public DateTime LatestUpdate { get; set; }
 	}
 }
