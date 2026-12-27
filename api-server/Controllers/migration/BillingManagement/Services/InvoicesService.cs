@@ -574,9 +574,9 @@ namespace api_server.BillingManagement
 				var digits = text.StartsWith("JOB-", StringComparison.OrdinalIgnoreCase) ? text[4..] : text;
 				var number = int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
 				jobs = jobs.Where(j => j.Number == number
-					|| EF.Functions.ILike(EF.Functions.Collate(j.Title, "default"), like)
-					|| EF.Functions.ILike(EF.Functions.Collate(j.ContactName, "default"), like)
-					|| EF.Functions.ILike(EF.Functions.Collate(j.CompanyName!, "default"), like));
+					|| EF.Functions.ILike(EF.Functions.Collate(j.Title, "default"), like, "\\")
+					|| EF.Functions.ILike(EF.Functions.Collate(j.ContactName, "default"), like, "\\")
+					|| EF.Functions.ILike(EF.Functions.Collate(j.CompanyName!, "default"), like, "\\"));
 			}
 			var rows = await jobs.OrderByDescending(j => j.Number).Take(limit + 1)
 				.Select(j => new InvoiceableJobDto { Id = j.Id, Number = j.Number, Title = j.Title, ContactName = j.ContactName, CompanyName = j.CompanyName, StepId = j.StepId }).ToListAsync(cancellationToken);

@@ -59,8 +59,8 @@ namespace api_server.Inventory
 				// The order's own columns have the database's default collation, which ILIKE works with.
 				var like = Like(search);
 				var lines = repository.GetQueryable<VendorOrderLine>();
-				orders = orders.Where(o => EF.Functions.ILike(o.Number, like) || EF.Functions.ILike(o.VendorName, like) || EF.Functions.ILike(o.RequestedByName, like)
-					|| lines.Any(l => l.OrderId == o.Id && (EF.Functions.ILike(l.Name, like) || EF.Functions.ILike(l.PartNumber, like))));
+				orders = orders.Where(o => EF.Functions.ILike(o.Number, like, "\\") || EF.Functions.ILike(o.VendorName, like, "\\") || EF.Functions.ILike(o.RequestedByName, like, "\\")
+					|| lines.Any(l => l.OrderId == o.Id && (EF.Functions.ILike(l.Name, like, "\\") || EF.Functions.ILike(l.PartNumber, like, "\\"))));
 			}
 			return orders;
 		}

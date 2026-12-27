@@ -108,7 +108,7 @@ namespace api_server.Inventory
 			if (Clean(query.Search) is { } search)
 			{
 				var like = Like(search);
-				rows = rows.Where(r => EF.Functions.ILike(r.Name, like) || EF.Functions.ILike(r.PartNumber, like) || (r.Description != null && EF.Functions.ILike(r.Description, like)));
+				rows = rows.Where(r => EF.Functions.ILike(r.Name, like, "\\") || EF.Functions.ILike(r.PartNumber, like, "\\") || (r.Description != null && EF.Functions.ILike(r.Description, like, "\\")));
 			}
 			if (query.TypeId is { } type) rows = rows.Where(r => r.Item.TypeId == type);
 			if (query.StatusId is { } status) rows = rows.Where(r => r.Item.StatusId == status);
@@ -433,7 +433,7 @@ namespace api_server.Inventory
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);
-				products = products.Where(p => EF.Functions.ILike(p.Name, like) || EF.Functions.ILike(EF.Functions.Collate(p.Sku, "default"), like));
+				products = products.Where(p => EF.Functions.ILike(p.Name, like, "\\") || EF.Functions.ILike(EF.Functions.Collate(p.Sku, "default"), like, "\\"));
 			}
 			return await (from p in products
 						  join c in repository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
@@ -455,7 +455,7 @@ namespace api_server.Inventory
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);
-				vendors = vendors.Where(c => EF.Functions.ILike(c.Name, like));
+				vendors = vendors.Where(c => EF.Functions.ILike(c.Name, like, "\\"));
 			}
 			return await vendors.OrderBy(c => c.Name).ThenBy(c => c.Id).Take(Options).Select(c => new StockVendorOptionDto { Id = c.Id, Name = c.Name }).ToListAsync(cancellationToken);
 		}
@@ -499,8 +499,8 @@ namespace api_server.Inventory
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);
-				assets = assets.Where(a => EF.Functions.ILike(EF.Functions.Collate(a.AssetCode, "default"), like) || (a.Make != null && EF.Functions.ILike(a.Make, like))
-					|| (a.Model != null && EF.Functions.ILike(a.Model, like)) || (a.Vin != null && EF.Functions.ILike(a.Vin, like)));
+				assets = assets.Where(a => EF.Functions.ILike(EF.Functions.Collate(a.AssetCode, "default"), like, "\\") || (a.Make != null && EF.Functions.ILike(a.Make, like, "\\"))
+					|| (a.Model != null && EF.Functions.ILike(a.Model, like, "\\")) || (a.Vin != null && EF.Functions.ILike(a.Vin, like, "\\")));
 			}
 			var total = await assets.CountAsync(cancellationToken);
 			var rows = await (from a in assets
