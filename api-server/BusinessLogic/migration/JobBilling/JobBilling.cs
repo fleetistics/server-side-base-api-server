@@ -1,4 +1,4 @@
-﻿using db_model.BillingManagement;
+using db_model.BillingManagement;
 using db_model.Jobs;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;

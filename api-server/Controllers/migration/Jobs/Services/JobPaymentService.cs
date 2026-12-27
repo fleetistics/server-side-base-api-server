@@ -50,10 +50,10 @@ namespace api_server.Jobs
 			var digits = text.StartsWith("JOB-", StringComparison.OrdinalIgnoreCase) ? text[4..] : text;
 			var number = int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
 			return rows.Where(r => r.Job.Number == number
-				|| EF.Functions.ILike(EF.Functions.Collate(r.Payment.Number, "default"), like)
-				|| EF.Functions.ILike(EF.Functions.Collate(r.Invoice.Number, "default"), like)
-				|| EF.Functions.ILike(EF.Functions.Collate(r.Invoice.BuyerName!, "default"), like)
-				|| EF.Functions.ILike(EF.Functions.Collate(r.Job.Title, "default"), like));
+				|| EF.Functions.ILike(EF.Functions.Collate(r.Payment.Number, "default"), like, "\\")
+				|| EF.Functions.ILike(EF.Functions.Collate(r.Invoice.Number, "default"), like, "\\")
+				|| EF.Functions.ILike(EF.Functions.Collate(r.Invoice.BuyerName!, "default"), like, "\\")
+				|| EF.Functions.ILike(EF.Functions.Collate(r.Job.Title, "default"), like, "\\"));
 		}
 
 		private static IQueryable<JobPaymentRowDto> Ordered(IQueryable<Row> rows) =>
