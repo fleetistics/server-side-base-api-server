@@ -15,12 +15,17 @@ using Microsoft.EntityFrameworkCore;
 namespace api_server.Inventory
 {
 	/// <summary>The filters of the stock list. <c>Branch</c> is a unit id or "none".</summary>
+	public sealed record StockReorderItem(int Id, string Name, string PartNumber, string? Vendor, int? OnHand, int? ReorderPoint, long OnOrder, int? MinOrder, decimal UnitCost, bool OnBackorder);
 	public sealed record StockQuery(string? Search, short? TypeId, short? StatusId, short? StateId, int? LocationId, string? Branch, bool Attention, bool Archived);
 
 	public interface IStockService
 	{
 		Task<StockPageDto> ListAsync(int companyId, StockQuery query, int page, CancellationToken cancellationToken);
 		Task<StockSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
+		/// <summary>Every item that is not archived, by name.</summary>
+		Task<List<StockRowDto>> CurrentAsync(int companyId, CancellationToken cancellationToken);
+		/// <summary>The items that need attention, by name: exactly those of the list's "attention" filter.</summary>
+		Task<List<StockReorderItem>> ReorderAsync(int companyId, CancellationToken cancellationToken);
 		Task<byte[]> ExportAsync(int companyId, StockQuery query, CancellationToken cancellationToken);
 		Task<StockResult<StockItemDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
 		Task<StockResult<CreateStockItemResultDto>> CreateAsync(int companyId, int userId, CreateStockItemDto request, CancellationToken cancellationToken);
@@ -139,6 +144,20 @@ namespace api_server.Inventory
 				Total = total,
 				All = await repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.ArchivedDate == null).CountAsync(cancellationToken),
 			};
+		}
+
+		public async Task<List<StockRowDto>> CurrentAsync(int companyId, CancellationToken cancellationToken) =>
+			(await Ordered(Filtered(companyId, new StockQuery(null, null, null, null, null, null, false, false))).ToListAsync(cancellationToken)).Select(ToRow).ToList();
+
+		public async Task<List<StockReorderItem>> ReorderAsync(int companyId, CancellationToken cancellationToken)
+		{
+			var rows = await Ordered(Attention(Rows(companyId))).ToListAsync(cancellationToken);
+			var vendorIds = rows.Where(r => r.Item.VendorCompanyId != null).Select(r => r.Item.VendorCompanyId!.Value).Distinct().ToList();
+			var vendors = await repository.GetQueryable<Company>(c => vendorIds.Contains(c.Id)).AsNoTracking().Select(c => new { c.Id, c.Name }).ToListAsync(cancellationToken);
+			var names = vendors.ToDictionary(c => c.Id, c => (string?)c.Name);
+			var onOrder = await VendorOrderStock.UnitsOnOrderByItemAsync(repository, companyId, cancellationToken);
+			return rows.Select(r => new StockReorderItem(r.Item.Id, r.Name, r.PartNumber, r.Item.VendorCompanyId is { } vendor ? names.GetValueOrDefault(vendor) : null, r.Item.Quantity,
+				r.Item.ReorderPoint, onOrder.GetValueOrDefault(r.Item.Id), r.Item.MinOrder, r.Item.UnitCost, r.Item.StatusId == StockItemStatus.OnBackorder)).ToList();
 		}
 
 		public async Task<StockSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)

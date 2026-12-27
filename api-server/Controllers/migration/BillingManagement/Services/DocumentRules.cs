@@ -124,7 +124,10 @@ namespace api_server.BillingManagement
 			statusId == db_model.BillingManagement.BillingDocumentStatus.Issued ? total - paid - writtenOff : 0m;
 
 		/// <summary>The aging bucket of an open balance: 0 current (not past due), 1 for 1-30 days, 2 for 31-60, 3 for 61-90, 4 for over 90.</summary>
-		public static int AgeBucket(int daysPastDue) => daysPastDue <= 0 ? 0 : daysPastDue <= 30 ? 1 : daysPastDue <= 60 ? 2 : daysPastDue <= 90 ? 3 : 4;
+		public static int AgeBucket(int daysPastDue) => daysPastDue <= 0 ? 0 : daysPastDue <= AgeFirstDays ? 1 : daysPastDue <= AgeSecondDays ? 2 : daysPastDue <= AgeThirdDays ? 3 : 4;
+
+		/// <summary>The most days past due of the first three buckets.</summary>
+		public const int AgeFirstDays = 30, AgeSecondDays = 60, AgeThirdDays = 90;
 
 		public static DateOnly FirstOfMonth(DateOnly date) => new(date.Year, date.Month, 1);
 	}
