@@ -30,7 +30,7 @@ namespace api_server.BillingManagement
 		}
 
 		private sealed record Charge(int Id, string Number, DateOnly IssueDate, DateOnly DueDate, decimal Total, decimal WrittenOff, DateOnly? WriteOffDate);
-		private sealed record Pay(int InvoiceId, string InvoiceNumber, string Number, decimal Amount, DateOnly Date);
+		private sealed record Pay(int InvoiceId, string InvoiceNumber, string Number, decimal Amount, DateOnly Date, bool IsCredit);
 
 		public async Task<InvoiceResult<StatementDto>> GetAsync(int companyId, int buyerCompanyId, DateOnly? month, CancellationToken cancellationToken)
 		{
@@ -59,8 +59,8 @@ namespace api_server.BillingManagement
 					d.StatusId == BillingDocumentStatus.Closed && d.ClosedAt != null ? CompanyToday.DateOf(zone, d.ClosedAt.Value) : null)).ToList();
 			var payments = (await (from p in mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && p.BuyerCompanyId == buyerCompanyId && !p.IsVoid).AsNoTracking()
 								   join d in mRepository.GetQueryable<BillingDocument>().AsNoTracking() on p.InvoiceId equals d.Id
-								   select new { p.InvoiceId, InvoiceNumber = d.Number, p.Number, p.Amount, p.PaymentDate }).ToListAsync(cancellationToken))
-				.Select(p => new Pay(p.InvoiceId, p.InvoiceNumber, p.Number, p.Amount, p.PaymentDate)).ToList();
+								   select new { p.InvoiceId, InvoiceNumber = d.Number, p.Number, p.Amount, p.PaymentDate, p.MethodId }).ToListAsync(cancellationToken))
+				.Select(p => new Pay(p.InvoiceId, p.InvoiceNumber, p.Number, p.Amount, p.PaymentDate, p.MethodId == BillingPaymentMethod.AccountCredit)).ToList();
 
 			var periodStart = first;
 			var periodEnd = first.AddMonths(1).AddDays(-1);
@@ -75,7 +75,7 @@ namespace api_server.BillingManagement
 			foreach (var i in invoices.Where(i => i.IssueDate >= periodStart && i.IssueDate <= periodEnd))
 				rows.Add((i.IssueDate, 0, i.Number, new StatementLineDto { Date = i.IssueDate, Kind = "invoice", InvoiceId = i.Id, Description = $"Invoice {i.Number}", Charge = i.Total, Credit = 0m, Balance = 0m }));
 			foreach (var p in payments.Where(p => p.Date >= periodStart && p.Date <= periodEnd))
-				rows.Add((p.Date, 1, p.Number, new StatementLineDto { Date = p.Date, Kind = "payment", InvoiceId = p.InvoiceId, Description = $"Payment {p.Number} for {p.InvoiceNumber}", Charge = 0m, Credit = p.Amount, Balance = 0m }));
+				rows.Add((p.Date, 1, p.Number, new StatementLineDto { Date = p.Date, Kind = "payment", InvoiceId = p.InvoiceId, Description = $"{(p.IsCredit ? "Account credit" : "Payment")} {p.Number} for {p.InvoiceNumber}", Charge = 0m, Credit = p.Amount, Balance = 0m }));
 			foreach (var i in invoices.Where(i => i.WriteOffDate is { } w && w >= periodStart && w <= periodEnd))
 				rows.Add((i.WriteOffDate!.Value, 2, i.Number, new StatementLineDto { Date = i.WriteOffDate!.Value, Kind = "writeoff", InvoiceId = i.Id, Description = $"Written off, invoice {i.Number}", Charge = 0m, Credit = i.WrittenOff, Balance = 0m }));
 			var lines = new List<StatementLineDto>();

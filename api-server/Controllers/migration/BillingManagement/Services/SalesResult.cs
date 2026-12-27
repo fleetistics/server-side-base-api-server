@@ -37,6 +37,8 @@ namespace api_server.BillingManagement
 		Expired,
 		/// <summary>409 <c>QuoteWithdrawn</c>.</summary>
 		Withdrawn,
+		/// <summary>409 <c>CreditUnavailable</c>: the credit set aside for the quote is gone.</summary>
+		CreditUnavailable,
 		/// <summary>409 <c>QuoteAlreadyAnswered</c>.</summary>
 		AlreadyAnswered,
 	}

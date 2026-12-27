@@ -80,6 +80,8 @@ namespace api_server.BillingManagement
 			public decimal RecurringMonthly { get; set; }
 			public int? OrderId { get; set; }
 			public string? OrderNumber { get; set; }
+			public bool IsSales { get; set; }
+			public bool IsWithdrawn { get; set; }
 		}
 
 		public async Task<PurchaseQuoteListDto> ListQuotesAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)
@@ -92,9 +94,12 @@ namespace api_server.BillingManagement
 							  join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
 							  join o0 in Documents().Where(PurchaseRules.OrderVisible) on (int?)d.Id equals o0.SourceQuoteId into orders
 							  from o in orders.DefaultIfEmpty()
+							  join q0 in mRepository.GetQueryable<BillingSalesQuote>().AsNoTracking() on d.Id equals q0.DocumentId into sales
+							  from q in sales.DefaultIfEmpty()
 							  orderby d.IssueDate descending, d.Id descending
 							  select new QuoteRow
 							  {
+								  IsSales = q != null, IsWithdrawn = q != null && q.IsWithdrawn,
 								  Id = d.Id, Number = d.Number, StatusId = d.StatusId, SellerCompanyId = d.SellerCompanyId, SellerName = s.Name, IssueDate = d.IssueDate, ExpiryDate = d.ExpiryDate,
 								  Total = d.Total, RecurringMonthly = d.RecurringMonthly, OrderId = o == null ? null : o.Id, OrderNumber = o == null ? null : o.Number,
 							  }).ToListAsync(cancellationToken);
@@ -109,7 +114,7 @@ namespace api_server.BillingManagement
 
 		private static PurchaseQuoteListItemDto ToItem(QuoteRow r, DateOnly today) => new()
 		{
-			Id = r.Id, Number = r.Number, SellerCompanyId = r.SellerCompanyId, SellerName = r.SellerName, ShownStatus = PurchaseRules.QuoteShown(r.StatusId, r.ExpiryDate, today),
+			Id = r.Id, Number = r.Number, SellerCompanyId = r.SellerCompanyId, SellerName = r.SellerName, ShownStatus = r.IsWithdrawn ? PurchaseRules.QuoteWithdrawn : PurchaseRules.QuoteShown(r.StatusId, r.ExpiryDate, today), IsSalesQuote = r.IsSales,
 			IssueDate = r.IssueDate, ExpiryDate = r.ExpiryDate ?? r.IssueDate, Total = r.Total, RecurringMonthly = r.RecurringMonthly, OrderId = r.OrderId, OrderNumber = r.OrderNumber,
 		};
 
@@ -142,9 +147,11 @@ namespace api_server.BillingManagement
 			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
 			var today = (await ZonesAsync([h.Doc.SellerCompanyId], cancellationToken))[h.Doc.SellerCompanyId].Today;
 			var d0 = h.Doc;
+			var salesQuote = await mRepository.GetQueryable<BillingSalesQuote>(q => q.DocumentId == id).AsNoTracking().Select(q => new { q.IsWithdrawn }).FirstOrDefaultAsync(cancellationToken);
 			return PurchaseResult<PurchaseQuoteDto>.Ok(new PurchaseQuoteDto
 			{
-				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.QuoteShown(d0.StatusId, d0.ExpiryDate, today),
+				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, IsSalesQuote = salesQuote != null,
+				ShownStatus = salesQuote?.IsWithdrawn == true ? PurchaseRules.QuoteWithdrawn : PurchaseRules.QuoteShown(d0.StatusId, d0.ExpiryDate, today),
 				IssueDate = d0.IssueDate, ExpiryDate = d0.ExpiryDate ?? d0.IssueDate, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, OrderId = h.OrderId, OrderNumber = h.OrderNumber,
 				BuyerCompanyName = h.BuyerName,
 				BuyerContactName = h.HasContact ? QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.Display, h.First, h.Last, h.UserName) : "", BuyerContactEmail = h.Email,

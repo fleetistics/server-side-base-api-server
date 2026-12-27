@@ -95,7 +95,7 @@ namespace api_server.BillingManagement
 			{
 				// Query 3: the buyer's valid payments since January 1 of the earliest year in play.
 				var from = new DateOnly(todays.Values.Min(t => t.Year), 1, 1);
-				var payments = await mRepository.GetQueryable<BillingPayment>(p => p.BuyerCompanyId == companyId && !p.IsVoid && p.PaymentDate >= from && (query.SellerCompanyId == null || p.SellerCompanyId == query.SellerCompanyId)).AsNoTracking()
+				var payments = await mRepository.GetQueryable<BillingPayment>(p => p.BuyerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= from && (query.SellerCompanyId == null || p.SellerCompanyId == query.SellerCompanyId)).AsNoTracking()
 					.Select(p => new { p.SellerCompanyId, p.Amount, p.PaymentDate }).ToListAsync(cancellationToken);
 				paidThisYear = payments.Where(p => todays.TryGetValue(p.SellerCompanyId, out var t) && p.PaymentDate.Year == t.Year).Sum(p => p.Amount);
 			}

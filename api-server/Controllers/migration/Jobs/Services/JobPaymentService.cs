@@ -79,7 +79,8 @@ namespace api_server.Jobs
 
 		public async Task<JobPaymentSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
-			var valid = Rows(companyId).Where(r => !r.Payment.IsVoid);
+			// Account credit is not money received: the figures leave it out; the list and the export name it.
+			var valid = Rows(companyId).Where(r => !r.Payment.IsVoid && r.Payment.MethodId != BillingPaymentMethod.AccountCredit);
 			var methods = await valid.GroupBy(r => new { r.Payment.MethodId, r.MethodName })
 				.Select(g => new { g.Key.MethodId, g.Key.MethodName, Amount = g.Sum(r => r.Payment.Amount), Count = g.Count() }).ToListAsync(cancellationToken);
 			// The company's calendar month.

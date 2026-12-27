@@ -230,10 +230,13 @@ namespace api_server.BillingManagement
 							  from u in users.DefaultIfEmpty()
 							  orderby v.Id descending
 							  select new { v.Id, v.Title, v.Version, v.Note, v.SourceId, v.SizeBytes, v.CreationDate, u.DisplayName, u.FirstName, u.LastName, u.UserName }).ToListAsync(cancellationToken);
+			var versionIds = rows.Select(r => r.Id).ToList();
+			var signed = await mRepository.GetQueryable<BillingQuoteSignature>(s => versionIds.Contains(s.TermsVersionId)).GroupBy(s => s.TermsVersionId).Select(g => new { g.Key, Count = g.Count() })
+				.ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 			return rows.Select(r => new TermsVersionRowDto
 			{
 				Id = r.Id, Title = r.Title, Version = r.Version, Note = r.Note, SourceId = r.SourceId, SizeBytes = r.SizeBytes, CreationDate = DateTime.SpecifyKind(r.CreationDate, DateTimeKind.Utc),
-				AuthorName = QuoteRules.PersonName(null, null, r.DisplayName, r.FirstName, r.LastName, r.UserName), IsCurrent = r.Id == current,
+				AuthorName = QuoteRules.PersonName(null, null, r.DisplayName, r.FirstName, r.LastName, r.UserName), IsCurrent = r.Id == current, OrdersSigned = signed.GetValueOrDefault(r.Id),
 			}).ToList();
 		}
 

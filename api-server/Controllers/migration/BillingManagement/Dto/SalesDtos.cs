@@ -332,3 +332,36 @@ namespace api_server.BillingManagement
 		public required SalesDetailDto Quote { get; set; }
 	}
 }
+
+namespace api_server.BillingManagement
+{
+	/// <summary>A sales quote as its buyer signs it: exactly what the last revision showed.</summary>
+	public class SalesSigningDto
+	{
+		public required SalesSnapshot Quote { get; set; }
+		/// <summary>sent, expired, accepted, declined or withdrawn.</summary>
+		public required string State { get; set; }
+		/// <summary>The token sign sends back.</summary>
+		public required long Version { get; set; }
+		public required bool CanSign { get; set; }
+		public string? WhyNot { get; set; }
+		/// <summary>What changed since the revision before; empty for the first.</summary>
+		public required List<string> Changes { get; set; }
+		public string? Message { get; set; }
+		public SalesSignatureDto? Signature { get; set; }
+	}
+
+	public class SalesSignDto
+	{
+		public int RevisionNo { get; set; }
+		public long Version { get; set; }
+		public bool Agreed { get; set; }
+		/// <summary>The signer's name as typed.</summary>
+		public string? Name { get; set; }
+	}
+
+	public class SalesDeclineDto
+	{
+		public string? Reason { get; set; }
+	}
+}

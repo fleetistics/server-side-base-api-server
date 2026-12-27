@@ -81,7 +81,7 @@ namespace api_server.BillingManagement
 		{
 			var (rate, isSet) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
-			var methods = await mRepository.GetQueryable<BillingPaymentMethod>().AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
+			var methods = await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id != BillingPaymentMethod.AccountCredit).AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
 			var terms = await mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
 			return new InvoiceSettingsDto { Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone, TaxRate = rate, TaxRateIsSet = isSet, PaymentMethods = methods, PaymentTerms = terms };
 		}
@@ -179,7 +179,7 @@ namespace api_server.BillingManagement
 			// Query 5: paid this month (payments dated in the seller's current month).
 			var monthStart = DocumentRules.FirstOfMonth(today);
 			var monthEnd = monthStart.AddMonths(1);
-			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
+			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
 			if (query.JobsOnly)
 			{
 				var jobInvoices = JobBilling.Invoices(mRepository, companyId).Select(d => d.Id);
@@ -353,6 +353,9 @@ namespace api_server.BillingManagement
 
 					var amounts = body.Select(l => DocumentRules.LineAmount(l.Quantity, l.UnitPrice)).ToList();
 					var totals = DocumentRules.Totals(amounts.Select(a => new DocumentRules.MoneyLine(a, false, "")).ToList(), request.DiscountPercent, request.ShippingCost, doc.TaxRate);
+					// A sales order taxes only its taxable products; its invoice keeps that.
+					if (doc.SourceOrderId is { } sourceOrder && await SalesMarks.UntaxedProductsAsync(mRepository, sourceOrder, cancellationToken) is { Count: > 0 } untaxed)
+						totals = SalesMarks.WithoutTaxOn(totals, amounts.Where((_, i) => body[i].ProductId is { } pid && untaxed.Contains(pid)).Sum(), request.DiscountPercent, request.ShippingCost, doc.TaxRate);
 					doc.PaymentTermId = request.PaymentTermId;
 					doc.DiscountPercent = request.DiscountPercent;
 					doc.DiscountAmount = totals.DiscountAmount;
@@ -431,14 +434,17 @@ namespace api_server.BillingManagement
 			if (companyId == CompanyConsts.PublicCompanyId) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.NoCompany);
 			var today = await TodayAsync(companyId, cancellationToken);
 			var order = await mRepository.GetQueryable<BillingDocument>(d => d.Id == orderId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Order).AsNoTracking()
-				.Select(d => new { d.StatusId, d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.PaymentTermId, d.DiscountPercent, d.ShippingMethodId, d.ShippingCost, d.ShipToAddress, d.CustomerNote, d.InternalNote }).FirstOrDefaultAsync(cancellationToken);
+				.Select(d => new { d.StatusId, d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.PaymentTermId, d.DiscountPercent, d.ShippingMethodId, d.ShippingCost, d.ShipToAddress, d.CustomerNote, d.InternalNote, d.Subtotal, d.TaxAmount, d.Total }).FirstOrDefaultAsync(cancellationToken);
 			if (order == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.OrderNotFound);
 			if (order.StatusId == BillingDocumentStatus.Cancelled) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.OrderStatusChanged);
 			var oneTime = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == orderId && !l.IsRecurring).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
 			if (oneTime.Count == 0) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.OrderNothingToInvoice);
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var money = oneTime.Select(l => new DocumentRules.MoneyLine(l.LineAmount, false, l.Unit)).ToList();
-			var totals = DocumentRules.Totals(money, order.DiscountPercent ?? 0m, order.ShippingCost ?? 0m, order.TaxRate);
+			// A sales order's invoice takes the figures the customer signed: not every one-time line is taxed.
+			var totals = await SalesMarks.IsSalesOrderAsync(mRepository, companyId, orderId, cancellationToken)
+				? new DocumentRules.DocumentTotals(order.Subtotal, 0m, order.TaxAmount, order.Total, 0m)
+				: DocumentRules.Totals(money, order.DiscountPercent ?? 0m, order.ShippingCost ?? 0m, order.TaxRate);
 
 			var db = mRepository.DbContext;
 			var failure = InvoiceOutcome.Done;
@@ -590,7 +596,7 @@ namespace api_server.BillingManagement
 			var today = await TodayAsync(companyId, cancellationToken);
 			var doc = await Invoices(companyId).Where(d => d.Id == id).AsNoTracking().Select(d => new
 			{
-				d.StatusId, d.LatestUpdate, d.BuyerCompanyId, d.BuyerContactUserId, d.PaymentTermId, d.Total, d.ContextId, d.SourceId, d.Number,
+				d.StatusId, d.LatestUpdate, d.BuyerCompanyId, d.BuyerContactUserId, d.PaymentTermId, d.Total, d.ContextId, d.SourceId, d.Number, d.SourceOrderId,
 			}).FirstOrDefaultAsync(cancellationToken);
 			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			if (doc.StatusId != BillingDocumentStatus.Draft) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceStatusChanged);
@@ -653,6 +659,8 @@ namespace api_server.BillingManagement
 					await JobBilling.SettleAsync(mRepository, job, userId, now, $"Invoice {doc.Number} issued", cancellationToken);
 				}
 				mRepository.Create(NewEvent(id, BillingDocumentEventType.Issued, userId, now));
+				if (doc.SourceOrderId is { } sourceOrder)
+					await SalesMarks.UseCreditAsync(mRepository, mNumbers, companyId, sourceOrder, id, userId, issueDate, today, now, cancellationToken);
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 			});

@@ -18,6 +18,8 @@ namespace api_server.BillingManagement
 		QuoteStatusChanged,
 		/// <summary>The Version differs from the stored one, or the row changed between load and save. 409 <c>QuoteChanged</c>.</summary>
 		QuoteChanged,
+		/// <summary>A quote made on Quotes &amp; Orders is changed only there. 409 <c>ManagedInQuotesOrders</c>.</summary>
+		ManagedInQuotesOrders,
 	}
 
 	public sealed record QuoteResult<T>(QuoteOutcome Outcome, T? Value = default, IReadOnlyDictionary<string, string[]>? Errors = null)

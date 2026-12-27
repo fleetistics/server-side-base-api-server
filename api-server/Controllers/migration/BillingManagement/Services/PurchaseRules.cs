@@ -32,6 +32,7 @@ namespace api_server.BillingManagement
 		public const string QuoteAccepted = "accepted";
 		public const string QuoteDeclined = "declined";
 
+		public const string QuoteWithdrawn = "withdrawn";
 		public const string PeriodMonth = "month";
 		public const string PeriodYear = "year";
 

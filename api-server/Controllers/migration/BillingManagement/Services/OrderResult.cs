@@ -24,6 +24,8 @@ namespace api_server.BillingManagement
 		QuickOrderLimit,
 		/// <summary>Cancel of an order that has an invoice that is not void. 409 <c>OrderInvoiced</c>.</summary>
 		OrderInvoiced,
+		/// <summary>An order made on Quotes &amp; Orders is changed only there. 409 <c>ManagedInQuotesOrders</c>.</summary>
+		ManagedInQuotesOrders,
 	}
 
 	public sealed record OrderResult<T>(OrderOutcome Outcome, T? Value = default, IReadOnlyDictionary<string, string[]>? Errors = null)
