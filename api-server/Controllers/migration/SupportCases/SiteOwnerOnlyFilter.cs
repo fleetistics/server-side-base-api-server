@@ -16,8 +16,9 @@ namespace api_server.SupportCases
 	/// </summary>
 	public sealed class SiteOwnerOnlyFilter : IAsyncResourceFilter
 	{
-		public SiteOwnerOnlyFilter(IRepository repository)
+		public SiteOwnerOnlyFilter(IRepository repository, string message)
 		{
+			mMessage = message;
 			mRepository = repository;
 		}
 
@@ -32,11 +33,12 @@ namespace api_server.SupportCases
 				return;
 			}
 			var factory = context.HttpContext.RequestServices.GetRequiredService<ProblemDetailsFactory>();
-			var problem = factory.CreateProblemDetails(context.HttpContext, StatusCodes.Status403Forbidden, detail: "Only the operator can manage support cases.");
+			var problem = factory.CreateProblemDetails(context.HttpContext, StatusCodes.Status403Forbidden, detail: mMessage);
 			problem.Extensions[ProblemCodes.Key] = "NotSiteOwner";
 			context.Result = new ObjectResult(problem) { StatusCode = StatusCodes.Status403Forbidden };
 		}
 
 		private readonly IRepository mRepository;
+		private readonly string mMessage;
 	}
 }

@@ -71,6 +71,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createCitizenManagerModel(modelBuilder);
 			createRideshareModel(modelBuilder);
 			createSignupReviewModel(modelBuilder);
+			createCustomerNoticesModel(modelBuilder);
 		}
 	}
 }
