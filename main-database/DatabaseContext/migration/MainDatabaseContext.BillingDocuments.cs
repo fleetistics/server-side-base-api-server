@@ -21,7 +21,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new BillingDocumentType { Id = BillingDocumentType.Quote, Name = "Quote", Prefix = "Q" },
 					new BillingDocumentType { Id = BillingDocumentType.Order, Name = "Order", Prefix = "SO" },
 					new BillingDocumentType { Id = BillingDocumentType.Invoice, Name = "Invoice", Prefix = "INV" },
-					new BillingDocumentType { Id = BillingDocumentType.Payment, Name = "Payment", Prefix = "PAY" });
+					new BillingDocumentType { Id = BillingDocumentType.Payment, Name = "Payment", Prefix = "PAY" },
+					new BillingDocumentType { Id = BillingDocumentType.PurchaseOrder, Name = "Purchase order", Prefix = "PO" });
 			});
 
 			modelBuilder.Entity<BillingDocumentStatus>(entity =>
@@ -43,7 +44,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedNever();
 				entity.Property(e => e.Name).HasMaxLength(30);
-				entity.HasData(new BillingDocumentContext { Id = BillingDocumentContext.Platform, Name = "Platform" });
+				entity.HasData(new BillingDocumentContext { Id = BillingDocumentContext.Platform, Name = "Platform" }, new BillingDocumentContext { Id = BillingDocumentContext.Job, Name = "Job" });
 			});
 
 			modelBuilder.Entity<BillingDocument>(entity =>

@@ -8,6 +8,9 @@ namespace api_server.BillingManagement
 	public static class InvoiceRules
 	{
 		public const string FilterAll = "all";
+		public const string KindOneTime = "one-time";
+		public const string KindMonthly = "monthly";
+
 		public static readonly string[] Statuses = [FilterAll, "draft", "open", "partial", "past-due", "paid", "void", "closed", "unpaid"];
 		public const string SortDate = "date";
 		public const string SortDue = "due";
@@ -25,6 +28,7 @@ namespace api_server.BillingManagement
 		{
 			foreach (var e in Text(q.Search, "Search", InvoiceLimits.Search)) yield return e;
 			if (q.Status != null && !Statuses.Contains(q.Status)) yield return new ValidationResult("Status must be all, draft, open, partial, past-due, paid, void, closed or unpaid.", ["Status"]);
+			if (q.Kind != null && q.Kind != KindOneTime && q.Kind != KindMonthly) yield return new ValidationResult("Kind must be one-time or monthly.", ["Kind"]);
 			if (q.Sort != null && !Sorts.Contains(q.Sort)) yield return new ValidationResult("Sort must be date, due, amount or customer.", ["Sort"]);
 			if (q.Page < 1) yield return new ValidationResult("Page must be 1 or more.", ["Page"]);
 			if (q.PageSize < 1 || q.PageSize > InvoiceLimits.MaxPageSize) yield return new ValidationResult($"PageSize must be between 1 and {InvoiceLimits.MaxPageSize}.", ["PageSize"]);

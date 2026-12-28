@@ -32,13 +32,14 @@ namespace api_server.BillingManagement
 		public const string QuoteAccepted = "accepted";
 		public const string QuoteDeclined = "declined";
 
+		public const string QuoteWithdrawn = "withdrawn";
 		public const string PeriodMonth = "month";
 		public const string PeriodYear = "year";
 
 		// ---- Visibility: what a buyer may see (spec section 3). Expression-typed, so they compose into queries. ----
 
 		/// <summary>Sent, Accepted and Declined quotes, and a Draft only when it is the buyer's own Quick Order request.</summary>
-		public static readonly Expression<Func<BillingDocument, bool>> QuoteVisible = d => d.DocumentTypeId == BillingDocumentType.Quote
+		public static readonly Expression<Func<BillingDocument, bool>> QuoteVisible = d => d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform
 			&& (d.StatusId == BillingDocumentStatus.Sent || d.StatusId == BillingDocumentStatus.Accepted || d.StatusId == BillingDocumentStatus.Declined || (d.StatusId == BillingDocumentStatus.Draft && d.IsCustomerRequest));
 
 		public static readonly Expression<Func<BillingDocument, bool>> OrderVisible = d => d.DocumentTypeId == BillingDocumentType.Order;
@@ -103,16 +104,28 @@ namespace api_server.BillingManagement
 
 		// ---- Recurring charges ----
 
+		/// <summary>An active charge is one that was not stopped: the same rule for a query and for a read row.</summary>
+		public static readonly Expression<Func<db_model.BillingManagement.BillingRecurringCharge, bool>> ChargeIsActive = c => c.StoppedFrom == null;
+		public static bool IsActiveCharge(DateOnly? stoppedFrom) => stoppedFrom == null;
+
 		/// <summary>year when the unit ends in /yr (the rule of <see cref="DocumentRules.MonthlyOf"/>), else month.</summary>
 		public static string PeriodOf(string? unit) => unit != null && unit.Trim().EndsWith("/yr", StringComparison.OrdinalIgnoreCase) ? PeriodYear : PeriodMonth;
 
-		/// <summary>The first month from the start with no claim; null for a stopped charge.</summary>
-		public static DateOnly? NextBill(DateOnly startMonth, DateOnly? stoppedFrom, ICollection<DateOnly> claimedMonths)
+		/// <summary>The first month from the start with no claim and in no pause (a month once stopped is never billed); null for a stopped charge. Older plans have no pauses.</summary>
+		public static DateOnly? NextBill(DateOnly startMonth, DateOnly? stoppedFrom, ICollection<DateOnly> claimedMonths, IEnumerable<db_model.BillingManagement.BillingRecurringPause>? pauses = null)
 		{
 			if (stoppedFrom != null) return null;
 			var month = startMonth;
-			while (claimedMonths.Contains(month)) month = month.AddMonths(1);
-			return month;
+			while (true)
+			{
+				if (claimedMonths.Contains(month)) month = month.AddMonths(1);
+				else if (pauses?.FirstOrDefault(p => p.FromMonth <= month && (p.ToMonth == null || month < p.ToMonth)) is { } pause)
+				{
+					if (pause.ToMonth is not { } end) return null;
+					month = end;
+				}
+				else return month;
+			}
 		}
 
 		// ---- Payment issues ----

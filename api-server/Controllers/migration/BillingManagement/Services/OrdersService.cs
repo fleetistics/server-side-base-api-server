@@ -31,6 +31,9 @@ namespace api_server.BillingManagement
 		/// <summary>A Sent, unexpired quote becomes an Accepted quote with one Open order. NoCompany, QuoteNotFound or QuoteStatusChanged on failure.</summary>
 		Task<QuoteResult<OrderDto>> ConvertAsync(int companyId, int userId, int quoteId, CancellationToken cancellationToken);
 
+		/// <summary>The order of a signed sales quote, inside the caller's transaction, with the quote's figures, term, address and line descriptions. The quote row is locked by the caller.</summary>
+		Task<BillingDocument> CreateFromSignedQuoteAsync(BillingDocument quote, BillingSalesQuote sales, int userId, DateOnly today, DateTime now, CancellationToken cancellationToken);
+
 		/// <summary>Open to Completed. NoCompany, OrderNotFound or OrderStatusChanged on failure.</summary>
 		Task<OrderResult<OrderDto>> CompleteAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 
@@ -124,7 +127,7 @@ namespace api_server.BillingManagement
 								  InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName, d.IssueDate, QuoteId = q.Id, QuoteNumber = q.Number, d.Total, d.RecurringMonthly,
 							  }).ToListAsync(cancellationToken);
 			// Query 2: the open quotes.
-			var openQuotes = await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote
+			var openQuotes = await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform
 				&& (d.StatusId == BillingDocumentStatus.Draft || d.StatusId == BillingDocumentStatus.Sent)).CountAsync(cancellationToken);
 			return new OrderListDto
 			{
@@ -176,9 +179,12 @@ namespace api_server.BillingManagement
 			var products = await (from p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == companyId && ids.Contains(p.Id)).AsNoTracking()
 								  join c in mRepository.GetQueryable<ProductCategory>().AsNoTracking() on p.CategoryId equals c.Id
 								  select new ProductRow(p.Id, p.Sku, p.Name, p.Description, p.Unit, p.Price, p.IsActive, c.IsRecurring)).ToDictionaryAsync(p => p.Id, cancellationToken);
+			// Refused also with a price typed by hand.
+			var unpriced = (await mRepository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet && ids.Contains(d.ProductId)).AsNoTracking().Select(d => d.ProductId).ToListAsync(cancellationToken)).ToHashSet();
 			var errors = new Dictionary<string, string[]>();
 			for (var i = 0; i < lines.Count; i++)
 				if (!products.TryGetValue(lines[i].ProductId, out var p) || !p.IsActive) errors[$"Lines[{i}].ProductId"] = ["Choose an active product of your catalog."];
+				else if (unpriced.Contains(p.Id)) errors[$"Lines[{i}].ProductId"] = [CatalogRules.NoPriceYet];
 			if (errors.Count > 0) return OrderResult<OrderWizardResultDto>.Fail(OrderOutcome.InvalidProduct, errors);
 			var tierRows = await mRepository.GetQueryable<PriceTier>(t => ids.Contains(t.ProductId)).AsNoTracking().Select(t => new { t.ProductId, t.Id, t.PricingUnitId, t.FromQty, t.ToQty, t.RetailPrice }).ToListAsync(cancellationToken);
 			var tiers = tierRows.GroupBy(t => t.ProductId).ToDictionary(g => g.Key, g => g.Select(t => new DocumentRules.TierInfo(t.Id, t.PricingUnitId, t.FromQty, t.ToQty, t.RetailPrice)).ToList());
@@ -244,9 +250,10 @@ namespace api_server.BillingManagement
 			if (companyId == CompanyConsts.PublicCompanyId) return QuoteResult<OrderDto>.Fail(QuoteOutcome.NoCompany);
 			// Reads without a lock: the zone, the quote header (404, then the fast status check) and the buyer's book row.
 			var today = await TodayAsync(companyId, cancellationToken);
-			var quote = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote).AsNoTracking()
+			var quote = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).AsNoTracking()
 				.Select(d => new { d.StatusId, d.ExpiryDate, d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.CustomerNote, d.InternalNote }).FirstOrDefaultAsync(cancellationToken);
 			if (quote == null) return QuoteResult<OrderDto>.Fail(QuoteOutcome.QuoteNotFound);
+			if (await SalesMarks.IsSalesQuoteAsync(mRepository, quoteId, cancellationToken)) return QuoteResult<OrderDto>.Fail(QuoteOutcome.ManagedInQuotesOrders);
 			if (quote.StatusId != BillingDocumentStatus.Sent || quote.ExpiryDate < today) return QuoteResult<OrderDto>.Fail(QuoteOutcome.QuoteStatusChanged);
 			// A buyer that is not in the book (item 13 allows any Contacts company) gets the defaults: not exempt, 0 %, Net 30.
 			var account = await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && a.CompanyId == quote.BuyerCompanyId).AsNoTracking()
@@ -268,7 +275,7 @@ namespace api_server.BillingManagement
 					claimed = true; orderId = 0;
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 					// The claim: one guarded UPDATE locks the quote row. A parallel convert waits here, re-checks the committed row, matches nothing and answers 409.
-					var rows = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote
+					var rows = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform
 							&& d.StatusId == BillingDocumentStatus.Sent && d.ExpiryDate >= today)
 						.ExecuteUpdateAsync(s => s.SetProperty(d => d.StatusId, BillingDocumentStatus.Accepted), cancellationToken);
 					if (rows != 1) { claimed = false; return; }
@@ -278,10 +285,7 @@ namespace api_server.BillingManagement
 					var totals = DocumentRules.Totals(money, discountPercent, 0m, taxRate);
 					var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Order, today.Year, cancellationToken);
 					var order = NewOrder(companyId, userId, now, today, number, quoteId, quote.BuyerCompanyId, quote.BuyerContactUserId!.Value, quote.CustomerNote, quote.InternalNote, taxRate, discountPercent, termId, null, 0m, null, totals,
-						quoteLines.Select(l => new BillingDocumentLine
-						{
-							Position = l.Position, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = l.IsRecurring,
-						}).ToList());
+						quoteLines.Select(Copy).ToList());
 					mRepository.Create(order);
 					try { await mRepository.SaveAsync(cancellationToken); }
 					catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && OrderRules.MapConstraint(pg) is not null)
@@ -300,10 +304,42 @@ namespace api_server.BillingManagement
 			return QuoteResult<OrderDto>.Ok((await ReadAsync(companyId, orderId, cancellationToken))!);
 		}
 
+		public async Task<BillingDocument> CreateFromSignedQuoteAsync(BillingDocument quote, BillingSalesQuote sales, int userId, DateOnly today, DateTime now, CancellationToken cancellationToken)
+		{
+			var quoteLines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == quote.Id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
+			// The figures the customer signed: no discount beside the line prices, no shipping.
+			var totals = new DocumentRules.DocumentTotals(quote.Subtotal, 0m, quote.TaxAmount, quote.Total, quote.RecurringMonthly);
+			var number = await mNumbers.NextAsync(quote.SellerCompanyId, BillingDocumentType.Order, today.Year, cancellationToken);
+			var order = NewOrder(quote.SellerCompanyId, userId, now, today, number, quote.Id, quote.BuyerCompanyId, quote.BuyerContactUserId!.Value, quote.CustomerNote, quote.InternalNote, quote.TaxRate, 0m,
+				sales.PaymentTermId, null, 0m, sales.ShipToAddress, totals, quoteLines.Select(Copy).ToList());
+			mRepository.Create(order);
+			await mRepository.SaveAsync(cancellationToken);
+			var ids = quoteLines.Select(l => l.Id).ToList();
+			var priced = await mRepository.GetQueryable<BillingSalesLine>(s => ids.Contains(s.LineId)).AsNoTracking().ToDictionaryAsync(s => s.LineId, cancellationToken);
+			foreach (var line in quoteLines)
+			{
+				if (!priced.TryGetValue(line.Id, out var from)) continue;
+				mRepository.Create(new BillingSalesLine
+				{
+					LineId = order.Lines.Single(l => l.Position == line.Position).Id, CategoryId = from.CategoryId, SectionId = from.SectionId, SectionName = from.SectionName, Group = from.Group, PartNumber = from.PartNumber,
+					Taxable = from.Taxable, DeliveryId = from.DeliveryId, RequiredProductId = from.RequiredProductId, StartDays = from.StartDays, ListPrice = from.ListPrice, TierFromQty = from.TierFromQty,
+					IsManualPrice = from.IsManualPrice, Reduction = from.Reduction,
+				});
+			}
+			await mRepository.SaveAsync(cancellationToken);
+			return order;
+		}
+
+		private static BillingDocumentLine Copy(BillingDocumentLine l) => new()
+		{
+			Position = l.Position, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = l.IsRecurring,
+		};
+
 		public async Task<OrderResult<OrderDto>> CompleteAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
 			if (companyId == CompanyConsts.PublicCompanyId) return OrderResult<OrderDto>.Fail(OrderOutcome.NoCompany);
 			if (!await ExistsAsync(companyId, id, cancellationToken)) return OrderResult<OrderDto>.Fail(OrderOutcome.OrderNotFound);
+			if (await SalesMarks.IsSalesOrderAsync(mRepository, companyId, id, cancellationToken)) return OrderResult<OrderDto>.Fail(OrderOutcome.ManagedInQuotesOrders);
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var today = await TodayAsync(companyId, cancellationToken);
 			var db = mRepository.DbContext;
@@ -329,6 +365,7 @@ namespace api_server.BillingManagement
 		{
 			if (companyId == CompanyConsts.PublicCompanyId) return OrderResult<OrderDto>.Fail(OrderOutcome.NoCompany);
 			if (!await ExistsAsync(companyId, id, cancellationToken)) return OrderResult<OrderDto>.Fail(OrderOutcome.OrderNotFound);
+			if (await SalesMarks.IsSalesOrderAsync(mRepository, companyId, id, cancellationToken)) return OrderResult<OrderDto>.Fail(OrderOutcome.ManagedInQuotesOrders);
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var reason = OrderRules.Normalize(request.Reason)!;
 			var db = mRepository.DbContext;

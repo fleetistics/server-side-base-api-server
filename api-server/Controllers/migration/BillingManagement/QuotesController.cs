@@ -117,6 +117,7 @@ namespace api_server.BillingManagement
 				new Dictionary<string, string[]> { ["BuyerContactUserId"] = ["Choose a contact person of one of your accounts or customers."] }),
 			QuoteOutcome.InvalidProduct => FailFields(StatusCodes.Status400BadRequest, nameof(QuoteOutcome.InvalidProduct), "A product is not available.", Fields(result)),
 			QuoteOutcome.QuoteStatusChanged => Fail(StatusCodes.Status409Conflict, nameof(QuoteOutcome.QuoteStatusChanged), "The status of this quote has changed. Reload it and try again."),
+			QuoteOutcome.ManagedInQuotesOrders => Fail(StatusCodes.Status409Conflict, nameof(QuoteOutcome.ManagedInQuotesOrders), "This quote is managed on Quotes & Orders."),
 			QuoteOutcome.QuoteChanged => Fail(StatusCodes.Status409Conflict, nameof(QuoteOutcome.QuoteChanged), "Someone else changed this quote. Reload it and try again."),
 			_ => throw new InvalidOperationException($"Unhandled outcome {result.Outcome}"),
 		};

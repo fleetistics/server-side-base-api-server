@@ -48,6 +48,7 @@ namespace api_server.FleetManagement
 	/// <summary>Detail: the text for the caller when it names a service or an order.</summary>
 	public sealed record WorkOrderResult(WorkOrderOutcome Outcome, WorkOrderDto? Value = null, string? Detail = null);
 
+	public sealed record OpenWorkOrder(int Id, int Number, string AssetCode, string Title, short StatusId, short PriorityId, string? AssigneeName, DateOnly? DueDate, DateTime CreationDate, bool IsOutOfService);
 	public sealed record WorkOrderQuery(string? Search, short? StatusId, string? Sort, bool Descending, short? PriorityId = null);
 
 	public interface IWorkOrdersService
@@ -60,6 +61,8 @@ namespace api_server.FleetManagement
 
 		/// <summary>The count of every status, not affected by search.</summary>
 		Task<WorkOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
+		/// <summary>Every order that is neither completed nor archived, by number.</summary>
+		Task<List<OpenWorkOrder>> OpenAsync(int companyId, CancellationToken cancellationToken);
 
 		/// <summary>WorkOrderNotFound on failure.</summary>
 		Task<WorkOrderResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
@@ -68,6 +71,12 @@ namespace api_server.FleetManagement
 		Task<WorkOrderAssetDto?> AssetAsync(int companyId, int assetId, CancellationToken cancellationToken);
 
 		Task<WorkOrderResult> CreateAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// As CreateAsync, for a caller that saves something of its own with the order: it runs inside the caller's transaction, which it needs, and commits
+		/// nothing. <c>Id</c> is the new order's when the outcome is Done.
+		/// </summary>
+		Task<(WorkOrderOutcome Outcome, int Id)> CreateInTransactionAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken);
 
 		Task<WorkOrderResult> PatchAsync(int companyId, int userId, int id, WorkOrderPatchDto request, CancellationToken cancellationToken);
 
@@ -189,6 +198,12 @@ namespace api_server.FleetManagement
 		public async Task<WorkOrderExportDto> ExportAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken) =>
 			new() { Items = await ToRowsAsync(Sorted(Matching(companyId, query), query.Sort, query.Descending), cancellationToken) };
 
+		public Task<List<OpenWorkOrder>> OpenAsync(int companyId, CancellationToken cancellationToken) =>
+			Orders(companyId).Where(r => r.Order.StatusId != WorkOrderStatus.Completed && r.Order.StatusId != WorkOrderStatus.Archived).OrderBy(r => r.Order.Number)
+				.Select(r => new OpenWorkOrder(r.Order.Id, r.Order.Number, r.AssetCode, r.Order.Title, r.Order.StatusId, r.Order.PriorityId, r.AssigneeName, r.Order.DueDate,
+					r.Order.CreationDate, r.Order.IsOutOfService))
+				.ToListAsync(cancellationToken);
+
 		public async Task<WorkOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
 			var counts = await mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking()
@@ -250,11 +265,8 @@ namespace api_server.FleetManagement
 
 		public async Task<WorkOrderResult> CreateAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken)
 		{
-			var assetId = request.AssetId!.Value;
-			var refused = await CheckAssetAsync(companyId, assetId, cancellationToken);
+			var refused = await CheckCreateAsync(companyId, request, cancellationToken);
 			if (refused != WorkOrderOutcome.Done) return new(refused);
-			if (request.AssigneeUserId is { } assignee && !await mAssignments.IsActiveMemberAsync(companyId, assignee, cancellationToken)) return new(WorkOrderOutcome.AssigneeNotMember);
-			if (request.ScheduledTime != null && request.ScheduledDate == null) return new(WorkOrderOutcome.TimeWithoutDate);
 
 			var id = 0;
 			await InTransactionAsync(async () =>
@@ -263,6 +275,22 @@ namespace api_server.FleetManagement
 				return WorkOrderOutcome.Done;
 			}, cancellationToken);
 			return await GetAsync(companyId, id, cancellationToken);
+		}
+
+		public async Task<(WorkOrderOutcome Outcome, int Id)> CreateInTransactionAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken)
+		{
+			if (mRepository.DbContext.Database.CurrentTransaction == null) throw new InvalidOperationException("CreateInTransactionAsync must be called inside the caller's transaction.");
+			var refused = await CheckCreateAsync(companyId, request, cancellationToken);
+			return refused != WorkOrderOutcome.Done ? (refused, 0) : (WorkOrderOutcome.Done, (await InsertAsync(companyId, userId, request, cancellationToken)).Id);
+		}
+
+		/// <summary>What a new order must pass before it is saved.</summary>
+		private async Task<WorkOrderOutcome> CheckCreateAsync(int companyId, WorkOrderCreateDto request, CancellationToken cancellationToken)
+		{
+			var refused = await CheckAssetAsync(companyId, request.AssetId!.Value, cancellationToken);
+			if (refused != WorkOrderOutcome.Done) return refused;
+			if (request.AssigneeUserId is { } assignee && !await mAssignments.IsActiveMemberAsync(companyId, assignee, cancellationToken)) return WorkOrderOutcome.AssigneeNotMember;
+			return request.ScheduledTime != null && request.ScheduledDate == null ? WorkOrderOutcome.TimeWithoutDate : WorkOrderOutcome.Done;
 		}
 
 		/// <summary>Saves a checked new order and its history. Runs inside the caller's transaction.</summary>

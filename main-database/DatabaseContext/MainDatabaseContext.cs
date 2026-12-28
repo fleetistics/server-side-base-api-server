@@ -49,6 +49,9 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createMfaModel(modelBuilder);
 			createPortalAdminDocumentationModel(modelBuilder);
 			createTrainingModel(modelBuilder);
+			createTrainingAssignmentsModel(modelBuilder);
+			createInventoryModel(modelBuilder);
+			createJobsModel(modelBuilder);
 			createWeatherAlertsModel(modelBuilder);
 			createGeocodingModel(modelBuilder);
 			createAuditLogsModel(modelBuilder);
@@ -59,6 +62,15 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createTimeOffModel(modelBuilder);
 			createKioskModel(modelBuilder);
 			createSupportCasesModel(modelBuilder);
+			createScheduledReportsModel(modelBuilder);
+			createDashboardModel(modelBuilder);
+			createHomeModel(modelBuilder);
+			createMediaViewerModel(modelBuilder);
+			createFieldAppModel(modelBuilder);
+			createRoadsideModel(modelBuilder);
+			createCitizenManagerModel(modelBuilder);
+			createRideshareModel(modelBuilder);
+			createSignupReviewModel(modelBuilder);
 			createCustomerNoticesModel(modelBuilder);
 		}
 	}

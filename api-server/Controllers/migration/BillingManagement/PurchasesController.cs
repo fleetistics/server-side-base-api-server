@@ -6,8 +6,8 @@ namespace api_server.BillingManagement
 	/// <summary>
 	/// The buyer's view of the billing documents: the quotes, orders and invoices where the caller's company is the buyer, its statement and its subscription (recurring charges). Read only. Any member may read; every query
 	/// is scoped to the CompanyId of the token as the buyer, and the DTOs hold what the print view shows, nothing internal. A document of another buyer, a draft quote that is not the buyer's own request and any invoice
-	/// that was never issued answer 404 like a missing one. A caller in the public company reads empty lists and gets 404 for any document.
-	/// Errors: 400 <c>ValidationFailed</c> (Status, Source, Sort, Page, PageSize, Month), <c>NoCompany</c> (statement, subscription); 404 <c>QuoteNotFound</c>, <c>OrderNotFound</c>, <c>InvoiceNotFound</c>, <c>SellerNotFound</c>.
+	/// that was never issued answer 404 like a missing one.
+	/// Errors: 400 <c>ValidationFailed</c> (Status, Source, Sort, Page, PageSize, Month), <c>NoCompany</c> (statement); 404 <c>QuoteNotFound</c>, <c>OrderNotFound</c>, <c>InvoiceNotFound</c>, <c>SellerNotFound</c>.
 	/// </summary>
 	public class PurchasesController : AuthAPIController
 	{
@@ -85,6 +85,39 @@ namespace api_server.BillingManagement
 		{
 			var result = await mAccount.GetStatementAsync(CompanyId, query.SellerCompanyId, month, cancellationToken);
 			return result.Outcome == PurchaseOutcome.Done ? Ok(result.Value) : Failure(result);
+		}
+
+		/// <summary>The caller's account with one seller: customer since, status, active plans, the next invoice before tax, billing details, open invoices and the quotes to sign. <c>sellerCompanyId</c> omitted means the oldest book row.</summary>
+		[HttpGet("/api/billing/purchases/account")]
+		[ProducesResponseType(typeof(PurchaseAccountDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetAccount([FromQuery] PurchaseSellerQuery query, CancellationToken cancellationToken)
+		{
+			var result = await mAccount.GetAccountAsync(CompanyId, query.SellerCompanyId, cancellationToken);
+			return result.Outcome == PurchaseOutcome.Done ? Ok(result.Value) : Failure(result);
+		}
+
+		/// <summary>One page of the caller's payments to one seller on issued, void or closed invoices, newest first, with the money received over all pages.</summary>
+		[HttpGet("/api/billing/purchases/payments")]
+		[ProducesResponseType(typeof(PurchasePaymentListDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetPayments([FromQuery] PurchasePaymentsQuery query, CancellationToken cancellationToken)
+		{
+			var result = await mAccount.GetPaymentsAsync(CompanyId, query, cancellationToken);
+			return result.Outcome == PurchaseOutcome.Done ? Ok(result.Value) : Failure(result);
+		}
+
+		/// <summary>All the payments of a year (or of all years) as CSV, newest first: Payment, Date, Method, Invoice, Amount, Status.</summary>
+		[HttpGet("/api/billing/purchases/payments/export")]
+		[ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "text/csv")]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> ExportPayments([FromQuery] PurchasePaymentExportQuery query, CancellationToken cancellationToken)
+		{
+			var result = await mAccount.ExportPaymentsAsync(CompanyId, query, cancellationToken);
+			if (result.Outcome != PurchaseOutcome.Done) return Failure(result);
+			return File(result.Value!, "text/csv; charset=utf-8", query.Year is { } year ? $"payments-{year}.csv" : "payments.csv");
 		}
 
 		/// <summary>The caller's recurring charges from one seller, with the monthly total and the licence count. <c>sellerCompanyId</c> omitted means the oldest book row.</summary>

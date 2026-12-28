@@ -8,8 +8,11 @@ namespace api_server.BillingManagement
 {
 	public interface IPurchaseInvoicesService
 	{
-		/// <summary>One page of the caller's visible invoices with the KPI figures. Empty for the public company.</summary>
+		/// <summary>One page of the caller's visible invoices with the KPI figures.</summary>
 		Task<PurchaseInvoiceListDto> ListAsync(int companyId, PurchaseInvoiceListQuery query, CancellationToken cancellationToken);
+
+		/// <summary>BalanceDue, PastDueCount and PastDueAmount of <see cref="ListAsync"/> without filters, summed in the database.</summary>
+		Task<(decimal BalanceDue, int PastDueCount, decimal PastDueAmount)> OutstandingAsync(int companyId, CancellationToken cancellationToken);
 
 		/// <summary>InvoiceNotFound on failure (also another buyer's invoice, a draft and a never-issued void invoice).</summary>
 		Task<PurchaseResult<PurchaseInvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
@@ -71,8 +74,6 @@ namespace api_server.BillingManagement
 		{
 			var page = query.Page;
 			var pageSize = query.PageSize;
-			if (companyId == CompanyConsts.PublicCompanyId)
-				return new PurchaseInvoiceListDto { Items = [], TotalMatching = 0, Page = page, PageSize = pageSize, Summary = new PurchaseInvoiceSummaryDto { BalanceDue = 0m, PastDueAmount = 0m, PastDueCount = 0, PaidThisYear = 0m } };
 			var invoices = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible);
 			if (query.SellerCompanyId != null) invoices = invoices.Where(d => d.SellerCompanyId == query.SellerCompanyId);
 			// Query 1: the visible invoices, narrow.
@@ -95,7 +96,7 @@ namespace api_server.BillingManagement
 			{
 				// Query 3: the buyer's valid payments since January 1 of the earliest year in play.
 				var from = new DateOnly(todays.Values.Min(t => t.Year), 1, 1);
-				var payments = await mRepository.GetQueryable<BillingPayment>(p => p.BuyerCompanyId == companyId && !p.IsVoid && p.PaymentDate >= from && (query.SellerCompanyId == null || p.SellerCompanyId == query.SellerCompanyId)).AsNoTracking()
+				var payments = await mRepository.GetQueryable<BillingPayment>(p => p.BuyerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= from && (query.SellerCompanyId == null || p.SellerCompanyId == query.SellerCompanyId)).AsNoTracking()
 					.Select(p => new { p.SellerCompanyId, p.Amount, p.PaymentDate }).ToListAsync(cancellationToken);
 				paidThisYear = payments.Where(p => todays.TryGetValue(p.SellerCompanyId, out var t) && p.PaymentDate.Year == t.Year).Sum(p => p.Amount);
 			}
@@ -121,9 +122,26 @@ namespace api_server.BillingManagement
 			return new PurchaseInvoiceListDto { Items = found.Select(r => ToItem(r, todays[r.SellerCompanyId])).ToList(), TotalMatching = list.Count, Page = page, PageSize = pageSize, Summary = summary };
 		}
 
+		public async Task<(decimal BalanceDue, int PastDueCount, decimal PastDueAmount)> OutstandingAsync(int companyId, CancellationToken cancellationToken)
+		{
+			// Only an issued invoice has a balance (DocumentRules.BalanceOf); it is past due with a balance above zero and a due date before the seller's today (ShownStatus).
+			var groups = await Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible).Where(d => d.StatusId == BillingDocumentStatus.Issued)
+				.GroupBy(d => new { d.SellerCompanyId, d.DueDate })
+				.Select(g => new
+				{
+					g.Key.SellerCompanyId,
+					g.Key.DueDate,
+					Balance = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount),
+					Open = g.Count(d => d.Total - d.PaidAmount - d.WrittenOffAmount > 0),
+					OpenBalance = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount > 0 ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
+				}).ToListAsync(cancellationToken);
+			var todays = await TodaysAsync(groups.Select(g => g.SellerCompanyId), cancellationToken);
+			var past = groups.Where(g => g.DueDate is { } due && due < todays[g.SellerCompanyId]).ToList();
+			return (groups.Sum(g => g.Balance), past.Sum(g => g.Open), past.Sum(g => g.OpenBalance));
+		}
+
 		public async Task<PurchaseResult<PurchaseInvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return PurchaseResult<PurchaseInvoiceDto>.Fail(PurchaseOutcome.InvoiceNotFound);
 			var h = await (from d in Documents().Where(d => d.Id == id && d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible)
 						   join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
 						   join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
@@ -145,8 +163,11 @@ namespace api_server.BillingManagement
 				BilledMonth = d0.BilledMonth, IssueDate = d0.IssueDate, DueDate = d0.DueDate, Total = d0.Total, PaidAmount = d0.PaidAmount, WrittenOffAmount = d0.WrittenOffAmount,
 			};
 			var item = ToItem(row, today);
+			// The seller's remit-to, not the caller's.
+			var remitTo = await RemitToReader.ReadAsync(mRepository, d0.SellerCompanyId, cancellationToken);
 			return PurchaseResult<PurchaseInvoiceDto>.Ok(new PurchaseInvoiceDto
 			{
+				RemitTo = remitTo,
 				Id = item.Id, Number = item.Number, SellerCompanyId = item.SellerCompanyId, SellerName = item.SellerName, ShownStatus = item.ShownStatus, SourceKind = item.SourceKind, SourceOrderId = item.SourceOrderId,
 				SourceOrderNumber = item.SourceOrderNumber, BilledMonth = item.BilledMonth, IssueDate = item.IssueDate, DueDate = item.DueDate, Total = item.Total, Balance = item.Balance, DaysPastDue = item.DaysPastDue,
 				BuyerName = d0.BuyerName ?? h.LiveName, BuyerAddress = d0.BuyerAddress, BuyerContactName = d0.BuyerContactName, BuyerContactEmail = d0.BuyerContactEmail, PaymentTermName = h.TermName,

@@ -68,7 +68,7 @@ namespace api_server.FleetManagement
 			return masked.Length > FuelTransactionLimits.Text ? masked[..FuelTransactionLimits.Text] : masked;
 		}
 
-		private static bool Luhn(string digits)
+		internal static bool Luhn(string digits)
 		{
 			var sum = 0;
 			for (var i = 0; i < digits.Length; i++)

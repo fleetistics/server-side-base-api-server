@@ -3,6 +3,12 @@ namespace db_model.AuditLogs
 	/// <summary>The seeded action types (Ids are stable: append new ones with the next Id, never renumber or reuse).</summary>
 	public static class AuditActionTypeSeed
 	{
+		public const short SessionSignedOut = 48;
+		public const short SignupApproved = 49;
+		public const short SignupBlocked = 50;
+		public const short SignupUnblocked = 51;
+		public const short SignupSettingsChanged = 52;
+
 		public static AuditActionType[] All() =>
 		[
 			new AuditActionType { Id = 1, CategoryId = 1, Name = "User login" },
@@ -52,6 +58,11 @@ namespace db_model.AuditLogs
 			new AuditActionType { Id = 45, CategoryId = 6, Name = "API token auto-revoked" },
 			new AuditActionType { Id = 46, CategoryId = 6, Name = "Subscription auto-renewed" },
 			new AuditActionType { Id = 47, CategoryId = 6, Name = "Account lockout triggered" },
+			new AuditActionType { Id = SessionSignedOut, CategoryId = 1, Name = "Session signed out" },
+			new AuditActionType { Id = SignupApproved, CategoryId = 3, Name = "Signup approved" },
+			new AuditActionType { Id = SignupBlocked, CategoryId = 3, Name = "Signup blocked" },
+			new AuditActionType { Id = SignupUnblocked, CategoryId = 3, Name = "Signup unblocked" },
+			new AuditActionType { Id = SignupSettingsChanged, CategoryId = 2, Name = "Signup review settings changed" },
 		];
 	}
 }

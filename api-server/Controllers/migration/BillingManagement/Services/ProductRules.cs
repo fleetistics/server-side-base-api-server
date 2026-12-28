@@ -11,7 +11,7 @@ namespace api_server.BillingManagement
 		[GeneratedRegex("^[A-Za-z0-9._-]+$")]
 		private static partial Regex SkuPattern();
 
-		private static readonly short[] Categories = [ProductCategory.Subscription, ProductCategory.Hardware, ProductCategory.Service, ProductCategory.Support];
+		private static readonly short[] Categories = [ProductCategory.Subscription, ProductCategory.Hardware, ProductCategory.Service, ProductCategory.Support, ProductCategory.Fee];
 		private static readonly short[] Units = [PricingUnit.Users, PricingUnit.Assets, PricingUnit.Items, PricingUnit.Other];
 		private static readonly short[] Levels = [ProductServiceLevel.Account, ProductServiceLevel.PerUser];
 
@@ -103,12 +103,12 @@ namespace api_server.BillingManagement
 			return !string.IsNullOrWhiteSpace(text) && long.TryParse(text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ticks) && ticks > 0;
 		}
 
-		public static ProductDto ToDto(Product p, string? vendorName, IEnumerable<PriceTier> tiers) => new()
+		public static ProductDto ToDto(Product p, string? vendorName, IEnumerable<PriceTier> tiers, bool priceNotSet) => new()
 		{
 			Id = p.Id, Sku = p.Sku, Name = p.Name, Description = p.Description, CategoryId = p.CategoryId, Price = p.Price, Unit = p.Unit, IsActive = p.IsActive,
 			ServiceLevelId = p.ServiceLevelId, MaxLicenses = p.MaxLicenses, VendorCompanyId = p.VendorCompanyId, VendorName = vendorName, VendorContact = p.VendorContact, VendorPhone = p.VendorPhone,
 			Tiers = tiers.OrderBy(t => t.PricingUnitId).ThenBy(t => t.FromQty).Select(t => new ProductTierDto { PricingUnitId = t.PricingUnitId, FromQty = t.FromQty, ToQty = t.ToQty, WholesalePrice = t.WholesalePrice, RetailPrice = t.RetailPrice }).ToList(),
-			Version = Version(p.LatestUpdate),
+			Version = Version(p.LatestUpdate), PriceNotSet = priceNotSet,
 		};
 	}
 }

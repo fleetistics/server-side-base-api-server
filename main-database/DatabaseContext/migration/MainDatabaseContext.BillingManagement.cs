@@ -11,6 +11,13 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createBillingDocumentsModel(modelBuilder);
 			createBillingOrdersModel(modelBuilder);
 			createBillingInvoicesModel(modelBuilder);
+			createBillingCatalogModel(modelBuilder);
+			createBillingTermsModel(modelBuilder);
+			createBillingDiscountsModel(modelBuilder);
+			createBillingSalesModel(modelBuilder);
+			createBillingRecurringModel(modelBuilder);
+			createBillingContactModel(modelBuilder);
+			createBillingSignatureModel(modelBuilder);
 			modelBuilder.Entity<ProductCategory>(entity =>
 			{
 				entity.ToTable("bill_product_category");
@@ -21,7 +28,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new ProductCategory { Id = ProductCategory.Subscription, Name = "Subscription", IsRecurring = true, IsPhysical = false },
 					new ProductCategory { Id = ProductCategory.Hardware, Name = "Hardware", IsRecurring = false, IsPhysical = true },
 					new ProductCategory { Id = ProductCategory.Service, Name = "Service", IsRecurring = false, IsPhysical = false },
-					new ProductCategory { Id = ProductCategory.Support, Name = "Support", IsRecurring = true, IsPhysical = false });
+					new ProductCategory { Id = ProductCategory.Support, Name = "Support", IsRecurring = true, IsPhysical = false },
+					new ProductCategory { Id = ProductCategory.Fee, Name = "Fee", IsRecurring = false, IsPhysical = false });
 			});
 
 			modelBuilder.Entity<PricingUnit>(entity =>

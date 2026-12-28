@@ -5,7 +5,7 @@ namespace api_server.BillingManagement
 {
 	/// <summary>
 	/// Recurring billing of the caller's company (the seller): the run, and the charges of an order. Any member may call; every query is scoped to the CompanyId of the token.
-	/// Errors: 400 <c>ValidationFailed</c> (Month), <c>NoCompany</c>; 404 <c>OrderNotFound</c>, <c>ChargeNotFound</c>; 409 <c>ChargeStatusChanged</c>.
+	/// Errors: 400 <c>ValidationFailed</c> (Month); 404 <c>OrderNotFound</c>, <c>ChargeNotFound</c>; 409 <c>ChargeStatusChanged</c>.
 	/// </summary>
 	public class RecurringBillingController : AuthAPIController
 	{
@@ -24,6 +24,16 @@ namespace api_server.BillingManagement
 		public async Task<IActionResult> Run([FromBody] RecurringRunDto body, CancellationToken cancellationToken)
 		{
 			var result = await mRecurring.RunAsync(CompanyId, UserId, body, cancellationToken);
+			return result.Outcome == InvoiceOutcome.Done ? Ok(result.Value) : Failure(result);
+		}
+
+		/// <summary>The invoices a run of <c>month</c> would make now (any day of the month, not after the current month), for at most 200 buyers. Writes nothing.</summary>
+		[HttpGet("/api/billing/recurring/preview")]
+		[ProducesResponseType(typeof(RecurringPreviewDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		public async Task<IActionResult> Preview([FromQuery] RecurringRunDto query, CancellationToken cancellationToken)
+		{
+			var result = await mRecurring.PreviewAsync(CompanyId, query.Month, cancellationToken);
 			return result.Outcome == InvoiceOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 
@@ -61,7 +71,6 @@ namespace api_server.BillingManagement
 
 		private ObjectResult Failure<T>(InvoiceResult<T> result) => result.Outcome switch
 		{
-			InvoiceOutcome.NoCompany => Fail(StatusCodes.Status400BadRequest, nameof(InvoiceOutcome.NoCompany), "You are not in a company."),
 			InvoiceOutcome.Invalid => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Some fields are not valid.", result.Errors?.ToDictionary(e => e.Key, e => e.Value) ?? []),
 			InvoiceOutcome.OrderNotFound => Fail(StatusCodes.Status404NotFound, nameof(InvoiceOutcome.OrderNotFound), "There is no such order."),
 			InvoiceOutcome.ChargeNotFound => Fail(StatusCodes.Status404NotFound, nameof(InvoiceOutcome.ChargeNotFound), "There is no such recurring charge."),
