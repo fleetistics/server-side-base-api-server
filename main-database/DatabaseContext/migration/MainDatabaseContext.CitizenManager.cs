@@ -65,6 +65,29 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<CitizenCase>().WithMany().HasForeignKey(e => e.CaseId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+			modelBuilder.Entity<CitizenReportForm>(entity =>
+			{
+				entity.ToTable("citizen_report_form");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Title).HasMaxLength(CitizenReportFormLimits.Title);
+				entity.Property(e => e.Introduction).HasMaxLength(CitizenReportFormLimits.Introduction);
+				entity.Property(e => e.Key).HasMaxLength(CitizenReportFormLimits.Key);
+				entity.HasIndex(e => e.CompanyId).IsUnique();
+				entity.HasIndex(e => e.Key).IsUnique();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<CitizenReportSubmission>(entity =>
+			{
+				entity.ToTable("citizen_report_submission");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => new { e.CompanyId, e.SubmissionId }).IsUnique();
+				entity.HasIndex(e => e.CaseId).IsUnique();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<CitizenCase>().WithMany().HasForeignKey(e => e.CaseId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }
