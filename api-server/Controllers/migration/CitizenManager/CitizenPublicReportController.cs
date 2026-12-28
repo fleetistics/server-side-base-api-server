@@ -34,7 +34,7 @@ namespace api_server.CitizenManager
 	/// </summary>
 	[AllowAnonymous]
 	public class CitizenPublicReportController(ICitizenPublicReportService reports, CitizenReportLimits limits, IIncidentFileStore store,
-		IWorkOrderPhotoProcessor processor) : BaseAPIController
+		IWorkOrderPhotoProcessor processor, ILogger<CitizenPublicReportController> logger) : BaseAPIController
 	{
 		private const string Route = "/api/public/citizen-report/{key}";
 		private const long MaxRequestBytes = 52 * 1024 * 1024;
@@ -81,6 +81,8 @@ namespace api_server.CitizenManager
 			limit.CancelAfter(ReadLimit);
 			var photos = new List<StoredReportPhoto>();
 			var handedOver = false;
+			// From here on the report was read: the sender's page can show a refusal, if the answer reaches it.
+			var parsed = false;
 			try
 			{
 				if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var type) || !type.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase)
@@ -101,36 +103,45 @@ namespace api_server.CitizenManager
 					report = null;
 				}
 				if (report == null) return Refused("Report", "The report could not be read.");
+				parsed = true;
 				// Never a "received" for a robot.
-				if (!string.IsNullOrEmpty(report.Website)) return Refused("Report", "The report could not be accepted.");
+				if (!string.IsNullOrEmpty(report.Website)) return await AfterTheRestAsync(Refused("Report", "The report could not be accepted."), limit.Token);
 
 				var errors = new Dictionary<string, string[]>();
 				if (report.SubmissionId is not { } submissionId || submissionId == Guid.Empty) errors["SubmissionId"] = ["The report has no id."];
 				CitizenCaseCreation.Check(CitizenPublicReportService.CaseOf(report), nameRequired: false, errors);
 				if (report.WantsReceipt && report.IsAnonymous) errors["WantsReceipt"] = ["An anonymous report gets no receipt."];
 				else if (report.WantsReceipt && string.IsNullOrWhiteSpace(report.ReporterEmail)) errors["WantsReceipt"] = ["Enter an email address, or clear the receipt box."];
-				if (errors.Count > 0) return Refused(errors);
+				if (errors.Count > 0) return await AfterTheRestAsync(Refused(errors), limit.Token);
 
 				if (await reports.SavedAsync(form.CompanyId, report.SubmissionId!.Value, cancellationToken) is { } earlier)
 				{
-					// The rest is thrown away unread as photos, so that the answer reaches a browser that is still sending.
-					await Request.Body.CopyToAsync(Stream.Null, limit.Token);
-					return Ok(earlier);
+					return await AfterTheRestAsync(Ok(earlier), limit.Token);
 				}
 
 				while (await reader.ReadNextSectionAsync(limit.Token) is { } section)
 				{
 					var position = photos.Count + 1;
-					if (NameOf(section) != "photo") return Refused("Report", "The report has a part that is not expected.");
-					if (position > MaxPhotos) return Refused("Photos", $"At most {MaxPhotos} photos.");
-					if (!store.Available) return Fail(StatusCodes.Status503ServiceUnavailable, "FileStorageUnavailable", "Photos cannot be received right now.");
+					if (NameOf(section) != "photo") return await AfterTheRestAsync(Refused("Report", "The report has a part that is not expected."), limit.Token);
+					if (position > MaxPhotos) return await AfterTheRestAsync(Refused("Photos", $"At most {MaxPhotos} photos."), limit.Token);
+					if (!store.Available) return await AfterTheRestAsync(NoStorage(), limit.Token);
 					var content = await ReadAsync(section.Body, MaxPhotoBytes, limit.Token);
 					var processed = content == null ? null : await processor.ProcessAsync(content, limit.Token);
 					var rejected = $"Photo {position} is not a JPG, PNG or WebP picture of at most 10 MB.";
-					if (processed == null) return Refused("Photos", rejected);
+					if (processed == null) return await AfterTheRestAsync(Refused("Photos", rejected), limit.Token);
 					var fileName = Guid.NewGuid().ToString("N") + ".jpg";
-					var size = await store.WriteAsync(fileName, processed.Jpeg, Stream.Null, int.MaxValue, limit.Token);
-					if (size == null) return Refused("Photos", rejected);
+					long? size;
+					try
+					{
+						size = await store.WriteAsync(fileName, processed.Jpeg, Stream.Null, int.MaxValue, limit.Token);
+					}
+					// The store's failure, not the sender's.
+					catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+					{
+						logger.LogError(e, "A photo of a public report could not be stored");
+						return await AfterTheRestAsync(NoStorage(), limit.Token);
+					}
+					if (size == null) return await AfterTheRestAsync(Refused("Photos", rejected), limit.Token);
 					photos.Add(new StoredReportPhoto(fileName, size.Value));
 				}
 
@@ -144,13 +155,33 @@ namespace api_server.CitizenManager
 			// A body that is broken off or not the multipart it says to be.
 			catch (Exception e) when (!handedOver && e is IOException or InvalidDataException && e is not BadHttpRequestException)
 			{
-				return Refused("Report", "The report could not be read.");
+				var refusal = Refused("Report", "The report could not be read.");
+				if (!parsed) return refusal;
+				try
+				{
+					return await AfterTheRestAsync(refusal, limit.Token);
+				}
+				catch (Exception again) when (again is IOException or OperationCanceledException)
+				{
+					return refusal;
+				}
 			}
 			finally
 			{
 				if (!handedOver) reports.Delete(photos);
 			}
 		}
+
+		/// <summary>
+		/// Gives the answer after throwing away what is still being sent: a connection closed on a browser that is still sending would lose the answer.
+		/// </summary>
+		private async Task<IActionResult> AfterTheRestAsync(IActionResult answer, CancellationToken cancellationToken)
+		{
+			await Request.Body.CopyToAsync(Stream.Null, cancellationToken);
+			return answer;
+		}
+
+		private ObjectResult NoStorage() => Fail(StatusCodes.Status503ServiceUnavailable, "FileStorageUnavailable", "Photos cannot be received right now.");
 
 		private static string? NameOf(MultipartSection section) =>
 			ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition) ? HeaderUtilities.RemoveQuotes(disposition.Name).Value : null;
