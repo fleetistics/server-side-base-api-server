@@ -1,5 +1,6 @@
 using api_server.Assets;
 using api_server.FleetAssets;
+using api_server.Notifications;
 using api_server.OrgStructure;
 using db_model.Assets;
 using db_model.Companies;
@@ -331,6 +332,7 @@ namespace api_server.FleetManagement
 			await mRepository.SaveAsync(cancellationToken);
 			RecordCreated(order, userId);
 			await mRepository.SaveAsync(cancellationToken);
+			await OrderNotices.CreatedAsync(mRepository, order, userId, Now(), cancellationToken);
 			return order;
 		}
 
@@ -370,6 +372,7 @@ namespace api_server.FleetManagement
 			if (WorkOrderRules.Version(order.LatestUpdate) != request.Version!.Trim()) return (WorkOrderOutcome.WorkOrderChanged, null);
 			var statusBefore = order.StatusId;
 			var completedBefore = order.CompletedDate;
+			var told = OrderSnapshot.Of(order);
 			var services = await mRepository.GetQueryable<FleetWorkOrderService>(l => l.WorkOrderId == id).AsTracking().ToListAsync(cancellationToken);
 
 			if (request.AssetId.IsSet && request.AssetId.Value != order.CompanyAssetId)
@@ -422,6 +425,7 @@ namespace api_server.FleetManagement
 				open.EndedByUserId = userId;
 			}
 			await mRepository.SaveAsync(cancellationToken);
+			await OrderNotices.ChangedAsync(mRepository, told, order, userId, Now(), cancellationToken);
 			return (WorkOrderOutcome.Done, null);
 		}
 
@@ -546,6 +550,7 @@ namespace api_server.FleetManagement
 					await mRepository.SaveAsync(cancellationToken);
 					foreach (var order in good) RecordCreated(order, userId);
 					await mRepository.SaveAsync(cancellationToken);
+					await OrderNotices.ImportedAsync(mRepository, companyId, good, userId, Now(), cancellationToken);
 					return WorkOrderOutcome.Done;
 				}, cancellationToken);
 			return new WorkOrderImportResultDto { Added = good.Count, Skipped = skipped };

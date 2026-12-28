@@ -1,3 +1,5 @@
+using api_server.Notifications;
+
 namespace api_server.SupportCases
 {
 	// What the staff get. These hold internal data: no customer endpoint may use them.
@@ -120,6 +122,8 @@ namespace api_server.SupportCases
 		/// <summary>By is always the person's name here; IsFromSupport marks someone outside the company.</summary>
 		public required List<SupportCaseChangeDto> Changes { get; set; }
 		public required List<SupportCaseNoteDto> Notes { get; set; }
+		/// <summary>Absent while the case has none.</summary>
+		public CaseReminderDto? Reminder { get; set; }
 	}
 
 	public sealed class SupportCaseSaveDto

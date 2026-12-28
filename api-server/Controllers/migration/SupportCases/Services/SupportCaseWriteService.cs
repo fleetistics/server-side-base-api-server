@@ -1,3 +1,5 @@
+using db_model.Notifications;
+using api_server.Notifications;
 using db_model.Companies;
 using db_model.SupportCases;
 using db_model.UserManagement;
@@ -26,7 +28,7 @@ namespace api_server.SupportCases
 	public interface ISupportCaseWriteService
 	{
 		/// <summary>Number of the new case, or of the case already made with this key.</summary>
-		Task<SupportCaseResult> CreateAsync(int companyId, int userId, SupportCaseCreateDto request, CancellationToken cancellationToken);
+		Task<SupportCaseResult> CreateAsync(int companyId, int userId, SupportCaseCreateDto request, CancellationToken cancellationToken, string? portalUrl = null);
 		/// <summary>For both sides; fromSupport is set by the calling endpoint, never by the request.</summary>
 		Task<SupportCaseResult> AddMessageAsync(int companyId, int userId, int number, SupportCaseMessageCreateDto request, bool fromSupport, CancellationToken cancellationToken);
 		Task<SupportCaseResult> CloseAsync(int companyId, int userId, int number, SupportCaseStatusDto request, CancellationToken cancellationToken);
@@ -44,7 +46,7 @@ namespace api_server.SupportCases
 			mTime = time;
 		}
 
-		public async Task<SupportCaseResult> CreateAsync(int companyId, int userId, SupportCaseCreateDto request, CancellationToken cancellationToken)
+		public async Task<SupportCaseResult> CreateAsync(int companyId, int userId, SupportCaseCreateDto request, CancellationToken cancellationToken, string? portalUrl = null)
 		{
 			var errors = new Dictionary<string, string[]>();
 			var title = Required(errors, "Title", request.Title, SupportCaseLimits.Title, "Enter a title.");
@@ -61,6 +63,10 @@ namespace api_server.SupportCases
 			if (request.BestTimeId is not (>= 1 and <= SupportCaseBestTime.Max)) errors.TryAdd("BestTimeId", ["Select the best time to call."]);
 			if (request.CategoryId is not (>= 1 and <= SupportCaseCategory.Max)) errors.TryAdd("CategoryId", ["Select an issue type."]);
 			if (request.RequestKey == Guid.Empty) errors.TryAdd("RequestKey", ["A request key is required."]);
+			// A reminder that is off and has no text is not stored.
+			var wanted = request.Reminder is { } asked && (asked.IsOn || !string.IsNullOrWhiteSpace(asked.Subject) || !string.IsNullOrWhiteSpace(asked.Text)) ? asked : null;
+			var reminder = wanted == null ? default : CaseReminderStore.Read(wanted, errors, "Reminder.");
+			if (wanted is { IsOn: true } && portalUrl == null) errors.TryAdd("Reminder.IsOn", [CaseReminderStore.NoPortal]);
 			if (errors.Count > 0) return new(SupportCaseOutcome.Invalid, Errors: errors);
 
 			var db = mRepository.DbContext;
@@ -85,6 +91,14 @@ namespace api_server.SupportCases
 				mRepository.Create(item);
 				await mRepository.SaveAsync(cancellationToken);
 				mRepository.Create(new SupportCaseChange { CaseId = item.Id, KindId = SupportCaseChangeKind.Created, ChangedByUserId = userId, CreationDate = now });
+				if (wanted != null)
+				{
+					mRepository.Create(new SupportCaseReminder
+					{
+						CaseId = item.Id, IsOn = reminder.IsOn, EveryDays = reminder.EveryDays, Subject = reminder.Subject, Text = reminder.Text, PortalUrl = portalUrl,
+						ChangedDate = now, ChangedByUserId = userId,
+					});
+				}
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 				return new SupportCaseResult(SupportCaseOutcome.Done, item.Number);

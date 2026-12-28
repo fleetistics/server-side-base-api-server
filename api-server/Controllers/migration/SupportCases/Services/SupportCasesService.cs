@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using api_server.CompanySettings;
 using db_model.Companies;
 using db_model.SupportCases;
@@ -146,6 +147,7 @@ namespace api_server.SupportCases
 				{
 					Id = m.Id, Body = m.Body, IsFromSupport = m.IsFromSupport, Author = m.IsFromSupport ? null : Name(m.CreatedByUserId), CreationDate = m.CreationDate,
 				}).ToList(),
+				Reminder = await CaseReminderStore.ReadAsync(mRepository, item.Id, cancellationToken),
 				Files = files.Select(SupportCaseFilesService.ToDto).ToList(),
 				Changes = changes.Select(c => new SupportCaseChangeDto
 				{

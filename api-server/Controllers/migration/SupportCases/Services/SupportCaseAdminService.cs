@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using System.Globalization;
 using System.Text;
 using api_server.AuditLogs;
@@ -155,6 +156,7 @@ namespace api_server.SupportCases
 				{
 					Id = m.Id, Body = m.Body, IsFromSupport = m.IsFromSupport, Author = Name(m.CreatedByUserId), CreationDate = m.CreationDate,
 				}).ToList(),
+				Reminder = await CaseReminderStore.ReadAsync(mRepository, item.Id, cancellationToken),
 				Files = files.Select(SupportCaseFilesService.ToDto).ToList(),
 				Changes = changes.Select(c => new SupportCaseChangeDto
 				{

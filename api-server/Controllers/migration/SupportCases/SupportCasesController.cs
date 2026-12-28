@@ -1,3 +1,5 @@
+using exs.Database.Commons.Interfaces;
+using api_server.Notifications;
 using api_server.Controllers.Base;
 using api_server.Idempotency;
 using db_model.FleetManagement;
@@ -49,7 +51,7 @@ namespace api_server.SupportCases
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> CreateSupportCase([FromBody] SupportCaseCreateDto body, CancellationToken cancellationToken)
 		{
-			var result = await mWrites.CreateAsync(CompanyId, UserId, body, cancellationToken);
+			var result = await mWrites.CreateAsync(CompanyId, UserId, body, cancellationToken, PortalAddress.Of(HttpContext));
 			return result.Outcome == SupportCaseOutcome.Done ? await CaseAsync(result.Number, cancellationToken) : Answer(result);
 		}
 
@@ -115,6 +117,27 @@ namespace api_server.SupportCases
 			var file = result.File!;
 			// A PDF is always a download.
 			return file.KindId == IncidentFileKind.Pdf ? File(result.Content!, file.ContentType, file.Name) : File(result.Content!, file.ContentType);
+		}
+
+		/// <summary>Turns the reminder of a case on or off and sets its text. 409 CaseClosed or ReminderChanged.</summary>
+		[HttpPut("/api/support-cases/{number:int}/reminder")]
+		[ProducesResponseType(typeof(CaseReminderDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> SaveSupportCaseReminder([FromRoute] int number, [FromBody] CaseReminderSaveDto body, [FromServices] IRepository repository,
+			[FromServices] TimeProvider time, CancellationToken cancellationToken)
+		{
+			var result = await CaseReminderStore.SaveAsync(repository, CompanyId, UserId, number, body, PortalAddress.Of(HttpContext), time, cancellationToken);
+			return result.Outcome switch
+			{
+				CaseReminderOutcome.Done => Ok(result.Reminder),
+				CaseReminderOutcome.CaseNotFound => Fail(StatusCodes.Status404NotFound, nameof(CaseReminderOutcome.CaseNotFound), "There is no such case."),
+				CaseReminderOutcome.CaseClosed => Fail(StatusCodes.Status409Conflict, nameof(CaseReminderOutcome.CaseClosed), "This case is closed. Reopen it first."),
+				CaseReminderOutcome.ReminderChanged => Fail(StatusCodes.Status409Conflict, nameof(CaseReminderOutcome.ReminderChanged),
+					"Somebody else changed this reminder. Load the case again, then make your changes."),
+				_ => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", result.Errors!.Values.First()[0], result.Errors),
+			};
 		}
 
 		private async Task<IActionResult> CaseAsync(int number, CancellationToken cancellationToken)
