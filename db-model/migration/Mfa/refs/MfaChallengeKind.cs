@@ -9,6 +9,8 @@ namespace db_model.Mfa
         public const short EnableMfa = 2;
         /// <summary>A code asked for before MFA is switched off (profile, authenticated caller).</summary>
         public const short DisableMfa = 3;
+        /// <summary>A code that proves the caller's own address is theirs, without switching anything on (profile, authenticated caller).</summary>
+        public const short ConfirmEmail = 4;
 
         public short Id { get; set; }
         public string Name { get; set; } = default!;

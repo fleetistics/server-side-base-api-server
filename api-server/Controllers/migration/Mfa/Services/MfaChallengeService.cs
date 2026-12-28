@@ -1,6 +1,7 @@
 using System.Text.Json;
 using api_server.Auth;
 using api_server.core;
+using api_server.Security;
 using db_model.Mfa;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
@@ -24,6 +25,7 @@ namespace api_server.Mfa
         MfaEventLog events,
         IMfaCodeSender codeSender,
         TrustedDeviceService devices,
+        SecurityPolicyService securityPolicy,
         TimeProvider time,
         ILogger<MfaChallengeService> logger)
     {
@@ -39,11 +41,14 @@ namespace api_server.Mfa
         /// user's open login challenges and saves the new one (with the email and the audit events) in one save.
         /// </summary>
         /// <param name="pkceHash">The 32 bytes behind the client's <c>PkceChallenge</c> (see <see cref="MfaCrypto.ParsePkceChallenge"/>); the caller answers 400 when it was malformed.</param>
-        public Task<MfaStartResult> StartLoginAsync(User user, byte[] pkceHash, MfaPendingLogin pending, string? clientIp, CancellationToken cancellationToken)
+        public async Task<MfaStartResult> StartLoginAsync(User user, byte[] pkceHash, MfaPendingLogin pending, string? clientIp, CancellationToken cancellationToken)
         {
             using var activity = Telemetry.Source.StartActivity("auth.mfa.start_login");
             activity?.SetTag("app.user.id", user.Id);
-            return IssueAsync(user, MfaChallengeKind.Login, pkceHash, JsonSerializer.Serialize(pending), clientIp, cancellationToken);
+            var started = await IssueAsync(user, MfaChallengeKind.Login, pkceHash, JsonSerializer.Serialize(pending with { CodeSentTo = user.Email?.Trim() }), clientIp, cancellationToken);
+            if (started.Status != MfaStartStatus.Started) return started;
+            var policy = await securityPolicy.ForUserAsync(user.Id, cancellationToken);
+            return started with { RememberDeviceDays = (int)policy.RememberDevice.TotalDays };
         }
 
         /// <summary>Spec 4.3. Never throws for a bad request: every failure is <see cref="MfaCheckStatus.Invalid"/>.</summary>
@@ -59,7 +64,7 @@ namespace api_server.Mfa
             activity?.SetTag("app.user.id", challenge.UserId);
 
             // Re-checked here: up to the code lifetime has passed since the password was.
-            if (await FindEligibleUserAsync(challenge.UserId, requireMfaOn: true, cancellationToken) is null)
+            if (await FindLoginUserAsync(challenge, cancellationToken) is null)
             {
                 return new MfaVerifyResult(MfaCheckStatus.Invalid);
             }
@@ -79,6 +84,10 @@ namespace api_server.Mfa
             }
 
             await InvalidateOpenAsync(challenge.UserId, MfaChallengeKind.Login, except: challenge.ChallengeIdHash, cancellationToken);
+            if (pending.CodeSentTo is { } sentTo)
+            {
+                await MarkEmailVerifiedAsync(challenge.UserId, sentTo, cancellationToken);
+            }
 
             MfaIssuedDevice? device = null;
             if (rememberDevice)
@@ -110,7 +119,7 @@ namespace api_server.Mfa
                 return new MfaResendResult(MfaResendStatus.Invalid);
             }
 
-            var user = await FindEligibleUserAsync(challenge.UserId, requireMfaOn: true, cancellationToken);
+            var user = await FindLoginUserAsync(challenge, cancellationToken);
             if (user is null)
             {
                 return new MfaResendResult(MfaResendStatus.Invalid);
@@ -138,6 +147,11 @@ namespace api_server.Mfa
             }
 
             challenge.CodeHash = MfaCrypto.ComputeCodeHash(_key, challenge.ChallengeIdHash, code);
+            // The new code went to the address of now.
+            if (ReadPending(challenge.PendingLogin) is { } waiting)
+            {
+                challenge.PendingLogin = JsonSerializer.Serialize(waiting with { CodeSentTo = user.Email?.Trim() });
+            }
             challenge.ResendCount++;
             challenge.LastSentDate = now;
             challenge.ExpirationDate = now + _options.CodeLifetime;
@@ -181,9 +195,15 @@ namespace api_server.Mfa
             {
                 if (user.IsMfaEnabled != true) return new MfaStartResult(MfaStartStatus.AlreadyInState);
             }
+            else if (kind == MfaChallengeKind.ConfirmEmail)
+            {
+                if (user.IsEmailVerified == true) return new MfaStartResult(MfaStartStatus.AlreadyInState);
+                var address = JsonSerializer.Serialize(new PendingEmail(user.Email?.Trim() ?? ""));
+                return await IssueAsync(user, kind, pkceHash: null, pendingLogin: address, clientIp, cancellationToken);
+            }
             else
             {
-                throw new ArgumentOutOfRangeException(nameof(kind), kind, "A profile challenge is for enabling or disabling MFA.");
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, "A profile challenge is for enabling or disabling MFA, or for confirming the address.");
             }
             return await IssueAsync(user, kind, pkceHash: null, pendingLogin: null, clientIp, cancellationToken);
         }
@@ -227,6 +247,32 @@ namespace api_server.Mfa
             await repository.SaveAsync(cancellationToken);
             logger.LogInformation("MFA {State} for user {UserId}", enable ? "enabled" : "disabled", userId);
             return new MfaConfirmResult(MfaCheckStatus.Ok);
+        }
+
+        /// <summary>
+        /// The code that proves the caller's address is theirs. It marks the address as verified and changes nothing else: not the MFA flag, not the
+        /// trusted devices, not the sessions.
+        /// </summary>
+        public async Task<MfaConfirmResult> ConfirmEmailAsync(int userId, string? challengeId, string? code, string? clientIp, CancellationToken cancellationToken)
+        {
+            using var activity = Telemetry.Source.StartActivity("auth.mfa.confirm_email");
+            activity?.SetTag("app.user.id", userId);
+
+            var challenge = await LoadOpenAsync(challengeId, MfaChallengeKind.ConfirmEmail, cancellationToken);
+            if (challenge is null || challenge.UserId != userId || await FindEligibleUserAsync(userId, requireMfaOn: false, cancellationToken) is null)
+            {
+                return new MfaConfirmResult(MfaCheckStatus.Invalid);
+            }
+            var (status, retryAfter) = await CheckAndConsumeAsync(challenge, code, secret: null, requirePkce: false, clientIp, cancellationToken);
+            if (status != MfaCheckStatus.Ok)
+            {
+                return new MfaConfirmResult(status, retryAfter);
+            }
+            await InvalidateOpenAsync(userId, MfaChallengeKind.ConfirmEmail, except: challenge.ChallengeIdHash, cancellationToken);
+            var address = ReadEmail(challenge.PendingLogin);
+            // Refused like a wrong code when the address was changed after the code was sent.
+            var verified = address is not null && await MarkEmailVerifiedAsync(userId, address, cancellationToken);
+            return new MfaConfirmResult(verified ? MfaCheckStatus.Ok : MfaCheckStatus.Invalid);
         }
 
         /// <summary>The caller's MFA state for the profile screen; null when the user does not exist or is not active.</summary>
@@ -351,7 +397,7 @@ namespace api_server.Mfa
             return MfaRules.Evaluate(challenge, Now(), _options) is MfaChallengeState.Open or MfaChallengeState.OutOfAttempts ? challenge : null;
         }
 
-        /// <summary>The user when they exist and are Active (and, for login, still have MFA on). Read-only: nothing here changes the user through this copy.</summary>
+        /// <summary>The user when they exist and are Active (and, when asked for, have MFA on). Read-only: nothing here changes the user through this copy.</summary>
         private Task<User?> FindEligibleUserAsync(int userId, bool requireMfaOn, CancellationToken cancellationToken) =>
             repository.GetQueryable<User>(u => u.Id == userId && u.StatusId == UserStatus.Active && (!requireMfaOn || u.IsMfaEnabled == true))
                 .AsNoTracking()
@@ -395,6 +441,55 @@ namespace api_server.Mfa
             events.Add(userId, MfaEventType.SendFailed, challengeIdHash, clientIp);
             await repository.SaveAsync(cancellationToken);
             return result == MfaSendResult.NoAddress ? noAddress : failed;
+        }
+
+        /// <summary>
+        /// The user a login challenge may still be finished for: active, and either with their own two-factor on or, for a portal login, required to
+        /// use a code by a company right now. The personal flag is never set by a company rule.
+        /// </summary>
+        private async Task<User?> FindLoginUserAsync(MfaChallenge challenge, CancellationToken cancellationToken)
+        {
+            var user = await FindEligibleUserAsync(challenge.UserId, requireMfaOn: false, cancellationToken);
+            if (user is null || user.IsMfaEnabled == true)
+            {
+                return user;
+            }
+            return ReadPending(challenge.PendingLogin)?.UserSessionSourceId == UserSessionSource.Login_Portal
+                && (await securityPolicy.ForUserAsync(user.Id, cancellationToken)).CodeRequired ? user : null;
+        }
+
+        /// <summary>
+        /// Marks the address as verified, only while it is still the one the code was sent to. A row that says so already is not written: that would
+        /// make a profile save open elsewhere fail. True when that address is verified now.
+        /// </summary>
+        private async Task<bool> MarkEmailVerifiedAsync(int userId, string sentTo, CancellationToken cancellationToken)
+        {
+            if (sentTo.Length == 0)
+            {
+                return false;
+            }
+            var same = repository.GetQueryable<User>(u => u.Id == userId && u.Email != null && u.Email.Trim() == sentTo);
+            return await same.Where(u => u.IsEmailVerified != true).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsEmailVerified, true), cancellationToken) == 1
+                || await same.AnyAsync(u => u.IsEmailVerified == true, cancellationToken);
+        }
+
+        /// <summary>What a <see cref="MfaChallengeKind.ConfirmEmail"/> challenge keeps.</summary>
+        private sealed record PendingEmail(string Email);
+
+        private static string? ReadEmail(string? json)
+        {
+            if (string.IsNullOrEmpty(json))
+            {
+                return null;
+            }
+            try
+            {
+                return JsonSerializer.Deserialize<PendingEmail>(json)?.Email;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         private static MfaPendingLogin? ReadPending(string? json)

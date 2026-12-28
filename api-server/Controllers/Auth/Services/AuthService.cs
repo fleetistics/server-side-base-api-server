@@ -2,6 +2,7 @@ using api_server.Auth.Dto;
 using api_server.Controllers.Auth.Dto;
 using api_server.core;
 using api_server.Mfa;
+using api_server.Security;
 using db_model.Companies;
 using db_model.Gps;
 using db_model.UserManagement;
@@ -85,6 +86,7 @@ namespace api_server.Auth
         IOptions<MfaOptions> mfaOptions,
         MfaChallengeService mfaChallenges,
         TrustedDeviceService trustedDevices,
+        SecurityPolicyService securityPolicy,
         ILogger<AuthService> logger)
     {
         // Null when the session has no location chain to hand out: it is not bound to a mobile GPS device (the
@@ -225,10 +227,11 @@ namespace api_server.Auth
             var isPersistent = autoLoginMode ? true : rememberMe;
 
             // Second factor (spec 4.2 steps 3 to 5), after the password and the checks above and before any session or phone registration.
-            // Users without the flag, and everything while Mfa:Enabled is off, go straight on as before.
+            // Users without the flag go straight on, unless a company of theirs requires a code for the portal. Everything while Mfa:Enabled is off goes straight on.
             string? rotatedDeviceToken = null;
             int? trustedDeviceId = null;
-            if (_mfaOptions.Enabled && user.IsMfaEnabled == true)
+            if (_mfaOptions.Enabled && (user.IsMfaEnabled == true
+                || (userSessionSourceId == UserSessionSource.Login_Portal && (await securityPolicy.ForUserAsync(user.Id, cancellationToken)).CodeRequired)))
             {
                 var used = await trustedDevices.TryUseAsync(user.Id, trustedDeviceToken, userSessionSourceId, cancellationToken);
                 if (used is not null)
@@ -1012,7 +1015,17 @@ namespace api_server.Auth
 
             // Checked only once the key is proven, so the rules are not exposed to strangers;
             // a rejected password leaves the key in place for another attempt.
-            var passwordErrors = PasswordPolicy.Validate(newPassword, userName, email?.Split('@')[0]);
+            var policy = await securityPolicy.ForUserAsync(user.Id, cancellationToken);
+            var passwordErrors = SecurityPolicyRules.PasswordErrors(PasswordPolicy.Validate(newPassword, userName, email?.Split('@')[0]), policy, newPassword);
+            // Last, because every comparison is a full Argon2 run. The current password counts as one of the recent ones.
+            if (passwordErrors.Count == 0 && policy.HistoryCount > 0 && user.Password is not null)
+            {
+                var recent = await securityPolicy.ReplacedPasswordsAsync(user.Id, policy.HistoryCount - 1, cancellationToken);
+                if (recent.Prepend(user.Password).Any(hash => passwordHasher.Verify(hash, newPassword)))
+                {
+                    passwordErrors = [$"Password must differ from your last {policy.HistoryCount} passwords."];
+                }
+            }
             if (passwordErrors.Count > 0)
             {
                 return new ResetPasswordResult(ResetPasswordStatus.PasswordRejected, passwordErrors);
@@ -1048,6 +1061,10 @@ namespace api_server.Auth
                 user.StatusId = UserStatus.Active;
             }
 
+            if (user.Password is not null)
+            {
+                await securityPolicy.AddReplacedPasswordAsync(user.Id, user.Password, cancellationToken);
+            }
             user.Password = passwordHasher.Hash(newPassword);
 
             // Every key of this user goes (the one just used included); so do the other pending

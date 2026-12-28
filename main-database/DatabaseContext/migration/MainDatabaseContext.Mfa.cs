@@ -82,7 +82,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasData(
 					new MfaChallengeKind { Id = MfaChallengeKind.Login, Name = "Login" },
 					new MfaChallengeKind { Id = MfaChallengeKind.EnableMfa, Name = "EnableMfa" },
-					new MfaChallengeKind { Id = MfaChallengeKind.DisableMfa, Name = "DisableMfa" });
+					new MfaChallengeKind { Id = MfaChallengeKind.DisableMfa, Name = "DisableMfa" },
+					new MfaChallengeKind { Id = MfaChallengeKind.ConfirmEmail, Name = "ConfirmEmail" });
 			});
 
 			modelBuilder.Entity<MfaMethodType>(entity =>

@@ -8,6 +8,7 @@ namespace db_model.AuditLogs
 		public const short SignupBlocked = 50;
 		public const short SignupUnblocked = 51;
 		public const short SignupSettingsChanged = 52;
+		public const short SecuritySettingsChanged = 53;
 
 		public static AuditActionType[] All() =>
 		[
@@ -63,6 +64,7 @@ namespace db_model.AuditLogs
 			new AuditActionType { Id = SignupBlocked, CategoryId = 3, Name = "Signup blocked" },
 			new AuditActionType { Id = SignupUnblocked, CategoryId = 3, Name = "Signup unblocked" },
 			new AuditActionType { Id = SignupSettingsChanged, CategoryId = 2, Name = "Signup review settings changed" },
+			new AuditActionType { Id = SecuritySettingsChanged, CategoryId = 2, Name = "Security settings changed" },
 		];
 	}
 }

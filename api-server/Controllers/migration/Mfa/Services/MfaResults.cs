@@ -6,7 +6,11 @@ namespace api_server.Mfa
     /// What a login needs once the code is accepted, kept on the challenge so the verify request does not repeat it (spec 2.2). Stored as
     /// JSON in <c>mfa_challenge.PendingLogin</c>; it carries the client info (with the client IP), so it is personal data.
     /// </summary>
-    public sealed record MfaPendingLogin(short UserSessionSourceId, bool RememberMe, string? GpsDeviceSerial, ClientSideInfo ClientSideInfo);
+    public sealed record MfaPendingLogin(short UserSessionSourceId, bool RememberMe, string? GpsDeviceSerial, ClientSideInfo ClientSideInfo)
+    {
+        /// <summary>The address the code went to. Absent on challenges made before it was kept.</summary>
+        public string? CodeSentTo { get; init; }
+    }
 
     // ---- starting a challenge (login, enable, disable) ---------------------------------------
 
@@ -35,7 +39,8 @@ namespace api_server.Mfa
         string? MaskedEmail = null,
         int ExpiresInSeconds = 0,
         int ResendAvailableInSeconds = 0,
-        TimeSpan? RetryAfter = null);
+        TimeSpan? RetryAfter = null,
+        int RememberDeviceDays = 0);
 
     // ---- checking a code (verify login, confirm enable/disable) ------------------------------
 
