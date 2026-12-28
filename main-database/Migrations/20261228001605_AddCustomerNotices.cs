@@ -37,7 +37,8 @@ namespace main_database.Migrations
                     CreationDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     LiftedDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     LiftedByUserId = table.Column<int>(type: "integer", nullable: true),
-                    RequestKey = table.Column<Guid>(type: "uuid", nullable: false)
+                    RequestKey = table.Column<Guid>(type: "uuid", nullable: false),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -74,7 +75,8 @@ namespace main_database.Migrations
                     CreationDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     UpdatedByUserId = table.Column<int>(type: "integer", nullable: false),
                     UpdatedDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    Version = table.Column<int>(type: "integer", nullable: false)
+                    Version = table.Column<int>(type: "integer", nullable: false),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -112,7 +114,8 @@ namespace main_database.Migrations
                     InBell = table.Column<bool>(type: "boolean", nullable: false),
                     InWindow = table.Column<bool>(type: "boolean", nullable: false),
                     ReadDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    DismissedDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
+                    DismissedDate = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -144,7 +147,8 @@ namespace main_database.Migrations
                     UserId = table.Column<int>(type: "integer", nullable: false),
                     EmailStatusId = table.Column<short>(type: "smallint", nullable: false),
                     EmailRef = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
-                    Problem = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true)
+                    Problem = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {

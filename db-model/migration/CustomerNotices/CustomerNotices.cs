@@ -19,6 +19,7 @@ namespace db_model.CustomerNotices
 		public bool InWindow { get; set; }
 		public DateTime? ReadDate { get; set; }
 		public DateTime? DismissedDate { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 
 	/// <summary>What staff sent to customers. Never changed afterwards, except that it can be lifted.</summary>
@@ -48,6 +49,7 @@ namespace db_model.CustomerNotices
 		public DateTime? LiftedDate { get; set; }
 		public int? LiftedByUserId { get; set; }
 		public Guid RequestKey { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 
 	/// <summary>One person a notice was sent to, fixed at that moment. The address is never kept here.</summary>
@@ -62,6 +64,7 @@ namespace db_model.CustomerNotices
 		public string? EmailRef { get; set; }
 		/// <summary>A plain reason, without any address.</summary>
 		public string? Problem { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 
 	/// <summary>A template the staff saved. The built-in ones live in code.</summary>
@@ -81,5 +84,6 @@ namespace db_model.CustomerNotices
 		public DateTime UpdatedDate { get; set; }
 		/// <summary>Counts the changes; a change based on an older one is refused.</summary>
 		public int Version { get; set; }
+		public DateTime LatestUpdate { get; set; }
 	}
 }

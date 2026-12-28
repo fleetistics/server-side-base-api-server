@@ -56,11 +56,12 @@ namespace api_server.CustomerNotices
 
 		public async Task<bool> SetReadAsync(int companyId, int userId, int id, bool read, CancellationToken cancellationToken)
 		{
-			var item = await Mine(companyId, userId).Where(n => n.Id == id).SingleOrDefaultAsync(cancellationToken);
-			if (item == null) return false;
-			if (read == (item.ReadDate != null)) return true;
-			item.ReadDate = read ? mTime.GetUtcNow().UtcDateTime : null;
-			await mRepository.SaveAsync(cancellationToken);
+			var item = Mine(companyId, userId).Where(n => n.Id == id);
+			if (!await item.AnyAsync(cancellationToken)) return false;
+			DateTime? readDate = read ? mTime.GetUtcNow().UtcDateTime : null;
+			// Only a change of state is written: the first reading date stays. A direct update, so marking all read cannot make it fail.
+			await item.Where(n => (n.ReadDate != null) != read)
+				.ExecuteUpdateAsync(set => set.SetProperty(n => n.ReadDate, readDate), cancellationToken);
 			return true;
 		}
 
