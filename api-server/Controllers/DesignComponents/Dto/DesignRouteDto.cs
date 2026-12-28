@@ -46,5 +46,14 @@ namespace api_server.DesignComponents
 
 		/// <summary>The labels of the parent menu items from the top, joined with " / "; null unless ParentMenuState is 1.</summary>
 		public string? ParentMenu { get; set; }
+
+		/// <summary>The date of the newest design update of the route or its component; null when there is none.</summary>
+		public DateTime? DesignUpdatedAt { get; set; }
+
+		/// <summary>The date of the newest work item, not cancelled, of the linked pages; null when there is none.</summary>
+		public DateTime? MigratedAt { get; set; }
+
+		/// <summary>Both dates are present and the design update is the later one.</summary>
+		public required bool IsDesignUpdatedAfterMigration { get; set; }
 	}
 }
