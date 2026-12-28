@@ -41,11 +41,14 @@ namespace api_server.Mfa
         /// user's open login challenges and saves the new one (with the email and the audit events) in one save.
         /// </summary>
         /// <param name="pkceHash">The 32 bytes behind the client's <c>PkceChallenge</c> (see <see cref="MfaCrypto.ParsePkceChallenge"/>); the caller answers 400 when it was malformed.</param>
-        public Task<MfaStartResult> StartLoginAsync(User user, byte[] pkceHash, MfaPendingLogin pending, string? clientIp, CancellationToken cancellationToken)
+        public async Task<MfaStartResult> StartLoginAsync(User user, byte[] pkceHash, MfaPendingLogin pending, string? clientIp, CancellationToken cancellationToken)
         {
             using var activity = Telemetry.Source.StartActivity("auth.mfa.start_login");
             activity?.SetTag("app.user.id", user.Id);
-            return IssueAsync(user, MfaChallengeKind.Login, pkceHash, JsonSerializer.Serialize(pending with { CodeSentTo = user.Email?.Trim() }), clientIp, cancellationToken);
+            var started = await IssueAsync(user, MfaChallengeKind.Login, pkceHash, JsonSerializer.Serialize(pending with { CodeSentTo = user.Email?.Trim() }), clientIp, cancellationToken);
+            if (started.Status != MfaStartStatus.Started) return started;
+            var policy = await securityPolicy.ForUserAsync(user.Id, cancellationToken);
+            return started with { RememberDeviceDays = (int)policy.RememberDevice.TotalDays };
         }
 
         /// <summary>Spec 4.3. Never throws for a bad request: every failure is <see cref="MfaCheckStatus.Invalid"/>.</summary>

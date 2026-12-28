@@ -12,6 +12,8 @@ namespace api_server.Mfa
         public string? MaskedEmail { get; set; }
         public int ExpiresInSeconds { get; set; }
         public int ResendAvailableInSeconds { get; set; }
+        /// <summary>How many days a trusted device skips the code; 0 means a code at every sign-in.</summary>
+        public int RememberDeviceDays { get; set; }
     }
 
     /// <summary>The normal login answer, plus the new trusted-device token for the app (the portal gets it as a cookie). Null (and absent from the browser's view) otherwise.</summary>

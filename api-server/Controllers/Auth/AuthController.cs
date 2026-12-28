@@ -87,6 +87,7 @@ namespace api_server.Controllers.Auth
                     MaskedEmail = challenge.MaskedEmail,
                     ExpiresInSeconds = challenge.ExpiresInSeconds,
                     ResendAvailableInSeconds = challenge.ResendAvailableInSeconds,
+                    RememberDeviceDays = challenge.RememberDeviceDays,
                 });
             }
             if (status == LoginStatus.MfaChallengeInvalid)
@@ -98,6 +99,11 @@ namespace api_server.Controllers.Auth
             {
                 return Fail(StatusCodes.Status429TooManyRequests, "mfa_send_limited", "Too many codes were sent. Try again later.")
                     .WithExtension("RetryAfterSeconds", MfaHttp.Seconds(mfa?.Start?.RetryAfter));
+            }
+            if (mfa?.Start?.Status == MfaStartStatus.NoAddress)
+            {
+                // After the password was verified, so this does not reveal which accounts exist. Not a 5xx: trying again never helps.
+                return Fail(StatusCodes.Status409Conflict, "mfa_no_email_address", "Your account has no email address for the sign-in code. Ask your company to add one.");
             }
             if (status == LoginStatus.MfaSendFailed)
             {

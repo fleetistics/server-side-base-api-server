@@ -39,7 +39,8 @@ namespace api_server.Mfa
         string? MaskedEmail = null,
         int ExpiresInSeconds = 0,
         int ResendAvailableInSeconds = 0,
-        TimeSpan? RetryAfter = null);
+        TimeSpan? RetryAfter = null,
+        int RememberDeviceDays = 0);
 
     // ---- checking a code (verify login, confirm enable/disable) ------------------------------
 

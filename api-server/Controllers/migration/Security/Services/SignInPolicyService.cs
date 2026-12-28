@@ -34,7 +34,7 @@ namespace api_server.Security
 		private static readonly int[] MinLengths = [8, 10, 12, 14, 16];
 		private static readonly int[] HistoryCounts = [0, 3, 5, 10];
 		private static readonly int[] GracePeriods = [3, 7, 14];
-		private static readonly int[] RememberDays = [7, 14, 30];
+		private static readonly int[] RememberDays = [0, 7, 14, 30];
 
 		// Active members of the company whose user is Active.
 		private IQueryable<User> Members(int companyId)
@@ -120,7 +120,7 @@ namespace api_server.Security
 			if (!MinLengths.Contains(r.MinLength)) errors[nameof(r.MinLength)] = ["Choose 8, 10, 12, 14 or 16."];
 			if (!HistoryCounts.Contains(r.HistoryCount)) errors[nameof(r.HistoryCount)] = ["Choose off, 3, 5 or 10."];
 			if (!GracePeriods.Contains(r.GracePeriodDays)) errors[nameof(r.GracePeriodDays)] = ["Choose 3, 7 or 14 days."];
-			if (!RememberDays.Contains(r.RememberDeviceDays)) errors[nameof(r.RememberDeviceDays)] = ["Choose 7, 14 or 30 days."];
+			if (!RememberDays.Contains(r.RememberDeviceDays)) errors[nameof(r.RememberDeviceDays)] = ["Choose never, 7, 14 or 30 days."];
 			return errors;
 		}
 
@@ -140,6 +140,7 @@ namespace api_server.Security
 		private static List<(string Name, string Old, string New)> Changes(SignInPolicyValuesDto from, SignInPolicyValuesDto to)
 		{
 			static string OnOff(bool value) => value ? "on" : "off";
+			static string Remember(int days) => days == 0 ? "never" : $"{days}";
 			var all = new (string Name, string Old, string New)[]
 			{
 				("Minimum length", $"{from.MinLength}", $"{to.MinLength}"),
@@ -149,7 +150,7 @@ namespace api_server.Security
 				("No reuse of recent passwords", from.HistoryCount == 0 ? "off" : $"{from.HistoryCount}", to.HistoryCount == 0 ? "off" : $"{to.HistoryCount}"),
 				("Two-factor required", OnOff(from.TwoFactorRequired), OnOff(to.TwoFactorRequired)),
 				("Grace period in days", $"{from.GracePeriodDays}", $"{to.GracePeriodDays}"),
-				("Remember a device in days", $"{from.RememberDeviceDays}", $"{to.RememberDeviceDays}"),
+				("Remember a device in days", Remember(from.RememberDeviceDays), Remember(to.RememberDeviceDays)),
 			};
 			return all.Where(c => c.Old != c.New).ToList();
 		}

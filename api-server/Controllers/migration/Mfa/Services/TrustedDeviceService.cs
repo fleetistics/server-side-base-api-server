@@ -59,9 +59,18 @@ namespace api_server.Mfa
             return new MfaDeviceUse(device.Id, newToken);
         }
 
-        /// <summary>Trusts the device a code was just entered on: a new row, saved here, and the plain token for the client.</summary>
-        public async Task<MfaIssuedDevice> CreateAsync(int userId, short sessionSourceId, ClientSideInfo clientInfo, string? ip, CancellationToken cancellationToken)
+        /// <summary>
+        /// Trusts the device a code was just entered on: a new row, saved here, and the plain token for the client. Null, with nothing written,
+        /// when the company settings never remember a device.
+        /// </summary>
+        public async Task<MfaIssuedDevice?> CreateAsync(int userId, short sessionSourceId, ClientSideInfo clientInfo, string? ip, CancellationToken cancellationToken)
         {
+            var remember = (await securityPolicy.ForUserAsync(userId, cancellationToken)).RememberDevice;
+            if (remember <= TimeSpan.Zero)
+            {
+                return null;
+            }
+
             var now = time.GetUtcNow().UtcDateTime;
             var (token, hash) = MfaCrypto.NewDeviceToken();
             var device = new MfaTrustedDevice
@@ -72,7 +81,7 @@ namespace api_server.Mfa
                 SessionSourceId = sessionSourceId,
                 CreationDate = now,
                 LastUsedDate = now,
-                ExpirationDate = now + (await securityPolicy.ForUserAsync(userId, cancellationToken)).RememberDevice,
+                ExpirationDate = now + remember,
             };
             repository.Create(device);
             events.Add(userId, MfaEventType.DeviceTrusted, null, ip);
