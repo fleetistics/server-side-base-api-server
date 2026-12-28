@@ -1,3 +1,4 @@
+using api_server.DemoAccounts;
 using api_server.BillingManagement;
 using api_server.CompanySettings;
 using db_model.AccountManagement;
@@ -28,6 +29,8 @@ namespace api_server.AccountManagement
 		AccountNotFound,
 		/// <summary>The Version differs from the stored one, or the row changed between load and save. 409 <c>AccountChanged</c>.</summary>
 		AccountChanged,
+		/// <summary>The company is a demo. 409 <c>DemoCompany</c>, field CompanyId.</summary>
+		DemoCompany,
 	}
 
 	public sealed record CompanyAccountResult<T>(CompanyAccountOutcome Outcome, T? Value = default)
@@ -171,9 +174,11 @@ namespace api_server.AccountManagement
 			if (!await IsSiteOwnerAsync(callerCompanyId, cancellationToken)) return CompanyAccountResult<CompanyAccountCandidateListDto>.Fail(CompanyAccountOutcome.NotSiteOwner);
 
 			var book = mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == callerCompanyId);
+			// A demo company is never offered: it does not count anywhere.
+			var demos = DemoCompanies.Ids(mRepository);
 			var rows =
 				from c in mRepository.GetQueryable<Company>(c => c.KindId == CompanyKind.Account && c.Id != CompanyConsts.PublicCompanyId && c.Id != callerCompanyId)
-				where !book.Any(a => a.CompanyId == c.Id)
+				where !book.Any(a => a.CompanyId == c.Id) && !demos.Contains(c.Id)
 				join i0 in mRepository.GetQueryable<CompanyInfo>() on c.Id equals i0.CompanyId into infos
 				from i in infos.DefaultIfEmpty()
 				select new Row { CompanyId = c.Id, Name = c.Name, StatusId = c.StatusId, Number = string.IsNullOrWhiteSpace(i!.AccountNumber) ? "ORG-" + c.Id.ToString().PadLeft(5, '0') : i.AccountNumber! };
@@ -195,6 +200,8 @@ namespace api_server.AccountManagement
 			var company = await mRepository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => new { c.Id, c.Name, c.KindId, c.StatusId }).FirstOrDefaultAsync(cancellationToken);
 			if (company == null) return CompanyAccountResult<CompanyAccountAddedDto>.Fail(CompanyAccountOutcome.AccountCompanyNotFound);
 			if (company.KindId != CompanyKind.Account || company.Id == callerCompanyId || company.Id == CompanyConsts.PublicCompanyId) return CompanyAccountResult<CompanyAccountAddedDto>.Fail(CompanyAccountOutcome.NotAnAccountCompany);
+
+			if (await DemoCompanies.IsDemoAsync(mRepository, companyId, cancellationToken)) return CompanyAccountResult<CompanyAccountAddedDto>.Fail(CompanyAccountOutcome.DemoCompany);
 
 			var db = mRepository.DbContext;
 			var outcome = CompanyAccountOutcome.Done;

@@ -1,3 +1,4 @@
+using api_server.DemoAccounts;
 using System.Globalization;
 using System.Net;
 using api_server.FleetManagement;
@@ -80,11 +81,18 @@ namespace api_server.ScheduledReports
 						&& (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)).AsNoTracking()
 					.Select(m => new { m.CompanyId, m.UserId }).ToListAsync(cancellationToken)).Select(m => (m.CompanyId, m.UserId)).ToHashSet();
 
+				var demos = await DemoCompanies.AmongAsync(repository, companyIds, cancellationToken);
 				foreach (var recipient in recipients)
 				{
 					var user = users[recipient.UserId];
 					var address = user.Email?.Trim();
 					recipient.NextAttempt = null;
+					if (demos.Contains(recipient.CompanyId))
+					{
+						recipient.EmailStatusId = ReportEmailStatus.Canceled;
+						recipient.Problem = DemoCompanies.NothingSent;
+						continue;
+					}
 					if (user.StatusId != UserStatus.Active || !members.Contains((recipient.CompanyId, recipient.UserId)))
 					{
 						recipient.EmailStatusId = ReportEmailStatus.Canceled;

@@ -1,3 +1,4 @@
+using api_server.DemoAccounts;
 using db_model.Inventory;
 using System.Globalization;
 using System.Net;
@@ -70,12 +71,19 @@ namespace api_server.Notifications
 				if (ids.Count == 0) return;
 
 				var emails = await repository.GetQueryable<NotificationEmail>(e => ids.Contains(e.Id)).AsTracking().ToListAsync(cancellationToken);
+				// The companies of the batch that are demos: of the notices, and of the cases of the reminders.
+				var sentNotices = emails.Where(e => e.NoticeId != null).Select(e => e.NoticeId!.Value).ToList();
+				var sentReminders = emails.Where(e => e.NoticeId == null).Select(e => e.ReminderId!.Value).ToList();
+				var reminders = repository.GetQueryable<SupportCaseReminder>(r => sentReminders.Contains(r.Id));
+				var batchCompanies = await repository.GetQueryable<CompanyNotice>(n => sentNotices.Contains(n.Id)).Select(n => n.CompanyId)
+					.Union(repository.GetQueryable<SupportCase>(c => reminders.Any(r => r.CaseId == c.Id)).Select(c => c.CompanyId)).ToListAsync(cancellationToken);
+				var demos = await DemoCompanies.AmongAsync(repository, batchCompanies, cancellationToken);
 				foreach (var email in emails)
 				{
 					email.NextAttempt = null;
 					var message = email.NoticeId is { } noticeId
-						? await NoticeAsync(noticeId, email.UserId!.Value, cancellationToken)
-						: await ReminderAsync(email.ReminderId!.Value, now, cancellationToken);
+						? await NoticeAsync(noticeId, email.UserId!.Value, demos, cancellationToken)
+						: await ReminderAsync(email.ReminderId!.Value, now, demos, cancellationToken);
 					if (message.Status is { } status)
 					{
 						email.EmailStatusId = status;
@@ -117,9 +125,10 @@ namespace api_server.Notifications
 		private static Message Failed(string why) => new(Status: ReportEmailStatus.Failed, Problem: why);
 
 		/// <summary>Checked again now: the person is still an active member and the event's email is still on.</summary>
-		private async Task<Message> NoticeAsync(int noticeId, int userId, CancellationToken cancellationToken)
+		private async Task<Message> NoticeAsync(int noticeId, int userId, HashSet<int> demos, CancellationToken cancellationToken)
 		{
 			var notice = await repository.GetQueryable<CompanyNotice>(n => n.Id == noticeId).AsNoTracking().SingleAsync(cancellationToken);
+			if (demos.Contains(notice.CompanyId)) return Canceled(DemoCompanies.NothingSent);
 			if ((await NoticeWriter.PeopleAsync(repository, notice.CompanyId, [userId], cancellationToken)).Count == 0)
 				return Canceled("No longer a member of the company.");
 			string? linkBase = null;
@@ -146,11 +155,12 @@ namespace api_server.Notifications
 		}
 
 		/// <summary>Checked again now: the reminder is on and the case still waits for the customer. Only the case's contact gets it.</summary>
-		private async Task<Message> ReminderAsync(int reminderId, DateTime now, CancellationToken cancellationToken)
+		private async Task<Message> ReminderAsync(int reminderId, DateTime now, HashSet<int> demos, CancellationToken cancellationToken)
 		{
 			if ((await CaseReminders.WaitingAsync(repository, reminderId, cancellationToken)).Count == 0) return Canceled("The case no longer waits for the customer.");
 			var reminder = await repository.GetQueryable<SupportCaseReminder>(r => r.Id == reminderId).AsNoTracking().SingleAsync(cancellationToken);
 			var item = await repository.GetQueryable<SupportCase>(c => c.Id == reminder.CaseId).AsNoTracking().SingleAsync(cancellationToken);
+			if (demos.Contains(item.CompanyId)) return Canceled(DemoCompanies.NothingSent);
 			var address = item.Email.Trim();
 			if (!UserEmailDestinationResolver.IsBareAddress(address)) return Failed("No email address");
 			if (reminder.PortalUrl == null) return Failed("The portal's address is not known.");

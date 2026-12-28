@@ -1,3 +1,5 @@
+using db_model.DemoAccounts;
+using api_server.DemoAccounts;
 using System.Text.RegularExpressions;
 using api_server.AuditLogs;
 using api_server.CompanySettings;
@@ -47,6 +49,8 @@ namespace api_server.CitizenManager
 			if (!KeyForm().IsMatch(key)) return null;
 			var form = await repository.GetQueryable<CitizenReportForm>(f => f.Key == key && f.IsOn).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (form == null) return null;
+			// The form of a demo company that is not running is like no form at all.
+			if (await repository.GetQueryable<DemoAccount>(d => d.CompanyId == form.CompanyId && d.StateId != DemoState.Ready).AnyAsync(cancellationToken)) return null;
 			var name = await repository.GetQueryable<Company>(c => c.Id == form.CompanyId).AsNoTracking().Select(c => c.Name).SingleAsync(cancellationToken);
 			return new OpenReportForm(form.Id, form.CompanyId, name, form.Title, form.Introduction);
 		}
@@ -95,7 +99,8 @@ namespace api_server.CitizenManager
 					if (report.WantsReceipt && row.ReporterEmail is { } email && services.GetService<EmailOutboxWriter>() != null)
 					{
 						// Counted once, also when the transaction is run again.
-						receiptAllowed ??= limits.TryCountReceipt(email);
+						// Nothing is sent for a demo company.
+						receiptAllowed ??= !await DemoCompanies.IsDemoAsync(repository, form.CompanyId, cancellationToken) && limits.TryCountReceipt(email);
 						if (receiptAllowed == true) queued = Queue(email, number, form.CompanyName);
 					}
 					repository.Create(new CitizenReportSubmission

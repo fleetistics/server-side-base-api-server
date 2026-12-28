@@ -1,3 +1,4 @@
+using api_server.DemoAccounts;
 using api_server.CompanySettings;
 using api_server.Services.Notifications;
 using db_model.Companies;
@@ -60,8 +61,12 @@ namespace api_server.CustomerNotices
 		}
 
 		// Customers: every company that is not archived, without the caller's own. Not the account book: it can leave companies out.
-		private IQueryable<Company> Customers(int callerCompanyId) =>
-			mRepository.GetQueryable<Company>(c => c.StatusId != CompanyStatus.Archived && c.Id != callerCompanyId).AsNoTracking();
+		// Demo companies are no customers: the picker, "All customers" and the counts leave them out.
+		private IQueryable<Company> Customers(int callerCompanyId)
+		{
+			var demos = DemoCompanies.Ids(mRepository);
+			return mRepository.GetQueryable<Company>(c => c.StatusId != CompanyStatus.Archived && c.Id != callerCompanyId && !demos.Contains(c.Id)).AsNoTracking();
+		}
 
 		public async Task<List<NoticeCompanyDto>> CompaniesAsync(int callerCompanyId, string? search, CancellationToken cancellationToken)
 		{
