@@ -1,3 +1,4 @@
+using api_server.DemoAccounts;
 using System.Globalization;
 using System.Net;
 using api_server.AuditLogs;
@@ -101,12 +102,19 @@ namespace api_server.Rideshare
 				var zones = new Dictionary<int, TimeZoneInfo>();
 				foreach (var companyId in companyIds) zones[companyId] = AuditLogRules.ZoneOf(await companySettings.GetTimeZoneIdAsync(companyId, cancellationToken));
 
+				var demos = await DemoCompanies.AmongAsync(repository, companyIds, cancellationToken);
 				foreach (var email in emails)
 				{
 					var reservation = reservations[email.ReservationId];
 					var user = users[email.DriverUserId];
 					var address = user.Email?.Trim();
 					email.NextAttempt = null;
+					if (demos.Contains(email.CompanyId))
+					{
+						email.EmailStatusId = ReportEmailStatus.Canceled;
+						email.Problem = DemoCompanies.NothingSent;
+						continue;
+					}
 					var wanted = email.ReminderId switch
 					{
 						RideshareReminder.Made => reservation.StatusId != RideshareStatus.Canceled,

@@ -87,6 +87,7 @@ namespace api_server.AccountManagement
 			CompanyAccountOutcome.AccountAlreadyExists => FieldFail(StatusCodes.Status409Conflict, nameof(CompanyAccountOutcome.AccountAlreadyExists), "That account is already in your list."),
 			CompanyAccountOutcome.AccountNotFound => Fail(StatusCodes.Status404NotFound, nameof(CompanyAccountOutcome.AccountNotFound), "That company is not in your account list."),
 			CompanyAccountOutcome.AccountChanged => Fail(StatusCodes.Status409Conflict, nameof(CompanyAccountOutcome.AccountChanged), "Someone else changed these settings. Reload and try again."),
+			CompanyAccountOutcome.DemoCompany => FieldFail(StatusCodes.Status409Conflict, nameof(CompanyAccountOutcome.DemoCompany), "This is a demo company."),
 			_ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
 		};
 

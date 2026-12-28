@@ -1,3 +1,4 @@
+using api_server.DemoAccounts;
 using System.Globalization;
 using System.Net;
 using api_server.AuditLogs;
@@ -91,12 +92,19 @@ namespace api_server.Roadside
 				var zones = new Dictionary<int, TimeZoneInfo>();
 				foreach (var companyId in companyIds) zones[companyId] = AuditLogRules.ZoneOf(await companySettings.GetTimeZoneIdAsync(companyId, cancellationToken));
 
+				var demos = await DemoCompanies.AmongAsync(repository, companyIds, cancellationToken);
 				foreach (var email in emails)
 				{
 					var notice = notices[email.NoticeId];
 					var user = users[email.UserId];
 					var address = user.Email?.Trim();
 					email.NextAttempt = null;
+					if (demos.Contains(notice.CompanyId))
+					{
+						email.EmailStatusId = ReportEmailStatus.Canceled;
+						email.Problem = DemoCompanies.NothingSent;
+						continue;
+					}
 					if (user.StatusId != UserStatus.Active || !members.Contains((notice.CompanyId, email.UserId)))
 					{
 						email.EmailStatusId = ReportEmailStatus.Canceled;

@@ -11,7 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace api_server.Jobs
 {
 	/// <summary>A company task another area asks for. Texts longer than the job's columns are cut.</summary>
-	public sealed record CompanyTaskDraft(string Title, string? SiteLabel, string? Scope, DateOnly? PlannedDate, TimeOnly? PlannedTime, int? AssigneeUserId, string EventNote);
+	public sealed record CompanyTaskDraft(string Title, string? SiteLabel, string? Scope, DateOnly? PlannedDate, TimeOnly? PlannedTime, int? AssigneeUserId, string EventNote,
+		bool Unassigned = false);
 
 	public interface IJobService
 	{
@@ -63,7 +64,12 @@ namespace api_server.Jobs
 		public async Task<JobResult<CreatedJobRecordDto>> CreateTaskInTransactionAsync(int companyId, int userId, CompanyTaskDraft draft, CancellationToken cancellationToken)
 		{
 			if (repository.DbContext.Database.CurrentTransaction == null) throw new InvalidOperationException("CreateTaskInTransactionAsync must be called inside the caller's transaction.");
-			if (await JobSchedule.RefusedAsync(repository, companyId, draft.PlannedDate, draft.PlannedTime, draft.AssigneeUserId, null, cancellationToken) is var (field, message))
+			// An unassigned task (the sample data of a demo company, which has no members yet) has a day and a time but no person.
+			if (draft.Unassigned && draft.AssigneeUserId != null) throw new ArgumentException("An unassigned task has no person.", nameof(draft));
+			var refused = draft.Unassigned
+				? JobSchedule.RefusedWhen(draft.PlannedDate, draft.PlannedTime)
+				: await JobSchedule.RefusedAsync(repository, companyId, draft.PlannedDate, draft.PlannedTime, draft.AssigneeUserId, null, cancellationToken);
+			if (refused is var (field, message))
 				return JobResult<CreatedJobRecordDto>.Field(field, message);
 			var names = await JobContacts.NamesAsync(repository, [userId], cancellationToken);
 			var company = await repository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => c.Name).SingleAsync(cancellationToken);

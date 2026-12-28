@@ -1,3 +1,4 @@
+using api_server.DemoAccounts;
 using api_server.Services.Notifications;
 using db_model.CustomerNotices;
 using db_model.UserManagement;
@@ -77,10 +78,11 @@ namespace api_server.CustomerNotices
 				var companies = await repository.GetQueryable<Company>(c => companyIds.Contains(c.Id)).AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
 				var now = time.GetUtcNow().UtcDateTime;
 
+				var demos = await DemoCompanies.AmongAsync(repository, companyIds, cancellationToken);
 				foreach (var recipient in recipients)
 				{
 					var notice = notices[recipient.NoticeId];
-					if (notice.LiftedDate != null || notice.EndDate <= now)
+					if (notice.LiftedDate != null || notice.EndDate <= now || demos.Contains(recipient.CompanyId))
 					{
 						recipient.EmailStatusId = NoticeEmailStatus.Canceled;
 						continue;

@@ -125,12 +125,15 @@ namespace api_server.Jobs
 	/// <summary>The day, time and person of a company task: the same checks wherever one is made.</summary>
 	public static class JobSchedule
 	{
+		/// <summary>The same for the day and the time alone.</summary>
+		public static (string Field, string Message)? RefusedWhen(DateOnly? day, TimeOnly? time) =>
+			day == null ? ("PlannedDate", "Choose the day.") : time == null ? ("PlannedTime", "Choose the time.") : null;
+
 		/// <summary>The field and why it is refused, or null. <paramref name="knownUserId"/> is a person already chosen for the work, who needs no new check.</summary>
 		public static async Task<(string Field, string Message)?> RefusedAsync(IRepository repository, int companyId, DateOnly? day, TimeOnly? time, int? assigneeUserId,
 			int? knownUserId, CancellationToken cancellationToken)
 		{
-			if (day == null) return ("PlannedDate", "Choose the day.");
-			if (time == null) return ("PlannedTime", "Choose the time.");
+			if (RefusedWhen(day, time) is { } when) return when;
 			if (assigneeUserId == null) return ("AssigneeUserId", "Choose who does it.");
 			if (assigneeUserId != knownUserId && (await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).All(m => m.UserId != assigneeUserId))
 				return ("AssigneeUserId", "Choose an active member of your company.");
