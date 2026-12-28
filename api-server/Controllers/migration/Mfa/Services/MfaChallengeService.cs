@@ -455,10 +455,20 @@ namespace api_server.Mfa
                 && (await securityPolicy.ForUserAsync(user.Id, cancellationToken)).CodeRequired ? user : null;
         }
 
-        /// <summary>Marks the address as verified only while it is still the one the code was sent to.</summary>
-        private async Task<bool> MarkEmailVerifiedAsync(int userId, string sentTo, CancellationToken cancellationToken) =>
-            sentTo.Length > 0 && await repository.GetQueryable<User>(u => u.Id == userId && u.Email != null && u.Email.Trim() == sentTo)
-                .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsEmailVerified, true), cancellationToken) == 1;
+        /// <summary>
+        /// Marks the address as verified, only while it is still the one the code was sent to. A row that says so already is not written: that would
+        /// make a profile save open elsewhere fail. True when that address is verified now.
+        /// </summary>
+        private async Task<bool> MarkEmailVerifiedAsync(int userId, string sentTo, CancellationToken cancellationToken)
+        {
+            if (sentTo.Length == 0)
+            {
+                return false;
+            }
+            var same = repository.GetQueryable<User>(u => u.Id == userId && u.Email != null && u.Email.Trim() == sentTo);
+            return await same.Where(u => u.IsEmailVerified != true).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsEmailVerified, true), cancellationToken) == 1
+                || await same.AnyAsync(u => u.IsEmailVerified == true, cancellationToken);
+        }
 
         /// <summary>What a <see cref="MfaChallengeKind.ConfirmEmail"/> challenge keeps.</summary>
         private sealed record PendingEmail(string Email);

@@ -68,10 +68,16 @@ namespace api_server.Security
 			RememberDeviceDays = s.TwoFactor.RememberDeviceDays,
 		};
 
-		private async Task<List<string>> WithoutAddressAsync(int companyId, CancellationToken cancellationToken)
+		private sealed record Readiness(int Ready, int ToConfirm, List<string> WithoutAddress);
+
+		// Every member is in exactly one: without a usable address (whatever else they have), ready, or still to be confirmed.
+		private async Task<Readiness> ReadinessAsync(int companyId, CancellationToken cancellationToken)
 		{
-			var people = await Members(companyId).OrderBy(u => u.DisplayName).ThenBy(u => u.Id).Select(u => new { u.DisplayName, u.Email }).ToListAsync(cancellationToken);
-			return people.Where(p => !UserEmailDestinationResolver.IsBareAddress(p.Email?.Trim())).Select(p => p.DisplayName ?? "").ToList();
+			var people = await Members(companyId).OrderBy(u => u.DisplayName).ThenBy(u => u.Id)
+				.Select(u => new { u.DisplayName, u.Email, u.IsEmailVerified, u.IsMfaEnabled }).ToListAsync(cancellationToken);
+			var usable = people.ToLookup(p => UserEmailDestinationResolver.IsBareAddress(p.Email?.Trim()));
+			var ready = usable[true].Count(p => p.IsEmailVerified == true || p.IsMfaEnabled == true);
+			return new(ready, usable[true].Count() - ready, usable[false].Select(p => p.DisplayName ?? "").ToList());
 		}
 
 		public async Task<SignInPolicyDto> GetAsync(int companyId, int userId, CancellationToken cancellationToken)
@@ -79,8 +85,8 @@ namespace api_server.Security
 			var (own, settings) = await LoadAsync(companyId, cancellationToken);
 			var caller = await repository.GetQueryable<User>(u => u.Id == userId).AsNoTracking()
 				.Select(u => new { u.Email, u.IsEmailVerified, u.IsMfaEnabled }).FirstOrDefaultAsync(cancellationToken);
-			var members = Members(companyId);
-			var withoutAddress = await WithoutAddressAsync(companyId, cancellationToken);
+			var readiness = await ReadinessAsync(companyId, cancellationToken);
+			var address = caller?.Email?.Trim();
 			var values = Values(settings);
 			return new SignInPolicyDto
 			{
@@ -98,12 +104,13 @@ namespace api_server.Security
 				GraceEnds = SecurityPolicyRules.CodeFrom(settings.TwoFactor),
 				ServerTwoFactorEnabled = mfa.Value.Enabled,
 				CallerEmailConfirmed = caller?.IsEmailVerified == true,
-				CallerMaskedEmail = MfaCrypto.MaskEmail(caller?.Email?.Trim()),
+				CallerMaskedEmail = UserEmailDestinationResolver.IsBareAddress(address) ? MfaCrypto.MaskEmail(address) : null,
 				CallerHasOwnTwoFactor = caller?.IsMfaEnabled == true,
-				People = await members.CountAsync(cancellationToken),
-				PeopleWithoutMethod = await members.CountAsync(u => u.IsMfaEnabled != true && u.IsEmailVerified != true, cancellationToken),
-				WithoutAddressCount = withoutAddress.Count,
-				WithoutAddressNames = withoutAddress.Take(NamesShown).ToList(),
+				People = readiness.Ready + readiness.ToConfirm + readiness.WithoutAddress.Count,
+				PeopleReady = readiness.Ready,
+				PeopleToConfirm = readiness.ToConfirm,
+				WithoutAddressCount = readiness.WithoutAddress.Count,
+				WithoutAddressNames = readiness.WithoutAddress.Take(NamesShown).ToList(),
 			};
 		}
 
@@ -123,7 +130,7 @@ namespace api_server.Security
 			if (!mfa.Value.Enabled) return "Two-factor is switched off for this server.";
 			var ready = await repository.GetQueryable<User>(u => u.Id == userId && (u.IsEmailVerified == true || u.IsMfaEnabled == true)).AnyAsync(cancellationToken);
 			if (!ready) return "Confirm your own email address first, so that you cannot lock yourself out.";
-			var without = await WithoutAddressAsync(companyId, cancellationToken);
+			var without = (await ReadinessAsync(companyId, cancellationToken)).WithoutAddress;
 			if (without.Count == 0) return null;
 			var more = without.Count > NamesShown ? $" and {without.Count - NamesShown} more" : "";
 			var who = without.Count == 1 ? "1 person has" : $"{without.Count} people have";
@@ -185,7 +192,8 @@ namespace api_server.Security
 				UserSessionId = sessionId,
 				AuditActionTypeId = AuditActionTypeSeed.SecuritySettingsChanged,
 				Summary = DeviceNames.Cut(string.Join(", ", changes.Select(c => $"{c.Name} {c.Old} to {c.New}")), AuditLogsConstants.SummaryMax),
-				Details = JsonSerializer.Serialize(changes.Select(c => new { setting = c.Name, from = c.Old, to = c.New })),
+				// One object: the audit log page shows extra details only for that.
+				Details = JsonSerializer.Serialize(changes.ToDictionary(c => c.Name, c => $"{c.Old} to {c.New}")),
 			});
 			try
 			{

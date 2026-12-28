@@ -35,8 +35,10 @@ namespace api_server.Security
 		public string? CallerMaskedEmail { get; set; }
 		public bool CallerHasOwnTwoFactor { get; set; }
 		public int People { get; set; }
-		/// <summary>People with neither a confirmed address nor their own two-factor.</summary>
-		public int PeopleWithoutMethod { get; set; }
+		/// <summary>People with a usable address and a confirmed one or their own two-factor.</summary>
+		public int PeopleReady { get; set; }
+		/// <summary>People with a usable address that is not confirmed and no two-factor of their own: the first code confirms it.</summary>
+		public int PeopleToConfirm { get; set; }
 		public int WithoutAddressCount { get; set; }
 		/// <summary>At most 20 of the people without a usable address.</summary>
 		public List<string> WithoutAddressNames { get; set; } = [];
