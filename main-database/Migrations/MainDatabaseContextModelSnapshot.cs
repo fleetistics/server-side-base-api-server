@@ -8742,6 +8742,87 @@ namespace main_database.Migrations
                     b.ToTable("fleet_service_schedule_counter", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.FleetManagement.FleetTechnicianProfile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Certifications")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ClockStatusDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("ClockStatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EmployeeNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal?>("HourlyRate")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("JobTitle")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Manager")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.PrimitiveCollection<short[]>("QualificationIds")
+                        .IsRequired()
+                        .HasColumnType("smallint[]");
+
+                    b.Property<short?>("RatingId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateOnly?>("TimeOffFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("TimeOffTo")
+                        .HasColumnType("date");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CompanyId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_fleet_technician_profile_company_user");
+
+                    b.ToTable("fleet_technician_profile", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_fleet_technician_profile_clock", "\"ClockStatusId\" BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("CK_fleet_technician_profile_qualifications", "\"QualificationIds\" <@ ARRAY[1,2,3,4,5,6,7,8,9]::smallint[]");
+
+                            t.HasCheckConstraint("CK_fleet_technician_profile_rate", "\"HourlyRate\" >= 0");
+
+                            t.HasCheckConstraint("CK_fleet_technician_profile_rating", "\"RatingId\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_fleet_technician_profile_time_off", "(\"TimeOffFrom\" IS NULL) = (\"TimeOffTo\" IS NULL) AND (\"TimeOffTo\" IS NULL OR \"TimeOffTo\" >= \"TimeOffFrom\")");
+                        });
+                });
+
             modelBuilder.Entity("db_model.FleetManagement.FleetWorkOrder", b =>
                 {
                     b.Property<int>("Id")
@@ -23368,6 +23449,21 @@ namespace main_database.Migrations
                     b.HasOne("db_model.Companies.Company", null)
                         .WithMany()
                         .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.FleetManagement.FleetTechnicianProfile", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

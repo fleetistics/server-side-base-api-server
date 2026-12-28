@@ -229,7 +229,7 @@ namespace api_server.Training
 			["/fleet-management/work-orders"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet-management/incidents"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet-management/maintenance"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
-			["/fleet/technicians"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
+			["/fleet-management/technicians"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet-management/groups"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/fleet-management/geofences"] = "Planned: Fleet course. Not written yet — learners can use Support & Training › Documentation meanwhile.",
 			["/ai-agent"] = "Planned: AI Agent course (turning it on, credits, running the default queries). Not written yet — Support & Training › Documentation covers it meanwhile.",

@@ -111,6 +111,31 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<CompanyAsset>().WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.DriverUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+			modelBuilder.Entity<FleetTechnicianProfile>(entity =>
+			{
+				entity.ToTable("fleet_technician_profile", t =>
+				{
+					t.HasCheckConstraint("CK_fleet_technician_profile_rating", $"\"RatingId\" BETWEEN {TechnicianRating.Beginner} AND {TechnicianRating.Advanced}");
+					t.HasCheckConstraint("CK_fleet_technician_profile_qualifications",
+						$"\"QualificationIds\" <@ ARRAY[{string.Join(',', Enumerable.Range(1, TechnicianQualification.Max))}]::smallint[]");
+					t.HasCheckConstraint("CK_fleet_technician_profile_rate", "\"HourlyRate\" >= 0");
+					t.HasCheckConstraint("CK_fleet_technician_profile_clock", $"\"ClockStatusId\" BETWEEN {TechnicianClockStatus.In} AND {TechnicianClockStatus.Out}");
+					t.HasCheckConstraint("CK_fleet_technician_profile_time_off",
+						"(\"TimeOffFrom\" IS NULL) = (\"TimeOffTo\" IS NULL) AND (\"TimeOffTo\" IS NULL OR \"TimeOffTo\" >= \"TimeOffFrom\")");
+				});
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.EmployeeNumber).HasMaxLength(TechnicianLimits.EmployeeNumber);
+				entity.Property(e => e.JobTitle).HasMaxLength(TechnicianLimits.JobTitle);
+				entity.Property(e => e.Certifications).HasMaxLength(TechnicianLimits.Certifications);
+				entity.Property(e => e.Manager).HasMaxLength(TechnicianLimits.Manager);
+				entity.Property(e => e.HourlyRate).HasPrecision(10, 2);
+				entity.HasIndex(e => new { e.CompanyId, e.UserId }).IsUnique().HasDatabaseName("UX_fleet_technician_profile_company_user");
+				entity.HasIndex(e => e.UserId);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
 			modelBuilder.Entity<FleetWorkOrder>(entity =>
 			{
 				entity.ToTable("fleet_work_order", t =>
