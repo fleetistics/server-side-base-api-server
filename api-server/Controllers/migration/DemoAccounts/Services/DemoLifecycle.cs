@@ -123,9 +123,33 @@ namespace api_server.DemoAccounts
 				.ToListAsync(cancellationToken);
 			foreach (var request in requests) request.StatusId = UserJoinRequestStatus.Cancelled;
 
-			// Only where the demo is still the current company; the one approved use of the public company.
-			await repository.GetQueryable<User>(u => u.CompanyId == companyId)
-				.ExecuteUpdateAsync(set => set.SetProperty(u => u.CompanyId, CompanyConsts.PublicCompanyId), cancellationToken);
+			await ReturnAsync(companyId, cancellationToken);
+		}
+
+		/// <summary>
+		/// Whoever still has the demo as current company goes back to another company they are a member of: not an archived one and not a demo that is not running,
+		/// the one joined last first. Without such a company it is the public company, the one approved use of it.
+		/// </summary>
+		private async Task ReturnAsync(int companyId, CancellationToken cancellationToken)
+		{
+			var userIds = await repository.GetQueryable<User>(u => u.CompanyId == companyId).Select(u => u.Id).ToListAsync(cancellationToken);
+			if (userIds.Count == 0) return;
+			var stopped = repository.GetQueryable<DemoAccount>(d => d.StateId != DemoState.Ready).Select(d => d.CompanyId);
+			var open = repository.GetQueryable<Company>(c => c.StatusId != CompanyStatus.Archived && !stopped.Contains(c.Id)).Select(c => c.Id);
+			var memberships = await repository.GetQueryable<User2Company>(m => userIds.Contains(m.UserId) && m.CompanyId != companyId
+					&& m.CompanyId != CompanyConsts.PublicCompanyId && open.Contains(m.CompanyId))
+				.AsNoTracking().ToListAsync(cancellationToken);
+			var own = memberships.Where(m => JoinMembership.IsMember(m.StatusId)).GroupBy(m => m.UserId)
+				.ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.JoinedDate).ThenByDescending(m => m.CompanyId).First().CompanyId);
+
+			foreach (var group in userIds.GroupBy(id => own.GetValueOrDefault(id, CompanyConsts.PublicCompanyId)))
+			{
+				var ids = group.ToList();
+				var target = group.Key;
+				// Only where the demo is still the current company: somebody may change company at the same moment.
+				await repository.GetQueryable<User>(u => ids.Contains(u.Id) && u.CompanyId == companyId)
+					.ExecuteUpdateAsync(set => set.SetProperty(u => u.CompanyId, target), cancellationToken);
+			}
 		}
 
 		/// <summary>Ends the active sessions of the demo company; sessions of the same people in other companies stay.</summary>
