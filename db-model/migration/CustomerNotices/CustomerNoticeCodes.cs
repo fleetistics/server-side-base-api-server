@@ -4,7 +4,9 @@ namespace db_model.CustomerNotices
 	public static class UserNotificationKind
 	{
 		public const short CustomerNotice = 1;
-		public const short Max = 1;
+		/// <summary>An event of the company (AID-113); the source is a company_notice row.</summary>
+		public const short Event = 2;
+		public const short Max = 2;
 	}
 
 	public static class NoticeSeverity

@@ -1,3 +1,5 @@
+using api_server.Notifications;
+
 namespace api_server.SupportCases
 {
 	// What a customer gets. No property here comes from support_case_internal or support_case_note, and none may be added:
@@ -65,6 +67,8 @@ namespace api_server.SupportCases
 		public required List<SupportCaseMessageDto> Messages { get; set; }
 		public required List<SupportCaseFileDto> Files { get; set; }
 		public required List<SupportCaseChangeDto> Changes { get; set; }
+		/// <summary>Absent while the case has none.</summary>
+		public CaseReminderDto? Reminder { get; set; }
 	}
 
 	public sealed class SupportCaseMessageDto
@@ -116,6 +120,8 @@ namespace api_server.SupportCases
 		public short? CategoryId { get; set; }
 		/// <summary>The same for every retry of one new case.</summary>
 		public Guid RequestKey { get; set; }
+		/// <summary>Stored with the case.</summary>
+		public CaseReminderSaveDto? Reminder { get; set; }
 	}
 
 	public sealed class SupportCaseMessageCreateDto

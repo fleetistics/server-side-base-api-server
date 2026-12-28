@@ -1,0 +1,42 @@
+namespace db_model.Notifications
+{
+	/// <summary>The events a company can be told about. The names live in the portal.</summary>
+	public static class NotificationEvent
+	{
+		/// <summary>A maintenance order was assigned or changed; it goes to the assigned person.</summary>
+		public const short Order = 1;
+		/// <summary>A service is due or overdue.</summary>
+		public const short Maintenance = 2;
+		/// <summary>An asset entered or left a geofence.</summary>
+		public const short Geofence = 3;
+		/// <summary>An asset is not reporting.</summary>
+		public const short Silent = 4;
+		public const short Max = 4;
+	}
+
+	/// <summary>What was last reported about a service or an asset.</summary>
+	public static class NotificationReported
+	{
+		public const short Due = 1;
+		public const short Overdue = 2;
+		public const short Silent = 3;
+		public const short Max = 3;
+	}
+
+	public static class NotificationLimits
+	{
+		public const int Url = 500;
+		public const int Title = 200;
+		public const int Problem = 200, Cycle = 100;
+		public const int EmailRef = 64;
+		public const int TemplateName = 100;
+		public const int Subject = 200;
+		public const int Text = 2000;
+		public const int MinDays = 1, MaxDays = 90, DefaultDays = 3;
+	}
+
+	public static class ReminderCategory
+	{
+		public const short General = 1, Technical = 2, Billing = 3, Hardware = 4, Account = 5, FeatureRequest = 6, Training = 7, Max = 7;
+	}
+}
