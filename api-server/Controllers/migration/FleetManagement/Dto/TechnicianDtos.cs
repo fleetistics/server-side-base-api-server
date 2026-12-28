@@ -143,6 +143,13 @@ namespace api_server.FleetManagement
 		public List<OutOfServiceRowDto> Rows { get; set; } = [];
 	}
 
+	public class RepairMonthDto
+	{
+		/// <summary>The first day of the month.</summary>
+		public DateOnly Month { get; set; }
+		public int Completed { get; set; }
+	}
+
 	public class RepairRowDto
 	{
 		/// <summary>Null is "No category", and the total.</summary>
@@ -153,13 +160,8 @@ namespace api_server.FleetManagement
 		public decimal? EstimatedHours { get; set; }
 		public int WithoutEstimate { get; set; }
 		public bool IsMostCommon { get; set; }
-	}
-
-	public class RepairMonthDto
-	{
-		/// <summary>The first day of the month.</summary>
-		public DateOnly Month { get; set; }
-		public int Completed { get; set; }
+		/// <summary>Completed orders in each of the six months up to the end of the period, whatever the period's length.</summary>
+		public List<RepairMonthDto> Months { get; set; } = [];
 	}
 
 	public class RepairSummaryDto
@@ -167,7 +169,6 @@ namespace api_server.FleetManagement
 		public string PeriodLabel { get; set; } = "";
 		public List<RepairRowDto> Rows { get; set; } = [];
 		public RepairRowDto Total { get; set; } = new();
-		public List<RepairMonthDto> Months { get; set; } = [];
 	}
 
 	public class MaintenanceStatusDto

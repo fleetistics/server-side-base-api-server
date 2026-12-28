@@ -169,9 +169,13 @@ namespace api_server.FleetManagement
 			var completed = await TechnicianReader.CompletedAsync(repository, companyId, AuditLogRules.StartOfDayUtc(days.From, calendar.Zone), before, cancellationToken);
 			var lastDay = days.Before.AddDays(-1);
 			var firstMonth = new DateOnly(lastDay.Year, lastDay.Month, 1).AddMonths(-5);
-			var instants = await FleetOrderReader.Completed(repository, companyId, AuditLogRules.StartOfDayUtc(firstMonth, calendar.Zone), before)
-				.Select(o => o.CompletedDate!.Value).ToListAsync(cancellationToken);
-			var perMonth = instants.Select(calendar.DayOf).GroupBy(d => new DateOnly(d.Year, d.Month, 1)).ToDictionary(g => g.Key, g => g.Count());
+			var trend = (await FleetOrderReader.Completed(repository, companyId, AuditLogRules.StartOfDayUtc(firstMonth, calendar.Zone), before)
+					.Select(o => new { o.CategoryId, o.CompletedDate }).ToListAsync(cancellationToken))
+				.Select(o => (o.CategoryId, Day: calendar.DayOf(o.CompletedDate!.Value))).Select(o => (o.CategoryId, Month: new DateOnly(o.Day.Year, o.Day.Month, 1))).ToList();
+			var perCategory = trend.GroupBy(o => (o.CategoryId, o.Month)).ToDictionary(g => g.Key, g => g.Count());
+			var perMonth = trend.GroupBy(o => o.Month).ToDictionary(g => g.Key, g => g.Count());
+			List<RepairMonthDto> Months(Func<DateOnly, int> count) =>
+				Enumerable.Range(0, 6).Select(i => firstMonth.AddMonths(i)).Select(m => new RepairMonthDto { Month = m, Completed = count(m) }).ToList();
 			var common = TechnicianReportMath.MostCommon(completed);
 
 			RepairRowDto Row(short? category, IReadOnlyCollection<CompletedOrder> orders) => new()
@@ -181,13 +185,20 @@ namespace api_server.FleetManagement
 				IsMostCommon = category is { } c && common.Contains(c),
 			};
 
+			var total = Row(null, completed);
+			total.Months = Months(m => perMonth.GetValueOrDefault(m));
+
 			return new RepairSummaryDto
 			{
 				PeriodLabel = days.Label,
-				Rows = completed.GroupBy(o => o.CategoryId).Select(g => Row(g.Key, g.ToList()))
+				Rows = completed.GroupBy(o => o.CategoryId).Select(g =>
+					{
+						var row = Row(g.Key, g.ToList());
+						row.Months = Months(m => perCategory.GetValueOrDefault((g.Key, m)));
+						return row;
+					})
 					.OrderBy(r => r.CategoryId == null).ThenByDescending(r => r.Repairs).ThenBy(r => r.CategoryId).ToList(),
-				Total = Row(null, completed),
-				Months = Enumerable.Range(0, 6).Select(i => firstMonth.AddMonths(i)).Select(m => new RepairMonthDto { Month = m, Completed = perMonth.GetValueOrDefault(m) }).ToList(),
+				Total = total,
 			};
 		}
 
