@@ -37,31 +37,37 @@ namespace api_server.Notifications
 		}
 
 		/// <summary>Saves. Without a person nothing is made.</summary>
-		public static async Task AddAsync(IRepository repository, NotificationRule rule, string title, string body, short severity, IReadOnlyCollection<int> userIds,
-			DateTime now, CancellationToken cancellationToken)
+		public static Task AddAsync(IRepository repository, NotificationRule rule, string title, string body, short severity, IReadOnlyCollection<int> userIds,
+			DateTime now, CancellationToken cancellationToken) =>
+			userIds.Count == 0 ? Task.CompletedTask
+				: AddAsync(repository, rule.CompanyId, rule.EventId, rule.BellOn, rule.EmailOn, title, body, severity, userIds, now, cancellationToken);
+
+		/// <summary>Saves the notice with its bell rows and email rows, and gives the notice's id.</summary>
+		public static async Task<int> AddAsync(IRepository repository, int companyId, short eventId, bool bellOn, bool emailOn, string title, string body, short severity,
+			IReadOnlyCollection<int> userIds, DateTime now, CancellationToken cancellationToken)
 		{
-			if (userIds.Count == 0) return;
 			title = NoticeText.Line(title);
 			if (title.Length > NotificationLimits.Title) title = title[..(NotificationLimits.Title - 1)] + "…";
-			var notice = new CompanyNotice { CompanyId = rule.CompanyId, EventId = rule.EventId, Title = title, Body = body, CreationDate = now };
+			var notice = new CompanyNotice { CompanyId = companyId, EventId = eventId, Title = title, Body = body, CreationDate = now };
 			repository.Create(notice);
 			await repository.SaveAsync(cancellationToken);
 			foreach (var userId in userIds)
 			{
-				if (rule.BellOn)
+				if (bellOn)
 				{
 					repository.Create(new UserNotification
 					{
-						CompanyId = rule.CompanyId, UserId = userId, KindId = UserNotificationKind.Event, SourceId = notice.Id, SeverityId = severity,
+						CompanyId = companyId, UserId = userId, KindId = UserNotificationKind.Event, SourceId = notice.Id, SeverityId = severity,
 						Title = title, Body = body, CreationDate = now, InBell = true,
 					});
 				}
-				if (rule.EmailOn)
+				if (emailOn)
 				{
 					repository.Create(new NotificationEmail { NoticeId = notice.Id, UserId = userId, EmailStatusId = ReportEmailStatus.Waiting, CreationDate = now });
 				}
 			}
 			await repository.SaveAsync(cancellationToken);
+			return notice.Id;
 		}
 
 		/// <summary>A value inside a notice body: it cannot add a line, a link or bold.</summary>

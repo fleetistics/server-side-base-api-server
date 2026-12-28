@@ -12,6 +12,8 @@ namespace db_model.Notifications
 		/// <summary>An asset is not reporting.</summary>
 		public const short Silent = 4;
 		public const short Max = 4;
+		/// <summary>A reminder to return what was checked out. Only of a notice: it has no rule, state or setting.</summary>
+		public const short CheckoutReminder = 5;
 	}
 
 	/// <summary>What was last reported about a service or an asset.</summary>

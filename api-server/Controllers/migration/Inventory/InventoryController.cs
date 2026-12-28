@@ -34,6 +34,7 @@ namespace api_server.Inventory
 				StockOutcome.AssemblyCodeTaken => (StatusCodes.Status409Conflict, "That code is already used."),
 				StockOutcome.CheckoutNotFound => (StatusCodes.Status404NotFound, "That check-out does not exist."),
 				StockOutcome.AlreadyReturned => (StatusCodes.Status409Conflict, "This was already returned."),
+				StockOutcome.PersonLeft => (StatusCodes.Status409Conflict, "This person is no longer a member of the company."),
 				StockOutcome.OrderNotFound => (StatusCodes.Status404NotFound, "That order does not exist."),
 				StockOutcome.OrderStatus => (StatusCodes.Status409Conflict, "The order's status does not allow this."),
 				StockOutcome.OrderChanged => (StatusCodes.Status409Conflict, "Someone else changed this order. Load it again."),

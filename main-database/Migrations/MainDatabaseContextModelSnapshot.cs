@@ -9630,6 +9630,27 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.Inventory.StockCheckoutNotice", b =>
+                {
+                    b.Property<int>("NoticeId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CheckoutId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("NoticeId", "CheckoutId");
+
+                    b.HasIndex("CheckoutId");
+
+                    b.ToTable("stock_checkout_notice", (string)null);
+                });
+
             modelBuilder.Entity("db_model.Inventory.StockCheckoutPart", b =>
                 {
                     b.Property<int>("CheckoutId")
@@ -9648,6 +9669,60 @@ namespace main_database.Migrations
                     b.ToTable("stock_checkout_part", null, t =>
                         {
                             t.HasCheckConstraint("CK_stock_checkout_part_Quantity", "\"Quantity\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Inventory.StockCheckoutReminder", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ChangedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ChangedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CheckoutId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("DaysBefore")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("IsOn")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("LastDay")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("PortalUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangedByUserId");
+
+                    b.HasIndex("CheckoutId")
+                        .IsUnique();
+
+                    b.HasIndex("CompanyId");
+
+                    b.ToTable("stock_checkout_reminder", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_stock_checkout_reminder_Days", "\"DaysBefore\" IN (1, 2, 3, 7)");
                         });
                 });
 
@@ -13245,7 +13320,7 @@ namespace main_database.Migrations
 
                     b.ToTable("company_notice", null, t =>
                         {
-                            t.HasCheckConstraint("CK_company_notice_event", "\"EventId\" BETWEEN 1 AND 4");
+                            t.HasCheckConstraint("CK_company_notice_event", "\"EventId\" BETWEEN 1 AND 5");
                         });
                 });
 
@@ -23150,6 +23225,21 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("db_model.Inventory.StockCheckoutNotice", b =>
+                {
+                    b.HasOne("db_model.Inventory.StockCheckout", null)
+                        .WithMany()
+                        .HasForeignKey("CheckoutId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Notifications.CompanyNotice", null)
+                        .WithMany()
+                        .HasForeignKey("NoticeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.Inventory.StockCheckoutPart", b =>
                 {
                     b.HasOne("db_model.Inventory.StockCheckout", null)
@@ -23161,6 +23251,27 @@ namespace main_database.Migrations
                     b.HasOne("db_model.Inventory.StockItem", null)
                         .WithMany()
                         .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Inventory.StockCheckoutReminder", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Inventory.StockCheckout", null)
+                        .WithMany()
+                        .HasForeignKey("CheckoutId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -59,7 +59,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 
 			modelBuilder.Entity<CompanyNotice>(entity =>
 			{
-				entity.ToTable("company_notice", t => t.HasCheckConstraint("CK_company_notice_event", events));
+				entity.ToTable("company_notice", t => t.HasCheckConstraint("CK_company_notice_event", $"\"EventId\" BETWEEN 1 AND {NotificationEvent.CheckoutReminder}"));
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				entity.Property(e => e.Title).HasMaxLength(NotificationLimits.Title);

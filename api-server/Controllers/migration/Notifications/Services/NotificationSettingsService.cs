@@ -70,13 +70,14 @@ namespace api_server.Notifications
 		private async Task<NotificationFiguresDto> FiguresAsync(int companyId, List<NotificationRule> rules, CancellationToken cancellationToken)
 		{
 			var since = time.GetUtcNow().UtcDateTime.AddHours(-24);
-			var notices = repository.GetQueryable<CompanyNotice>(n => n.CompanyId == companyId);
+			// Check-out reminders are not an event of this page.
+			var notices = repository.GetQueryable<CompanyNotice>(n => n.CompanyId == companyId && n.EventId <= NotificationEvent.Max);
 			var emails = repository.GetQueryable<NotificationEmail>(e => notices.Any(n => n.Id == e.NoticeId));
 			return new NotificationFiguresDto
 			{
 				ActiveRules = rules.Sum(r => (r.BellOn ? 1 : 0) + (r.EmailOn ? 1 : 0)),
-				BellCount = await repository.GetQueryable<UserNotification>(n => n.CompanyId == companyId && n.KindId == UserNotificationKind.Event && n.CreationDate > since)
-					.CountAsync(cancellationToken),
+				BellCount = await repository.GetQueryable<UserNotification>(n => n.CompanyId == companyId && n.KindId == UserNotificationKind.Event && n.CreationDate > since
+					&& notices.Any(x => x.Id == n.SourceId)).CountAsync(cancellationToken),
 				EmailCount = await emails.Where(e => (e.EmailStatusId == ReportEmailStatus.Sent || e.EmailStatusId == ReportEmailStatus.Accepted) && e.EmailDate > since)
 					.CountAsync(cancellationToken),
 				FailedCount = await emails.Where(e => e.EmailStatusId == ReportEmailStatus.Failed && (e.EmailDate ?? e.CreationDate) > since).CountAsync(cancellationToken),

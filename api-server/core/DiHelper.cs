@@ -203,6 +203,7 @@ namespace api_server.core
 				.AddScoped<api_server.Inventory.IStockService, api_server.Inventory.StockService>()
 				.AddScoped<api_server.Inventory.IStockFilesService, api_server.Inventory.StockFilesService>()
 				.AddScoped<api_server.Inventory.ICheckoutService, api_server.Inventory.CheckoutService>()
+				.AddScoped<api_server.Inventory.ICheckoutReminderService, api_server.Inventory.CheckoutReminderService>()
 				.AddScoped<api_server.Inventory.IAssemblyService, api_server.Inventory.AssemblyService>()
 				.AddScoped<api_server.Inventory.IVendorOrderService, api_server.Inventory.VendorOrderService>()
 				.AddScoped<api_server.Jobs.IJobRequestService, api_server.Jobs.JobRequestService>()

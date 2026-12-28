@@ -125,6 +125,25 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<StockItem>().WithMany().HasForeignKey(e => e.ItemId).OnDelete(DeleteBehavior.Restrict);
 			});
 
+			modelBuilder.Entity<StockCheckoutReminder>(entity =>
+			{
+				entity.ToTable("stock_checkout_reminder", t => t.HasCheckConstraint("CK_stock_checkout_reminder_Days", "\"DaysBefore\" IN (1, 2, 3, 7)"));
+				entity.Property(e => e.PortalUrl).HasMaxLength(db_model.Notifications.NotificationLimits.Url);
+				entity.HasIndex(e => e.CheckoutId).IsUnique();
+				entity.HasOne<StockCheckout>().WithMany().HasForeignKey(e => e.CheckoutId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<StockCheckoutNotice>(entity =>
+			{
+				entity.ToTable("stock_checkout_notice");
+				entity.HasKey(e => new { e.NoticeId, e.CheckoutId });
+				entity.HasIndex(e => e.CheckoutId);
+				entity.HasOne<db_model.Notifications.CompanyNotice>().WithMany().HasForeignKey(e => e.NoticeId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<StockCheckout>().WithMany().HasForeignKey(e => e.CheckoutId).OnDelete(DeleteBehavior.Restrict);
+			});
+
 			modelBuilder.Entity<VendorOrder>(entity =>
 			{
 				entity.ToTable("stock_vendor_order", t =>

@@ -1,3 +1,4 @@
+using db_model.Inventory;
 using System.Globalization;
 using System.Net;
 using api_server.CustomerNotices;
@@ -121,13 +122,24 @@ namespace api_server.Notifications
 			var notice = await repository.GetQueryable<CompanyNotice>(n => n.Id == noticeId).AsNoTracking().SingleAsync(cancellationToken);
 			if ((await NoticeWriter.PeopleAsync(repository, notice.CompanyId, [userId], cancellationToken)).Count == 0)
 				return Canceled("No longer a member of the company.");
-			if ((await NoticeWriter.RuleAsync(repository, notice.CompanyId, notice.EventId, cancellationToken))?.EmailOn != true)
+			string? linkBase = null;
+			if (notice.EventId == NotificationEvent.CheckoutReminder)
+			{
+				// A check-out reminder has no rule: it goes while something of it is still out.
+				var linked = repository.GetQueryable<StockCheckoutNotice>(l => l.NoticeId == noticeId);
+				var open = repository.GetQueryable<StockCheckout>(c => c.CompanyId == notice.CompanyId && c.ReturnedDate == null && linked.Any(l => l.CheckoutId == c.Id));
+				if (!await open.AnyAsync(cancellationToken)) return Canceled("Everything of this reminder was returned.");
+				linkBase = await repository.GetQueryable<StockCheckoutReminder>(r => r.CompanyId == notice.CompanyId && r.PortalUrl != null && linked.Any(l => l.CheckoutId == r.CheckoutId))
+					.AsNoTracking().OrderByDescending(r => r.LatestUpdate).Select(r => r.PortalUrl).FirstOrDefaultAsync(cancellationToken);
+			}
+			else if ((await NoticeWriter.RuleAsync(repository, notice.CompanyId, notice.EventId, cancellationToken))?.EmailOn != true)
 				return Canceled("Email for this event is off.");
 			var user = await repository.GetQueryable<User>(u => u.Id == userId).AsNoTracking().Select(u => new { u.Email, u.DisplayName }).SingleAsync(cancellationToken);
 			var address = user.Email?.Trim();
 			if (!UserEmailDestinationResolver.IsBareAddress(address)) return Failed("No email address");
-			var portal = await repository.GetQueryable<NotificationSettings>(s => s.CompanyId == notice.CompanyId).AsNoTracking().Select(s => s.PortalUrl)
-				.SingleOrDefaultAsync(cancellationToken);
+			var portal = notice.EventId == NotificationEvent.CheckoutReminder ? linkBase
+				: await repository.GetQueryable<NotificationSettings>(s => s.CompanyId == notice.CompanyId).AsNoTracking().Select(s => s.PortalUrl)
+					.SingleOrDefaultAsync(cancellationToken);
 			if (portal == null) return Failed("The portal's address is not known.");
 			var (text, html) = NoticeText.Email(notice.Title, notice.Body, portal);
 			return new Message(address, user.DisplayName, notice.Title, text, html);
