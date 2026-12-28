@@ -1,3 +1,4 @@
+using db_model.Notifications;
 using System.Globalization;
 using api_server.CompanySettings;
 using api_server.Training;
@@ -17,7 +18,7 @@ namespace api_server.Inventory
 		Task<CheckoutPageDto> ListAsync(int companyId, CheckoutQuery query, int page, CancellationToken cancellationToken);
 		Task<CheckoutSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
 		Task<StockResult<CheckoutDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
-		Task<StockResult<CreateCheckoutResultDto>> CreateAsync(int companyId, int userId, CreateCheckoutDto request, CancellationToken cancellationToken);
+		Task<StockResult<CreateCheckoutResultDto>> CreateAsync(int companyId, int userId, CreateCheckoutDto request, CancellationToken cancellationToken, string? portalUrl = null);
 		Task<StockResult<CheckoutDto>> ReturnAsync(int companyId, int userId, int id, ReturnCheckoutDto request, CancellationToken cancellationToken);
 		/// <summary>The members of the company, and those who left and still have a check-out on record.</summary>
 		Task<List<CheckoutPersonDto>> PeopleAsync(int companyId, CancellationToken cancellationToken);
@@ -70,15 +71,33 @@ namespace api_server.Inventory
 		private async Task<Dictionary<int, TrainingMember>> MembersAsync(int companyId, CancellationToken cancellationToken) =>
 			(await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).GroupBy(m => m.UserId).ToDictionary(g => g.Key, g => g.First());
 
-		private static CheckoutRowDto ToDto(Row r, IReadOnlyDictionary<int, TrainingMember> members)
+		private async Task<Dictionary<int, StockCheckoutReminder>> RemindersAsync(int companyId, List<int> checkoutIds, CancellationToken cancellationToken) =>
+			await repository.GetQueryable<StockCheckoutReminder>(r => r.CompanyId == companyId && checkoutIds.Contains(r.CheckoutId)).AsNoTracking()
+				.ToDictionaryAsync(r => r.CheckoutId, cancellationToken);
+
+		/// <summary>The latest reminder notice about the check-out and the state of its email.</summary>
+		private async Task<CheckoutLastReminderDto?> LastReminderAsync(int companyId, int checkoutId, CancellationToken cancellationToken)
+		{
+			var links = repository.GetQueryable<StockCheckoutNotice>(l => l.CheckoutId == checkoutId);
+			var notice = await repository.GetQueryable<CompanyNotice>(n => n.CompanyId == companyId && links.Any(l => l.NoticeId == n.Id)).AsNoTracking()
+				.OrderByDescending(n => n.Id).Select(n => new { n.Id, n.CreationDate }).FirstOrDefaultAsync(cancellationToken);
+			if (notice == null) return null;
+			var email = await repository.GetQueryable<NotificationEmail>(e => e.NoticeId == notice.Id).AsNoTracking().OrderByDescending(e => e.Id)
+				.Select(e => new { e.EmailStatusId, e.Problem }).FirstOrDefaultAsync(cancellationToken);
+			return new CheckoutLastReminderDto { Date = notice.CreationDate, EmailStatusId = email?.EmailStatusId, Problem = email?.Problem };
+		}
+
+		private static CheckoutRowDto ToDto(Row r, IReadOnlyDictionary<int, TrainingMember> members, IReadOnlyDictionary<int, StockCheckoutReminder> reminders)
 		{
 			var c = r.Checkout;
 			var member = members.GetValueOrDefault(c.PersonUserId);
+			var reminder = reminders.GetValueOrDefault(c.Id);
 			return new CheckoutRowDto
 			{
 				Id = c.Id, ItemId = c.ItemId, AssemblyId = c.AssemblyId, Name = c.Name, Code = c.Code, HasPicture = r.HasPicture, PartCount = r.PartCount,
 				Quantity = c.Quantity, Units = (long)r.UnitsPerOne * c.Quantity, PersonUserId = c.PersonUserId, PersonName = c.PersonName, PersonLeft = member == null,
 				PersonRole = member?.Role, AssetJob = c.AssetJob, OrgUnitName = r.OrgUnitName, OutDate = c.OutDate, DueDate = c.DueDate, ReturnedDate = c.ReturnedDate,
+				ReminderOn = reminder?.IsOn ?? false, ReminderDays = reminder?.DaysBefore,
 			};
 		}
 
@@ -111,9 +130,10 @@ namespace api_server.Inventory
 				.ThenBy(r => r.Checkout.ReturnedDate == null ? r.Checkout.DueDate : DateOnly.MinValue).ThenBy(r => r.Checkout.Id)
 				.Skip((page - 1) * PageSize).Take(PageSize).ToListAsync(cancellationToken);
 			var members = await MembersAsync(companyId, cancellationToken);
+			var reminders = await RemindersAsync(companyId, found.Select(r => r.Checkout.Id).ToList(), cancellationToken);
 			return new CheckoutPageDto
 			{
-				Items = found.Select(r => ToDto(r, members)).ToList(),
+				Items = found.Select(r => ToDto(r, members, reminders)).ToList(),
 				Total = total,
 				All = await Checkouts(companyId).CountAsync(cancellationToken),
 				Today = today,
@@ -149,7 +169,8 @@ namespace api_server.Inventory
 			string? NameOf(int? userId) => users.Where(u => u.Id == userId).Select(u => TrainingMembers.NameOf(u.DisplayName, u.FirstName, u.LastName)).FirstOrDefault();
 			return new(StockOutcome.Done, new CheckoutDto
 			{
-				Row = ToDto(row, members), PersonEmail = members.GetValueOrDefault(c.PersonUserId)?.Email, Note = c.Note, CreatedBy = NameOf(c.CreatedByUserId),
+				Row = ToDto(row, members, await RemindersAsync(companyId, [id], cancellationToken)), LastReminder = await LastReminderAsync(companyId, id, cancellationToken),
+				PersonEmail = members.GetValueOrDefault(c.PersonUserId)?.Email, Note = c.Note, CreatedBy = NameOf(c.CreatedByUserId),
 				CreationDate = c.CreationDate, ReturnStateId = c.ReturnStateId, ReturnedBy = NameOf(c.ReturnedByUserId), ReturnRecordedDate = c.ReturnRecordedDate,
 				Today = await TodayAsync(companyId, cancellationToken),
 				Parts = parts.Select(p => new CheckoutPartDto
@@ -162,7 +183,8 @@ namespace api_server.Inventory
 
 		private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-		public async Task<StockResult<CreateCheckoutResultDto>> CreateAsync(int companyId, int userId, CreateCheckoutDto request, CancellationToken cancellationToken)
+		public async Task<StockResult<CreateCheckoutResultDto>> CreateAsync(int companyId, int userId, CreateCheckoutDto request, CancellationToken cancellationToken,
+			string? portalUrl = null)
 		{
 			var errors = new Dictionary<string, string[]>();
 			void Bad(string field, string message) => errors.TryAdd(field, [message]);
@@ -179,6 +201,7 @@ namespace api_server.Inventory
 			if (note?.Length > CheckoutLimits.Note) Bad("Note", $"At most {CheckoutLimits.Note} characters.");
 			var person = (await MembersAsync(companyId, cancellationToken)).GetValueOrDefault(request.PersonUserId);
 			if (person == null) Bad("PersonUserId", "Choose an active member of your company.");
+			if (request.Reminder is { } wanted && !CheckoutReminderLimits.DaysBefore.Contains(wanted.DaysBefore)) Bad("Reminder.DaysBefore", "Choose 1, 2, 3 or 7 days.");
 			if (errors.Count > 0) return new(StockOutcome.Invalid, Errors: errors);
 
 			return await StockTransactions.RunAsync<StockResult<CreateCheckoutResultDto>>(repository, async () =>
@@ -215,6 +238,14 @@ namespace api_server.Inventory
 				repository.Create(checkout);
 				await repository.SaveAsync(cancellationToken);
 				foreach (var (itemId, quantity) in parts) repository.Create(new StockCheckoutPart { CheckoutId = checkout.Id, ItemId = itemId, Quantity = quantity });
+				if (request.Reminder is { } reminder)
+				{
+					repository.Create(new StockCheckoutReminder
+					{
+						CheckoutId = checkout.Id, CompanyId = companyId, IsOn = reminder.IsOn, DaysBefore = reminder.DaysBefore, PortalUrl = portalUrl,
+						ChangedByUserId = userId, ChangedDate = checkout.CreationDate,
+					});
+				}
 				await repository.SaveAsync(cancellationToken);
 
 				var moves = parts.Select(p => new StockMove(p.ItemId, -p.Quantity * request.Quantity, StockMovementType.CheckOut, Source, Reference(checkout.Id))).ToList();

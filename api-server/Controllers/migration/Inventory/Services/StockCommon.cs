@@ -36,6 +36,8 @@ namespace api_server.Inventory
 		AssemblyCodeTaken,
 		CheckoutNotFound,
 		AlreadyReturned,
+		/// <summary>The person of a check-out is no longer a member of the company.</summary>
+		PersonLeft,
 		OrderNotFound,
 		/// <summary>The order's status does not allow the step.</summary>
 		OrderStatus,

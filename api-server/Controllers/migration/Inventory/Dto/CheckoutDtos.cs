@@ -26,6 +26,34 @@ namespace api_server.Inventory
 		public DateOnly OutDate { get; set; }
 		public DateOnly DueDate { get; set; }
 		public DateOnly? ReturnedDate { get; set; }
+		public bool ReminderOn { get; set; }
+		/// <summary>How many days before the due date the reminders start; absent without a reminder.</summary>
+		public short? ReminderDays { get; set; }
+	}
+
+	/// <summary>The wanted reminder of a check-out.</summary>
+	public sealed class CheckoutReminderDto
+	{
+		public bool IsOn { get; set; }
+		/// <summary>1, 2, 3 or 7.</summary>
+		public short DaysBefore { get; set; }
+	}
+
+	/// <summary>The latest reminder notice about a check-out.</summary>
+	public sealed class CheckoutLastReminderDto
+	{
+		public DateTime Date { get; set; }
+		/// <summary>Of its email: 1 waiting and on as in the other outboxes; absent when only the bell was used.</summary>
+		public short? EmailStatusId { get; set; }
+		public string? Problem { get; set; }
+	}
+
+	public sealed class CheckoutRemindResultDto
+	{
+		public int People { get; set; }
+		public int Checkouts { get; set; }
+		/// <summary>Due check-outs left out because they were already reminded today.</summary>
+		public int AlreadyReminded { get; set; }
 	}
 
 	public sealed class CheckoutPageDto
@@ -71,6 +99,7 @@ namespace api_server.Inventory
 		public DateTime? ReturnRecordedDate { get; set; }
 		public required DateOnly Today { get; set; }
 		public required List<CheckoutPartDto> Parts { get; set; }
+		public CheckoutLastReminderDto? LastReminder { get; set; }
 	}
 
 	public sealed class CreateCheckoutDto
@@ -85,6 +114,8 @@ namespace api_server.Inventory
 		public DateOnly? DueDate { get; set; }
 		public string? AssetJob { get; set; }
 		public string? Note { get; set; }
+		/// <summary>Absent: reminders are off.</summary>
+		public CheckoutReminderDto? Reminder { get; set; }
 	}
 
 	public sealed class CreateCheckoutResultDto

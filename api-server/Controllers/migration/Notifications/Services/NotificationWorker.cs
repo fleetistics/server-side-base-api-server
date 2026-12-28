@@ -1,3 +1,4 @@
+using api_server.Inventory;
 using exs.Database.Commons.Interfaces;
 using exs.notifications_service.Sender;
 
@@ -10,6 +11,8 @@ namespace api_server.Notifications
 	public sealed class NotificationWorker(IServiceScopeFactory scopeFactory, TimeProvider time, ILogger<NotificationWorker> logger) : BackgroundService
 	{
 		private static readonly TimeSpan RunInterval = TimeSpan.FromSeconds(15);
+		private static readonly TimeSpan CheckoutInterval = TimeSpan.FromMinutes(5);
+		private DateTimeOffset nextCheckouts;
 
 		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 		{
@@ -37,6 +40,18 @@ namespace api_server.Notifications
 				{
 					await StepAsync("a reminder",
 						(services, token) => CaseReminders.RemindAsync(services.GetRequiredService<IRepository>(), reminder.Id, reminder.CaseId, time, token), stoppingToken);
+				}
+
+				if (time.GetUtcNow() >= nextCheckouts)
+				{
+					nextCheckouts = time.GetUtcNow() + CheckoutInterval;
+					List<int> companies = [];
+					await StepAsync("check-out companies",
+						async (services, token) => companies = await services.GetRequiredService<ICheckoutReminderService>().CompaniesAsync(token), stoppingToken);
+					foreach (var companyId in companies)
+					{
+						await StepAsync("check-out reminders", (services, token) => services.GetRequiredService<ICheckoutReminderService>().RunAsync(companyId, token), stoppingToken);
+					}
 				}
 
 				await StepAsync("delivery", (services, token) => services.GetRequiredService<NotificationDelivery>().RunAsync(token), stoppingToken);
