@@ -47,6 +47,8 @@ namespace db_model.Notifications
 		public int SubjectId { get; set; }
 		/// <summary><see cref="NotificationReported"/>.</summary>
 		public short StateId { get; set; }
+		/// <summary>The starting point of the service cycle that was reported; null for an asset.</summary>
+		public string? Cycle { get; set; }
 		public DateTime LatestUpdate { get; set; }
 	}
 

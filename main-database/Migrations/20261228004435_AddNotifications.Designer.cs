@@ -14,7 +14,7 @@ using mf.aiApi.mainDatabase.DatabaseContext;
 namespace main_database.Migrations
 {
     [DbContext(typeof(MainDatabaseContext))]
-    [Migration("20261228003030_AddNotifications")]
+    [Migration("20261228004435_AddNotifications")]
     partial class AddNotifications
     {
         /// <inheritdoc />
@@ -13446,6 +13446,10 @@ namespace main_database.Migrations
 
                     b.Property<int>("CompanyId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Cycle")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<short>("EventId")
                         .HasColumnType("smallint");

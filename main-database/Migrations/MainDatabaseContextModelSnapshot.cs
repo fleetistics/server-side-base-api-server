@@ -13444,6 +13444,10 @@ namespace main_database.Migrations
                     b.Property<int>("CompanyId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Cycle")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<short>("EventId")
                         .HasColumnType("smallint");
 

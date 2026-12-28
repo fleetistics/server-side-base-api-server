@@ -52,6 +52,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				});
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Cycle).HasMaxLength(NotificationLimits.Cycle);
 				entity.HasIndex(e => new { e.CompanyId, e.EventId, e.SubjectId }).IsUnique();
 				entity.HasOne<db_model.Companies.Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 			});

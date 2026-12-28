@@ -135,6 +135,7 @@ namespace main_database.Migrations
                     EventId = table.Column<short>(type: "smallint", nullable: false),
                     SubjectId = table.Column<int>(type: "integer", nullable: false),
                     StateId = table.Column<short>(type: "smallint", nullable: false),
+                    Cycle = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                     LatestUpdate = table.Column<DateTime>(type: "timestamp with time zone", rowVersion: true, nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>

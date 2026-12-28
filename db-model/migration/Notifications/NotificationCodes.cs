@@ -27,7 +27,7 @@ namespace db_model.Notifications
 	{
 		public const int Url = 500;
 		public const int Title = 200;
-		public const int Problem = 200;
+		public const int Problem = 200, Cycle = 100;
 		public const int EmailRef = 64;
 		public const int TemplateName = 100;
 		public const int Subject = 200;

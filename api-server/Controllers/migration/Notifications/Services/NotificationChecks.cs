@@ -73,10 +73,14 @@ namespace api_server.Notifications
 			if (ids.Count > 0) await repository.GetQueryable<NotificationState>(s => ids.Contains(s.Id)).ExecuteDeleteAsync(cancellationToken);
 		}
 
-		private void Remember(NotificationRule rule, int subjectId, short state) =>
-			repository.Create(new NotificationState { CompanyId = rule.CompanyId, EventId = rule.EventId, SubjectId = subjectId, StateId = state });
+		private void Remember(NotificationRule rule, int subjectId, short state, string? cycle = null) =>
+			repository.Create(new NotificationState { CompanyId = rule.CompanyId, EventId = rule.EventId, SubjectId = subjectId, StateId = state, Cycle = cycle });
 
-		/// <summary>A pending service is told once as due and once more as overdue; only a service that is later again is forgotten.</summary>
+		/// <summary>The starting point of a schedule: it moves when the service is done, not when only its title or interval is changed.</summary>
+		private static string CycleOf(FleetServiceSchedule s) =>
+			string.Create(CultureInfo.InvariantCulture, $"{s.LastServiceDate:yyyy-MM-dd}|{s.LastServiceMeters:R}|{s.LastServiceEngineSeconds:R}");
+
+		/// <summary>A pending service is told once as due and once more as overdue in each cycle; a service that is later again is forgotten.</summary>
 		private async Task MaintenanceAsync(NotificationRule rule, DateTime now, CancellationToken cancellationToken)
 		{
 			var known = (await StatesAsync(rule, cancellationToken)).ToDictionary(s => s.SubjectId);
@@ -92,8 +96,12 @@ namespace api_server.Notifications
 				}
 				if (service.Due.State is not (ServiceDueState.Week or ServiceDueState.Overdue)) continue;
 				var overdue = service.Due.State == ServiceDueState.Overdue;
-				if (row == null) Remember(rule, service.Schedule.Id, overdue ? NotificationReported.Overdue : NotificationReported.Due);
-				else if (row.StateId == NotificationReported.Due && overdue) row.StateId = NotificationReported.Overdue;
+				var state = overdue ? NotificationReported.Overdue : NotificationReported.Due;
+				var cycle = CycleOf(service.Schedule);
+				if (row == null) Remember(rule, service.Schedule.Id, state, cycle);
+				// Done since it was told, and already due again: a new cycle, which was not told yet.
+				else if (row.Cycle != cycle) (row.StateId, row.Cycle) = (state, cycle);
+				else if (row.StateId == NotificationReported.Due && overdue) row.StateId = state;
 				else continue;
 				found.Add((service, overdue));
 			}
