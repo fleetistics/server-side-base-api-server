@@ -2529,6 +2529,13 @@ namespace main_database.Migrations
                             CategoryId = (short)2,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Signup review settings changed"
+                        },
+                        new
+                        {
+                            Id = (short)53,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Security settings changed"
                         });
                 });
 
@@ -2676,7 +2683,7 @@ namespace main_database.Migrations
                         {
                             Id = 1,
                             LatestUpdate = new DateTime(2026, 11, 12, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Value = "{\"password\":{\"minLength\":12,\"requireUpperAndLowerCase\":true,\"requireNumber\":true,\"requireSymbol\":true,\"disallowNameOrEmail\":true,\"screenAgainstBreachedLists\":true,\"resetFrequencyDays\":90,\"historyCount\":5,\"minAgeDays\":1},\"twoFactor\":{\"required\":true,\"appliesTo\":1,\"allowAuthenticatorApp\":true,\"allowEmailOneTimeCode\":false,\"allowBackupCodes\":true,\"allowSmsMessage\":true,\"allowSecurityKeyPasskey\":true,\"enrollmentGraceDays\":7,\"rememberDeviceDays\":30},\"emailDomain\":{\"domainOnlyAccounts\":true,\"justInTimeProvisioning\":true,\"scimDirectorySync\":false},\"sessions\":{\"idleTimeoutMinutes\":30,\"maxSessionHours\":12,\"concurrentSessions\":3,\"lockoutAttempts\":5,\"lockoutMinutes\":15,\"stepUpReauthentication\":true,\"ipAllowlistEnabled\":false,\"geoBlockingEnabled\":true,\"deviceTrustForAdminRoles\":true,\"captchaOnRepeatedFailures\":true,\"captchaAfterFailedAttempts\":3}}"
+                            Value = "{\"password\":{\"minLength\":8,\"requireUpperAndLowerCase\":false,\"requireNumber\":false,\"requireSymbol\":false,\"disallowNameOrEmail\":true,\"screenAgainstBreachedLists\":true,\"resetFrequencyDays\":90,\"historyCount\":0,\"minAgeDays\":1},\"twoFactor\":{\"required\":false,\"requiredSinceUtc\":null,\"appliesTo\":1,\"allowAuthenticatorApp\":true,\"allowEmailOneTimeCode\":true,\"allowBackupCodes\":true,\"allowSmsMessage\":true,\"allowSecurityKeyPasskey\":true,\"enrollmentGraceDays\":7,\"rememberDeviceDays\":30},\"emailDomain\":{\"domainOnlyAccounts\":true,\"justInTimeProvisioning\":true,\"scimDirectorySync\":false},\"sessions\":{\"idleTimeoutMinutes\":30,\"maxSessionHours\":12,\"concurrentSessions\":3,\"lockoutAttempts\":5,\"lockoutMinutes\":15,\"stepUpReauthentication\":true,\"ipAllowlistEnabled\":false,\"geoBlockingEnabled\":true,\"deviceTrustForAdminRoles\":true,\"captchaOnRepeatedFailures\":true,\"captchaAfterFailedAttempts\":3}}"
                         });
                 });
 
@@ -13203,6 +13210,12 @@ namespace main_database.Migrations
                             Id = (short)3,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "DisableMfa"
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "ConfirmEmail"
                         });
                 });
 
@@ -16035,6 +16048,37 @@ namespace main_database.Migrations
                     b.HasIndex("CompanyId", "UserId");
 
                     b.ToTable("report_schedule_recipient", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Security.UserPasswordHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("ReplacedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("user_password_history", (string)null);
                 });
 
             modelBuilder.Entity("db_model.SignupReview.SignupCompetitorDomain", b =>
@@ -25204,6 +25248,15 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Security.UserPasswordHistory", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

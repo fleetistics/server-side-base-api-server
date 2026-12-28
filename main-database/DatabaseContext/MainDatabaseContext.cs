@@ -75,6 +75,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createCustomerNoticesModel(modelBuilder);
 			createNotificationsModel(modelBuilder);
 			createCompanyModulesModel(modelBuilder);
+			createSecurityModel(modelBuilder);
 		}
 	}
 }

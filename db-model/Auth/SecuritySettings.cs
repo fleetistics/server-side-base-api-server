@@ -23,29 +23,31 @@ namespace db_model.Auth
 
 	public class PasswordSettings
 	{
-		public int MinLength { get; set; } = 12;
+		public int MinLength { get; set; } = 8;
 
-		public bool RequireUpperAndLowerCase { get; set; } = true;
-		public bool RequireNumber { get; set; } = true;
-		public bool RequireSymbol { get; set; } = true;
+		public bool RequireUpperAndLowerCase { get; set; }
+		public bool RequireNumber { get; set; }
+		public bool RequireSymbol { get; set; }
 		public bool DisallowNameOrEmail { get; set; } = true;
 		public bool ScreenAgainstBreachedLists { get; set; } = true;
 
 		/// <summary>Force rotation after this many days; 0 = never.</summary>
 		public int ResetFrequencyDays { get; set; } = 90;
 		/// <summary>Number of recent passwords that cannot be reused; 0 = no history check.</summary>
-		public int HistoryCount { get; set; } = 5;
+		public int HistoryCount { get; set; }
 		/// <summary>Days before a user may change the password again; 0 = no minimum.</summary>
 		public int MinAgeDays { get; set; } = 1;
 	}
 
 	public class TwoFactorSettings
 	{
-		public bool Required { get; set; } = true;
+		public bool Required { get; set; }
+		/// <summary>When the requirement was switched on (UTC). A requirement without this date is not enforced.</summary>
+		public DateTime? RequiredSinceUtc { get; set; }
 		public TwoFactorScope AppliesTo { get; set; } = TwoFactorScope.AllUsers;
 
 		public bool AllowAuthenticatorApp { get; set; } = true;
-		public bool AllowEmailOneTimeCode { get; set; } = false;
+		public bool AllowEmailOneTimeCode { get; set; } = true;
 		public bool AllowBackupCodes { get; set; } = true;
 		public bool AllowSmsMessage { get; set; } = true;
 		public bool AllowSecurityKeyPasskey { get; set; } = true;

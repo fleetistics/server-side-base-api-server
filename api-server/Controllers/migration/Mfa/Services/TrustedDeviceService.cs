@@ -1,4 +1,5 @@
 using api_server.Auth.Dto;
+using api_server.Security;
 using db_model.Mfa;
 using exs.Database.Commons.Interfaces;
 using exs.modelCommons.AppStructure;
@@ -13,7 +14,7 @@ namespace api_server.Mfa
     /// random bits shown to the client once and rotated on every use; only its hash is stored.
     /// Methods that only add rows or events leave the saving to the caller where it says so.
     /// </summary>
-    public sealed class TrustedDeviceService(IRepository repository, IOptions<MfaOptions> options, MfaEventLog events, TimeProvider time)
+    public sealed class TrustedDeviceService(IRepository repository, IOptions<MfaOptions> options, MfaEventLog events, TimeProvider time, SecurityPolicyService securityPolicy)
     {
         private readonly MfaOptions _options = options.Value;
 
@@ -31,9 +32,11 @@ namespace api_server.Mfa
             }
 
             var now = time.GetUtcNow().UtcDateTime;
+            // A shorter company setting counts for devices trusted earlier too.
+            var oldest = now - (await securityPolicy.ForUserAsync(userId, cancellationToken)).RememberDevice;
             var device = await repository
                 .GetQueryable<MfaTrustedDevice>(d => d.UserId == userId && d.TokenHash == hash && d.RevokedDate == null
-                    && d.ExpirationDate > now && d.SessionSourceId == sessionSourceId)
+                    && d.ExpirationDate > now && d.CreationDate > oldest && d.SessionSourceId == sessionSourceId)
                 .FirstOrDefaultAsync(cancellationToken);
             if (device is null)
             {
@@ -69,7 +72,7 @@ namespace api_server.Mfa
                 SessionSourceId = sessionSourceId,
                 CreationDate = now,
                 LastUsedDate = now,
-                ExpirationDate = now + _options.TrustedDeviceLifetime,
+                ExpirationDate = now + (await securityPolicy.ForUserAsync(userId, cancellationToken)).RememberDevice,
             };
             repository.Create(device);
             events.Add(userId, MfaEventType.DeviceTrusted, null, ip);

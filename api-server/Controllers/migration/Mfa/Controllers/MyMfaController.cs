@@ -58,6 +58,23 @@ namespace api_server.Mfa
         public Task<IActionResult> DisableConfirm([FromBody] MfaConfirmRequestData request, CancellationToken cancellationToken) =>
             ConfirmCommon(MfaChallengeKind.DisableMfa, request, cancellationToken);
 
+        /// <summary>Sends a code to the caller's address to confirm it is theirs. 409 when it is confirmed already.</summary>
+        [HttpPost("/api/users/me/mfa/email/start")]
+        [EnableRateLimiting("mfa")]
+        [ProducesResponseType(typeof(MfaProfileStartResponseData), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+        public Task<IActionResult> EmailStart(CancellationToken cancellationToken) => StartCommon(MfaChallengeKind.ConfirmEmail, cancellationToken);
+
+        [HttpPost("/api/users/me/mfa/email/confirm")]
+        [EnableRateLimiting("mfa")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        public async Task<IActionResult> EmailConfirm([FromBody] MfaConfirmRequestData request, CancellationToken cancellationToken) =>
+            ConfirmAnswer(await mfa.ConfirmEmailAsync(UserId, request.ChallengeId, request.Code, ClientIp, cancellationToken));
+
         [HttpGet("/api/users/me/trusted-devices")]
         [ProducesResponseType(typeof(List<TrustedDeviceData>), StatusCodes.Status200OK)]
         public async Task<IActionResult> ListDevices(CancellationToken cancellationToken)
@@ -102,6 +119,7 @@ namespace api_server.Mfa
             {
                 MfaStartStatus.Started => Ok(new MfaProfileStartResponseData { ChallengeId = started.ChallengeId!, MaskedEmail = started.MaskedEmail, ExpiresInSeconds = started.ExpiresInSeconds }),
                 MfaStartStatus.EmailNotVerified => Fail(StatusCodes.Status409Conflict, "mfa_email_not_verified", "The email address is not verified."),
+                MfaStartStatus.AlreadyInState when kind == MfaChallengeKind.ConfirmEmail => Fail(StatusCodes.Status409Conflict, "mfa_email_already_verified", "The email address is already confirmed."),
                 MfaStartStatus.AlreadyInState => Fail(StatusCodes.Status409Conflict, kind == MfaChallengeKind.EnableMfa ? "mfa_already_enabled" : "mfa_already_disabled",
                     kind == MfaChallengeKind.EnableMfa ? "Two-step verification is already on." : "Two-step verification is already off."),
                 MfaStartStatus.SendLimited => Fail(StatusCodes.Status429TooManyRequests, "mfa_send_limited", "Too many codes were sent. Try again later.")
@@ -111,9 +129,11 @@ namespace api_server.Mfa
             };
         }
 
-        private async Task<IActionResult> ConfirmCommon(short kind, MfaConfirmRequestData request, CancellationToken cancellationToken)
+        private async Task<IActionResult> ConfirmCommon(short kind, MfaConfirmRequestData request, CancellationToken cancellationToken) =>
+            ConfirmAnswer(await mfa.ConfirmProfileAsync(UserId, kind, request.ChallengeId, request.Code, SessionId, ClientIp, cancellationToken));
+
+        private IActionResult ConfirmAnswer(MfaConfirmResult confirmed)
         {
-            var confirmed = await mfa.ConfirmProfileAsync(UserId, kind, request.ChallengeId, request.Code, SessionId, ClientIp, cancellationToken);
             return confirmed.Status switch
             {
                 MfaCheckStatus.Ok => NoContent(),
