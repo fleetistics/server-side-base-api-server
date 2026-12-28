@@ -6,12 +6,10 @@ using api_server.CompanySettings;
 using api_server.FleetManagement;
 using api_server.Inventory;
 using api_server.Jobs;
-using api_server.Services.Notifications;
 using db_model.CitizenManager;
 using db_model.Jobs;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
-using NetTopologySuite.Geometries;
 
 namespace api_server.CitizenManager
 {
@@ -37,16 +35,13 @@ namespace api_server.CitizenManager
 
 	public sealed partial class CitizenCaseService(IRepository repository, ICompanySettingsService settings, IJobService jobs, TimeProvider time) : ICitizenCaseService
 	{
-		/// <summary>First key of pg_advisory_xact_lock(key1, key2): the numbering of citizen cases. The second key is the company id.</summary>
-		private const int LockClass = 0x43544943; // "CTIC"
-
 		private static readonly string[] StatusNames = ["New", "Triaged", "Assigned", "In Progress", "Resolved", "Closed"];
 		private static readonly string[] PriorityNames = ["Low", "Medium", "High", "Urgent"];
 
 		[GeneratedRegex(@"^CM-(\d{4})-(\d{1,9})$", RegexOptions.IgnoreCase)]
 		private static partial Regex CaseNumber();
 
-		private static string NumberOf(int year, int number) => string.Create(CultureInfo.InvariantCulture, $"CM-{year}-{number:D4}");
+		private static string NumberOf(int year, int number) => CitizenCaseCreation.NumberOf(year, number);
 
 		private DateTime Now() => time.GetUtcNow().UtcDateTime;
 
@@ -193,64 +188,18 @@ namespace api_server.CitizenManager
 		public async Task<CitizenResult> CreateAsync(int companyId, int userId, CitizenCaseCreateDto request, CancellationToken cancellationToken)
 		{
 			var errors = new Dictionary<string, string[]>();
-			void Bad(string field, string message) => errors.TryAdd(field, [message]);
-			string? Text(string field, string? value, int length)
-			{
-				var text = JobText.Clean(value);
-				if (text?.Length > length) Bad(field, $"At most {length:N0} characters.");
-				return text;
-			}
-
-			var category = CitizenLists.Category(request.CategoryCode);
-			if (category == null) Bad("CategoryCode", "Choose a category.");
-			else if (category.Subs.All(s => s.Code != request.SubCode)) Bad("SubCode", "Choose what describes it best.");
-			var description = Text("Description", request.Description, CitizenLimits.Description);
-			if (description == null) Bad("Description", "Describe the problem.");
-			var location = Text("Location", request.Location, CitizenLimits.Location);
-			if (location == null) Bad("Location", "Enter the location.");
-			var priority = request.PriorityId ?? CitizenPriority.Medium;
-			if (priority is < CitizenPriority.Low or > CitizenPriority.Urgent) Bad("PriorityId", "Choose a priority.");
-			Point? point = null;
-			if (request.Latitude != null || request.Longitude != null)
-			{
-				if (request.Latitude is double lat && request.Longitude is double lon && lat is >= -90 and <= 90 && lon is >= -180 and <= 180)
-					point = new Point(lon, lat) { SRID = 4326 };
-				else Bad("Location", "The point is not valid.");
-			}
-
-			var name = Text("ReporterName", request.ReporterName, CitizenLimits.Name);
-			var email = Text("ReporterEmail", request.ReporterEmail, CitizenLimits.Email);
-			var phone = Text("ReporterPhone", request.ReporterPhone, CitizenLimits.Phone);
-			if (request.IsAnonymous)
-			{
-				// Refused, not silently dropped.
-				const string refused = "An anonymous case has no contact data.";
-				if (name != null) Bad("ReporterName", refused);
-				if (email != null) Bad("ReporterEmail", refused);
-				if (phone != null) Bad("ReporterPhone", refused);
-			}
-			else
-			{
-				if (name == null) Bad("ReporterName", "Enter the name, or make the case anonymous.");
-				if (email != null && !UserEmailDestinationResolver.IsBareAddress(email)) Bad("ReporterEmail", "Enter a valid email address.");
-			}
-			if (errors.Count > 0) return new(CitizenOutcome.Invalid, Errors: errors);
+			if (CitizenCaseCreation.Check(request, nameRequired: true, errors) == null) return new(CitizenOutcome.Invalid, Errors: errors);
 
 			var zone = await ZoneAsync(companyId, cancellationToken);
 			var id = await StockTransactions.RunAsync(repository, async () =>
 			{
-				await repository.DbContext.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({LockClass}, {companyId})", cancellationToken);
+				await CitizenCaseCreation.LockNumberingAsync(repository, companyId, cancellationToken);
 				var now = Now();
-				var year = (short)TimeZoneInfo.ConvertTimeFromUtc(now, zone).Year;
-				var last = await Cases(companyId).Where(c => c.Year == year).MaxAsync(c => (int?)c.Number, cancellationToken) ?? 0;
-				var row = new CitizenCase
-				{
-					CompanyId = companyId, Year = year, Number = last + 1, CategoryCode = category!.Code, SubCode = request.SubCode!, Description = description!, Location = location!,
-					Point = point, IsAnonymous = request.IsAnonymous, ReporterName = name, ReporterEmail = email, ReporterPhone = phone, PriorityId = priority,
-					StatusId = CitizenStatus.New, SourceId = CitizenSource.Staff, CreatedByUserId = userId, CreationDate = now,
-				};
-				repository.Create(row);
-				await repository.SaveAsync(cancellationToken);
+				// A new one each time: a retried transaction must not save the object of the failed run.
+				var row = CitizenCaseCreation.Check(request, nameRequired: true, [])!;
+				row.SourceId = CitizenSource.Staff;
+				row.CreatedByUserId = userId;
+				await CitizenCaseCreation.InsertAsync(repository, row, companyId, now, zone, cancellationToken);
 				Record(row.Id, CitizenEventType.Created, userId, now);
 				await repository.SaveAsync(cancellationToken);
 				return (row.Id, true);
