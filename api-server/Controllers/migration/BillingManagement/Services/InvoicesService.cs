@@ -6,6 +6,7 @@ using db_model.Companies;
 using db_model.Companies.refs;
 using db_model.Contacts;
 using db_model.Jobs;
+using db_model.SalesManagement;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +51,12 @@ namespace api_server.BillingManagement
 
 		/// <summary>Called by signing, inside its transaction: the draft of the new sales order's one-time lines, with the signed figures. Nothing when there is nothing to pay.</summary>
 		Task AddSignedOrderDraftAsync(int userId, BillingDocument order, DateOnly today, DateTime now, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Called by accepting a Sales quote, inside its transaction: the issued invoice of the quote's lines, rate and totals, with its Created and Issued entries. The customer needs no account;
+		/// none is created.
+		/// </summary>
+		Task<BillingDocument> AddSalesInvoiceAsync(int userId, BillingDocument quote, DateOnly today, DateTime now, CancellationToken cancellationToken);
 
 		/// <summary>A draft with the lines, contact and company of a completed customer job. JobNotFound, JobStep, JobHasInvoice, InvalidBuyer or Invalid on failure.</summary>
 		Task<InvoiceResult<InvoiceDto>> CreateFromJobAsync(int companyId, int userId, int jobId, bool confirmAnother, CancellationToken cancellationToken);
@@ -101,6 +108,8 @@ namespace api_server.BillingManagement
 			public DateOnly? BilledMonth { get; set; }
 			public int? JobId { get; set; }
 			public int? JobNumber { get; set; }
+			public bool IsSales { get; set; }
+			public string? QuoteNumber { get; set; }
 			public DateOnly IssueDate { get; set; }
 			public DateOnly? DueDate { get; set; }
 			public decimal Total { get; set; }
@@ -124,10 +133,14 @@ namespace api_server.BillingManagement
 				from o in os.DefaultIfEmpty()
 				join j0 in jobs on (d.ContextId == BillingDocumentContext.Job ? d.SourceId : null) equals (int?)j0.Id into js
 				from j in js.DefaultIfEmpty()
+				join si0 in mRepository.GetQueryable<SalesDocumentInfo>().AsNoTracking() on d.Id equals si0.DocumentId into sis
+				from si in sis.DefaultIfEmpty()
+				join sq0 in Documents().AsNoTracking() on si.QuoteId equals (int?)sq0.Id into sqs
+				from sq in sqs.DefaultIfEmpty()
 				select new ListRow
 				{
 					Id = d.Id, Number = d.Number, StatusId = d.StatusId, BuyerCompanyId = d.BuyerCompanyId, BuyerName = d.BuyerName ?? c.Name, SourceOrderId = d.SourceOrderId, SourceOrderNumber = o == null ? null : o.Number,
-					BilledMonth = d.BilledMonth, JobId = j == null ? null : (int?)j.Id, JobNumber = j == null ? null : (int?)j.Number, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount, IsArchived = d.IsArchived,
+					BilledMonth = d.BilledMonth, JobId = j == null ? null : (int?)j.Id, JobNumber = j == null ? null : (int?)j.Number, IsSales = d.ContextId == BillingDocumentContext.Sales, QuoteNumber = sq == null ? null : sq.Number, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount, IsArchived = d.IsArchived,
 				};
 			if (!query.Archived) rows = rows.Where(r => !r.IsArchived);
 			if (query.Kind == InvoiceRules.KindOneTime) rows = rows.Where(r => r.BilledMonth == null);
@@ -154,7 +167,7 @@ namespace api_server.BillingManagement
 			};
 			var term = InvoiceRules.Normalize(query.Search)?.ToLowerInvariant();
 			if (term != null) rows = rows.Where(r => r.Number.ToLower().Contains(term) || r.BuyerName.ToLower().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLower().Contains(term))
-				|| (r.JobNumber != null && ("job-" + r.JobNumber.ToString()).Contains(term)));
+				|| (r.JobNumber != null && ("job-" + r.JobNumber.ToString()).Contains(term)) || (r.QuoteNumber != null && r.QuoteNumber.ToLower().Contains(term)));
 			var desc = query.Descending;
 			var ordered = (query.Sort ?? InvoiceRules.SortDate) switch
 			{
@@ -204,7 +217,7 @@ namespace api_server.BillingManagement
 				Items = found.Select(r => new InvoiceListItemDto
 				{
 					Id = r.Id, Number = r.Number, StatusId = r.StatusId, ShownStatus = DocumentRules.ShownStatus(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount, r.DueDate, today),
-					BuyerCompanyId = r.BuyerCompanyId, BuyerName = r.BuyerName, SourceKind = SourceKindOf(r.SourceOrderId, r.BilledMonth, r.JobId), SourceOrderId = r.SourceOrderId, SourceOrderNumber = r.SourceOrderNumber, JobId = r.JobId, JobNumber = r.JobNumber,
+					BuyerCompanyId = r.BuyerCompanyId, BuyerName = r.BuyerName, SourceKind = SourceKindOf(r.SourceOrderId, r.BilledMonth, r.JobId, r.IsSales), QuoteNumber = r.QuoteNumber, SourceOrderId = r.SourceOrderId, SourceOrderNumber = r.SourceOrderNumber, JobId = r.JobId, JobNumber = r.JobNumber,
 					BilledMonth = r.BilledMonth, IssueDate = IssueDateOf(r.StatusId, r.IssueDate, r.DueDate), DueDate = r.DueDate, Total = r.Total,
 					Balance = DocumentRules.BalanceOf(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount), DaysPastDue = DaysPastDue(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount, r.DueDate, today), IsArchived = r.IsArchived,
 				}).ToList(),
@@ -218,7 +231,8 @@ namespace api_server.BillingManagement
 			};
 		}
 
-		private static string SourceKindOf(int? sourceOrderId, DateOnly? billedMonth, int? jobId) => sourceOrderId != null ? "order" : billedMonth != null ? "recurring" : jobId != null ? "job" : "manual";
+		private static string SourceKindOf(int? sourceOrderId, DateOnly? billedMonth, int? jobId, bool isSales) =>
+			isSales ? "sales" : sourceOrderId != null ? "order" : billedMonth != null ? "recurring" : jobId != null ? "job" : "manual";
 
 		/// <summary>A draft has no issue date yet (its IssueDate is its creation day); every issued, void-after-issue or closed invoice has one. A void draft has no due date either.</summary>
 		private static DateOnly? IssueDateOf(short statusId, DateOnly issueDate, DateOnly? dueDate) =>
@@ -336,6 +350,12 @@ namespace api_server.BillingManagement
 						failureErrors = new Dictionary<string, string[]> { [buyerChanged ? "BuyerCompanyId" : "BuyerContactUserId"] = ["The customer of an invoice made from a job cannot be changed."] };
 						return;
 					}
+					if (buyerChanged && doc.ContextId == BillingDocumentContext.Sales)
+					{
+						failure = InvoiceOutcome.Invalid;
+						failureErrors = new Dictionary<string, string[]> { ["BuyerCompanyId"] = ["The customer of a Sales invoice cannot be changed."] };
+						return;
+					}
 					if (buyerChanged && (doc.SourceOrderId != null || doc.BilledMonth != null))
 					{
 						failure = InvoiceOutcome.Invalid;
@@ -429,6 +449,10 @@ namespace api_server.BillingManagement
 				doc.SourceId = source.SourceId;
 				mRepository.Create(doc);
 				await mRepository.SaveAsync(cancellationToken);
+				// A copy of a Sales invoice keeps its owner and opportunity, not the quote: one invoice per accepted quote.
+				if (source.ContextId == BillingDocumentContext.Sales
+					&& await mRepository.GetQueryable<SalesDocumentInfo>(i => i.DocumentId == id).AsNoTracking().FirstOrDefaultAsync(cancellationToken) is { } sales)
+					mRepository.Create(new SalesDocumentInfo { DocumentId = doc.Id, OwnerUserId = sales.OwnerUserId, OpportunityId = sales.OpportunityId });
 				mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
@@ -510,6 +534,36 @@ namespace api_server.BillingManagement
 			await mRepository.SaveAsync(cancellationToken);
 			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 			await mRepository.SaveAsync(cancellationToken);
+		}
+
+		public async Task<BillingDocument> AddSalesInvoiceAsync(int userId, BillingDocument quote, DateOnly today, DateTime now, CancellationToken cancellationToken)
+		{
+			var companyId = quote.SellerCompanyId;
+			var quoteId = quote.Id;
+			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == quoteId).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
+			var term = await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && a.CompanyId == quote.BuyerCompanyId).AsNoTracking()
+				.Select(a => (short?)a.PaymentTermId).FirstOrDefaultAsync(cancellationToken) ?? BillingPaymentTerm.Net30;
+			var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
+			var doc = NewDraft(companyId, userId, now, today, number, quote.BuyerCompanyId, quote.BuyerContactUserId, quote.TaxRate, term,
+				new DocumentRules.DocumentTotals(quote.Subtotal, 0m, quote.TaxAmount, quote.Total, 0m), lines.Select(l => new BillingDocumentLine
+				{
+					Position = l.Position, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false,
+				}).ToList(), customerNote: quote.CustomerNote, internalNote: quote.InternalNote);
+			doc.ContextId = BillingDocumentContext.Sales;
+			// Issued at once, with the buyer copy of Issue.
+			doc.StatusId = BillingDocumentStatus.Issued;
+			doc.DueDate = DocumentRules.DueDate(today, term);
+			doc.IssuedAt = now;
+			doc.IssuedByUserId = userId;
+			var company = await mRepository.GetQueryable<Company>(c => c.Id == quote.BuyerCompanyId).AsNoTracking().Select(c => c.Name).FirstAsync(cancellationToken);
+			doc.BuyerName = InvoiceRules.Cut(company, InvoiceLimits.BuyerName) ?? company;
+			(doc.BuyerContactName, doc.BuyerContactEmail, doc.BuyerAddress) = await BuyerCopyAsync(quote.BuyerCompanyId, quote.BuyerContactUserId, cancellationToken);
+			mRepository.Create(doc);
+			await mRepository.SaveAsync(cancellationToken);
+			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
+			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Issued, userId, now));
+			await mRepository.SaveAsync(cancellationToken);
+			return doc;
 		}
 
 		private static BillingDocument OrderDraft(int companyId, int userId, DateTime now, DateOnly today, string number, BillingDocument order, List<BillingDocumentLine> oneTime, DocumentRules.DocumentTotals totals) =>
@@ -857,14 +911,20 @@ namespace api_server.BillingManagement
 			var d0 = h.Doc;
 			var jobRow = d0.ContextId != BillingDocumentContext.Job ? null
 				: await mRepository.GetQueryable<Job>(j => j.CompanyId == companyId && j.Id == d0.SourceId).AsNoTracking().Select(j => new { j.Id, j.Number }).SingleOrDefaultAsync(cancellationToken);
+			var isSales = d0.ContextId == BillingDocumentContext.Sales;
+			var quoteNumber = !isSales ? null : await (from i in mRepository.GetQueryable<SalesDocumentInfo>(i => i.DocumentId == id).AsNoTracking()
+													  join q in Documents().AsNoTracking() on i.QuoteId equals (int?)q.Id
+													  select q.Number).FirstOrDefaultAsync(cancellationToken);
 			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
 			var payments = await (from p in mRepository.GetQueryable<BillingPayment>(p => p.InvoiceId == id).AsNoTracking()
 								  join m in mRepository.GetQueryable<BillingPaymentMethod>().AsNoTracking() on p.MethodId equals m.Id
 								  join u in users on p.CreatedByUserId equals u.Id
 								  join i0 in infos on u.Id equals i0.UserId into uis
 								  from i in uis.DefaultIfEmpty()
+								  join x0 in mRepository.GetQueryable<BillingPaymentDetail>().AsNoTracking() on p.Id equals x0.PaymentId into xs
+								  from x in xs.DefaultIfEmpty()
 								  orderby p.PaymentDate descending, p.Id descending
-								  select new { P = p, MethodName = m.Name, u.DisplayName, u.FirstName, u.LastName, u.UserName, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName }).ToListAsync(cancellationToken);
+								  select new { P = p, MethodName = m.Name, u.DisplayName, u.FirstName, u.LastName, u.UserName, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName, Detail = x }).ToListAsync(cancellationToken);
 			var events = await (from e in mRepository.GetQueryable<BillingDocumentEvent>(e => e.DocumentId == id).AsNoTracking()
 								join t in mRepository.GetQueryable<BillingDocumentEventType>().AsNoTracking() on e.EventTypeId equals t.Id
 								join u in users on e.UserId equals u.Id
@@ -882,7 +942,7 @@ namespace api_server.BillingManagement
 			{
 				RemitTo = remitTo,
 				Id = d0.Id, Number = d0.Number, StatusId = d0.StatusId, ShownStatus = DocumentRules.ShownStatus(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today),
-				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id), SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,
+				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id, isSales), QuoteNumber = quoteNumber, SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,
 				BilledMonth = d0.BilledMonth, IssueDate = IssueDateOf(d0.StatusId, d0.IssueDate, d0.DueDate), DueDate = d0.DueDate, Total = d0.Total,
 				Balance = DocumentRules.BalanceOf(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount), DaysPastDue = DaysPastDue(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today), IsArchived = d0.IsArchived,
 				SellerName = h.SellerName, BuyerContactUserId = d0.BuyerContactUserId, BuyerContactName = contactName, BuyerContactEmail = contactEmail,
@@ -895,7 +955,7 @@ namespace api_server.BillingManagement
 				Lines = lines.Select(l => new InvoiceLineDto { Id = l.Id, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount }).ToList(),
 				Payments = payments.Select(p => new InvoicePaymentDto
 				{
-					Id = p.P.Id, Number = p.P.Number, Amount = p.P.Amount, PaymentDate = p.P.PaymentDate, MethodId = p.P.MethodId, MethodName = p.MethodName, Reference = p.P.Reference, Note = p.P.Note,
+					Id = p.P.Id, Number = p.P.Number, Amount = p.P.Amount, PaymentDate = p.P.PaymentDate, MethodId = p.P.MethodId, MethodName = p.MethodName, Reference = p.P.Reference, Note = p.P.Note, Details = p.Detail == null ? null : PaymentDetails.Of(p.Detail),
 					IsVoid = p.P.IsVoid, VoidedAt = p.P.VoidedAt, VoidReason = p.P.VoidReason, CreatedByName = Name(p.InfoFirst, p.InfoLast, p.DisplayName, p.FirstName, p.LastName, p.UserName),
 				}).ToList(),
 				Events = events.Select(e => new InvoiceEventDto

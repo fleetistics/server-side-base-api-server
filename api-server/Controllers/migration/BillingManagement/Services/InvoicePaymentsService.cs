@@ -45,14 +45,18 @@ namespace api_server.BillingManagement
 			else if (doc.StatusId == BillingDocumentStatus.Issued && paymentDate < doc.IssueDate) errors["PaymentDate"] = ["PaymentDate must not be before the invoice's issue date."];
 			// Account credit is applied by the issue of a sales order's invoice, never recorded by hand.
 			if (request.MethodId == BillingPaymentMethod.AccountCredit || !await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id == request.MethodId).AnyAsync(cancellationToken)) errors["MethodId"] = ["Choose a known payment method."];
+			var reference = InvoiceRules.Normalize(request.Reference);
+			var note = InvoiceRules.Normalize(request.Note);
+			if (CardNumberRule.HoldsFullCard(reference)) errors["Reference"] = [CardNumberRule.FullCardMessage];
+			if (CardNumberRule.HoldsFullCard(note)) errors["Note"] = [CardNumberRule.FullCardMessage];
+			var detail = PaymentDetails.Check(request.MethodId, request.Details, today, errors);
 			if (errors.Count > 0) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.Invalid, errors);
+			reference = PaymentDetails.Reference(request.MethodId, detail) ?? reference;
 			if (doc.StatusId != BillingDocumentStatus.Issued) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceStatusChanged);
 			var amount = request.Amount;
 			if (doc.Total - doc.PaidAmount - doc.WrittenOffAmount < amount) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.AmountExceedsBalance);
 
 			var now = mTime.GetUtcNow().UtcDateTime;
-			var reference = InvoiceRules.Normalize(request.Reference);
-			var note = InvoiceRules.Normalize(request.Note);
 			var db = mRepository.DbContext;
 			var failure = InvoiceOutcome.Done;
 			await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -78,6 +82,10 @@ namespace api_server.BillingManagement
 				};
 				mRepository.Create(payment);
 				await mRepository.SaveAsync(cancellationToken);
+				if (detail != null)
+				{
+					mRepository.Create(PaymentDetails.Row(payment.Id, detail));
+				}
 				// Lock order: the invoice (the guard above), then the job.
 				if (doc.ContextId == BillingDocumentContext.Job && await JobBilling.LockAsync(mRepository, companyId, doc.SourceId!.Value, cancellationToken) is { } job)
 					await JobBilling.SettleAsync(mRepository, job, userId, now, $"Payment {number} for {doc.Number}", cancellationToken);
@@ -98,6 +106,8 @@ namespace api_server.BillingManagement
 			if (payment == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.PaymentNotFound);
 			var amount = payment.Amount;
 			var reason = InvoiceRules.Normalize(request.Reason)!;
+			if (CardNumberRule.HoldsFullCard(reason))
+				return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.Invalid, new Dictionary<string, string[]> { ["Reason"] = [CardNumberRule.FullCardMessage] });
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var db = mRepository.DbContext;
 			var failure = InvoiceOutcome.Done;

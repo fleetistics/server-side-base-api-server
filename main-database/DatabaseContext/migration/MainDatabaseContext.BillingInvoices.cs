@@ -25,7 +25,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new BillingPaymentMethod { Id = BillingPaymentMethod.Ach, Name = "ACH / Bank transfer" },
 					new BillingPaymentMethod { Id = BillingPaymentMethod.Card, Name = "Card (recorded by hand)" },
 					new BillingPaymentMethod { Id = BillingPaymentMethod.Other, Name = "Other" },
-					new BillingPaymentMethod { Id = BillingPaymentMethod.AccountCredit, Name = "Account credit" });
+					new BillingPaymentMethod { Id = BillingPaymentMethod.AccountCredit, Name = "Account credit" },
+					new BillingPaymentMethod { Id = BillingPaymentMethod.Wire, Name = "Wire" });
 			});
 
 			modelBuilder.Entity<BillingDocumentEventType>(entity =>
@@ -126,6 +127,22 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<BillingPaymentMethod>().WithMany().HasForeignKey(e => e.MethodId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.VoidedByUserId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<BillingPaymentDetail>(entity =>
+			{
+				entity.ToTable("bill_payment_detail", t => t.HasCheckConstraint("CK_bill_payment_detail_Last4", "\"Last4\" IS NULL OR \"Last4\" ~ '^[0-9]{4}$'"));
+				entity.HasKey(e => e.PaymentId);
+				entity.Property(e => e.PaymentId).ValueGeneratedNever();
+				entity.Property(e => e.CardBrand).HasMaxLength(30);
+				entity.Property(e => e.Last4).HasMaxLength(4);
+				entity.Property(e => e.AuthorizationCode).HasMaxLength(40);
+				entity.Property(e => e.TraceNumber).HasMaxLength(60);
+				entity.Property(e => e.BankName).HasMaxLength(100);
+				entity.Property(e => e.CheckNumber).HasMaxLength(12);
+				entity.Property(e => e.CheckDate).HasColumnType("date");
+				entity.Property(e => e.ReceiptNumber).HasMaxLength(40);
+				entity.HasOne<BillingPayment>().WithOne().HasForeignKey<BillingPaymentDetail>(e => e.PaymentId).OnDelete(DeleteBehavior.Restrict);
 			});
 
 			modelBuilder.Entity<BillingRecurringCharge>(entity =>
