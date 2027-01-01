@@ -101,8 +101,10 @@ namespace api_server.BillingManagement
 			return (await (from u in mRepository.GetQueryable<User>(u => ids.Contains(u.Id)).AsNoTracking()
 						   join i0 in mRepository.GetQueryable<UserInfo>().AsNoTracking() on u.Id equals i0.UserId into infos
 						   from i in infos.DefaultIfEmpty()
-						   select new { u.Id, u.DisplayName, u.FirstName, u.LastName, u.UserName, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName }).ToListAsync(cancellationToken))
-				.DistinctBy(u => u.Id).ToDictionary(u => u.Id, u => QuoteRules.PersonName(u.InfoFirst, u.InfoLast, u.DisplayName, u.FirstName, u.LastName, u.UserName));
+						   select new { u.Id, u.DisplayName, u.FirstName, u.LastName, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName }).ToListAsync(cancellationToken))
+				// No sign-in name: these go to another company, so a person without a name has none here.
+				.DistinctBy(u => u.Id).Select(u => new { u.Id, Name = QuoteRules.PersonName(u.InfoFirst, u.InfoLast, u.DisplayName, u.FirstName, u.LastName, null) })
+				.Where(u => u.Name.Length > 0).ToDictionary(u => u.Id, u => u.Name);
 		}
 
 		public async Task<PurchaseQuoteListDto> ListQuotesAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)
