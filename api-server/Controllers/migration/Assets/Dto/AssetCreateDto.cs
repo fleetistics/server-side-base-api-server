@@ -32,6 +32,9 @@ namespace api_server.Assets
 		/// <summary>An active member of the company.</summary>
 		public int? DriverUserId { get; set; }
 
+		/// <summary>A fleet group of the company; the asset is put in it.</summary>
+		public int? FleetGroupId { get; set; }
+
 		public decimal? AcquisitionCost { get; set; }
 
 		public decimal? PurchasePrice { get; set; }
@@ -199,6 +202,7 @@ namespace api_server.Assets
 			AssetRules.IntRange(r, "OrgUnitId", OrgUnitId, 1, int.MaxValue);
 			AssetRules.IntRange(r, "GpsDeviceId", GpsDeviceId, 1, int.MaxValue);
 			AssetRules.IntRange(r, "DriverUserId", DriverUserId, 1, int.MaxValue);
+			AssetRules.IntRange(r, "FleetGroupId", FleetGroupId, 1, int.MaxValue);
 			AssetRules.Money(r, "AcquisitionCost", AcquisitionCost);
 			AssetRules.Money(r, "PurchasePrice", PurchasePrice);
 			AssetRules.DateInRange(r, "AcquisitionDate", AcquisitionDate);
