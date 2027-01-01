@@ -107,6 +107,33 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<Opportunity>().WithMany().HasForeignKey(e => e.OpportunityId).OnDelete(DeleteBehavior.Cascade);
 				entity.HasOne<Product>().WithMany().HasForeignKey(e => e.ProductId).OnDelete(DeleteBehavior.Cascade);
 			});
+
+			modelBuilder.Entity<SalesDocumentInfo>(entity =>
+			{
+				entity.ToTable("sales_document_info");
+				entity.HasKey(e => e.DocumentId);
+				entity.Property(e => e.DocumentId).ValueGeneratedNever();
+				entity.HasIndex(e => e.OwnerUserId).HasDatabaseName("IX_sales_document_info_OwnerUserId");
+				entity.HasIndex(e => e.OpportunityId).HasDatabaseName("IX_sales_document_info_OpportunityId");
+				entity.HasOne<BillingDocument>().WithOne().HasForeignKey<SalesDocumentInfo>(e => e.DocumentId).OnDelete(DeleteBehavior.Restrict);
+				// One invoice per accepted quote.
+				entity.HasOne<BillingDocument>().WithOne().HasForeignKey<SalesDocumentInfo>(e => e.QuoteId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.OwnerUserId).OnDelete(DeleteBehavior.Restrict);
+				// An opportunity that may still be deleted (Qualification) only loses the link.
+				entity.HasOne<Opportunity>().WithMany().HasForeignKey(e => e.OpportunityId).OnDelete(DeleteBehavior.SetNull);
+			});
+
+			modelBuilder.Entity<SalesQuoteEvent>(entity =>
+			{
+				entity.ToTable("sales_quote_event", t => t.HasCheckConstraint("CK_sales_quote_event_TypeId", "\"TypeId\" BETWEEN 1 AND 6"));
+				entity.HasKey(e => e.Id);
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Note).HasMaxLength(SalesLimits.Notes);
+				entity.HasIndex(e => e.DocumentId).HasDatabaseName("IX_sales_quote_event_DocumentId");
+				entity.HasIndex(e => e.UserId).HasDatabaseName("IX_sales_quote_event_UserId");
+				entity.HasOne<BillingDocument>().WithMany().HasForeignKey(e => e.DocumentId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }

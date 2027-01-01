@@ -3241,6 +3241,12 @@ namespace main_database.Migrations
                             Id = (short)2,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Job"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Sales"
                         });
                 });
 
@@ -3874,6 +3880,56 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingPaymentDetail", b =>
+                {
+                    b.Property<int>("PaymentId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AuthorizationCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("CardBrand")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateOnly?>("CheckDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("CheckNumber")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("Last4")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("ReceiptNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("TraceNumber")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.HasKey("PaymentId");
+
+                    b.ToTable("bill_payment_detail", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_payment_detail_Last4", "\"Last4\" IS NULL OR \"Last4\" ~ '^[0-9]{4}$'");
+                        });
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingPaymentMethod", b =>
                 {
                     b.Property<short>("Id")
@@ -3930,6 +3986,12 @@ namespace main_database.Migrations
                             Id = (short)6,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Account credit"
+                        },
+                        new
+                        {
+                            Id = (short)7,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Wire"
                         });
                 });
 
@@ -13762,7 +13824,7 @@ namespace main_database.Migrations
 
                     b.ToTable("company_notice", null, t =>
                         {
-                            t.HasCheckConstraint("CK_company_notice_event", "\"EventId\" BETWEEN 1 AND 5");
+                            t.HasCheckConstraint("CK_company_notice_event", "\"EventId\" BETWEEN 1 AND 6");
                         });
                 });
 
@@ -15812,6 +15874,84 @@ namespace main_database.Migrations
                             Id = (short)3,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Cold"
+                        });
+                });
+
+            modelBuilder.Entity("db_model.SalesManagement.SalesDocumentInfo", b =>
+                {
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("OpportunityId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OwnerUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QuoteId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("DocumentId");
+
+                    b.HasIndex("OpportunityId")
+                        .HasDatabaseName("IX_sales_document_info_OpportunityId");
+
+                    b.HasIndex("OwnerUserId")
+                        .HasDatabaseName("IX_sales_document_info_OwnerUserId");
+
+                    b.HasIndex("QuoteId")
+                        .IsUnique();
+
+                    b.ToTable("sales_document_info", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.SalesManagement.SalesQuoteEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<short>("TypeId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("IX_sales_quote_event_DocumentId");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_sales_quote_event_UserId");
+
+                    b.ToTable("sales_quote_event", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_sales_quote_event_TypeId", "\"TypeId\" BETWEEN 1 AND 6");
                         });
                 });
 
@@ -22252,6 +22392,15 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingPaymentDetail", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingPayment", null)
+                        .WithOne()
+                        .HasForeignKey("db_model.BillingManagement.BillingPaymentDetail", "PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingProductDetail", b =>
                 {
                     b.HasOne("db_model.BillingManagement.Product", null)
@@ -25236,6 +25385,46 @@ namespace main_database.Migrations
                     b.HasOne("db_model.SalesManagement.PipelineTemperature", null)
                         .WithMany()
                         .HasForeignKey("TemperatureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.SalesManagement.SalesDocumentInfo", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithOne()
+                        .HasForeignKey("db_model.SalesManagement.SalesDocumentInfo", "DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.SalesManagement.Opportunity", null)
+                        .WithMany()
+                        .HasForeignKey("OpportunityId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithOne()
+                        .HasForeignKey("db_model.SalesManagement.SalesDocumentInfo", "QuoteId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.SalesManagement.SalesQuoteEvent", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

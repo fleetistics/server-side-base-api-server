@@ -14,6 +14,8 @@ namespace db_model.Notifications
 		public const short Max = 4;
 		/// <summary>A reminder to return what was checked out. Only of a notice: it has no rule, state or setting.</summary>
 		public const short CheckoutReminder = 5;
+		/// <summary>A Sales quote was accepted; it goes to its owner. Only of a notice: it has no rule, state or setting.</summary>
+		public const short SalesQuoteAccepted = 6;
 	}
 
 	/// <summary>What was last reported about a service or an asset.</summary>

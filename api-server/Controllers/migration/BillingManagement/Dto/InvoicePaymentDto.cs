@@ -10,6 +10,8 @@ namespace api_server.BillingManagement
 		public required string MethodName { get; set; }
 		public string? Reference { get; set; }
 		public string? Note { get; set; }
+		/// <summary>Null on payments recorded without details.</summary>
+		public PaymentDetailsDto? Details { get; set; }
 		public required bool IsVoid { get; set; }
 		public DateTime? VoidedAt { get; set; }
 		public string? VoidReason { get; set; }

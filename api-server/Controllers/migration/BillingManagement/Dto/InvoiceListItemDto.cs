@@ -12,8 +12,10 @@ namespace api_server.BillingManagement
 		public required int BuyerCompanyId { get; set; }
 		/// <summary>The copy made at Issue once issued, else the live company name.</summary>
 		public required string BuyerName { get; set; }
-		/// <summary>order, recurring, job or manual.</summary>
+		/// <summary>order, recurring, job, sales or manual.</summary>
 		public required string SourceKind { get; set; }
+		/// <summary>The quote a Sales invoice was made from.</summary>
+		public string? QuoteNumber { get; set; }
 		public int? SourceOrderId { get; set; }
 		public string? SourceOrderNumber { get; set; }
 		/// <summary>The job of an invoice made from a job.</summary>
