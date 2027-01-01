@@ -12,6 +12,8 @@ namespace api_server.BillingManagement
 		/// <summary>The retail list price.</summary>
 		public required decimal Price { get; set; }
 		public required bool IsRecurring { get; set; }
+		/// <summary>The plan this product needs, when it is in the product list too. One per unit.</summary>
+		public int? RequiredProductId { get; set; }
 		public required List<QuickOrderTierDto> Tiers { get; set; }
 	}
 }

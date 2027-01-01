@@ -59,7 +59,9 @@ namespace api_server.BillingManagement
 			if (d.ProductId <= 0) yield return new ValidationResult("ProductId is required.", ["ProductId"]);
 			if (d.Quantity < 1 || d.Quantity > QuoteLimits.MaxQuantity) yield return new ValidationResult("Quantity must be a whole number from 1 to 1,000,000.", ["Quantity"]);
 			if (d.PricingUnitId is <= 0) yield return new ValidationResult("PricingUnitId must be above 0.", ["PricingUnitId"]);
-			foreach (var e in Text(d.Location, "Location", OrderLimits.QuickLocation)) yield return e;
+			if (Normalize(d.Location) == null) yield return new ValidationResult("Location is required.", ["Location"]);
+			else foreach (var e in Text(d.Location, "Location", OrderLimits.QuickLocation)) yield return e;
+			foreach (var e in Text(d.ContactCompany, "ContactCompany", OrderLimits.QuickCompany)) yield return e;
 			var name = Normalize(d.ContactName);
 			if (name == null) yield return new ValidationResult("ContactName is required.", ["ContactName"]);
 			else foreach (var e in Text(d.ContactName, "ContactName", OrderLimits.QuickContactName)) yield return e;
@@ -79,9 +81,11 @@ namespace api_server.BillingManagement
 		}
 
 		/// <summary>The customer note of a Quick Order draft: "Customer request", the contact, then the location and notes when given, one per line.</summary>
-		public static string CustomerRequestNote(string contactName, string contactEmail, string? phone, string? location, string? notes)
+		public static string CustomerRequestNote(string contactName, string contactEmail, string? phone, string? company, string? location, string? notes)
 		{
 			var lines = new List<string> { "Customer request", $"Contact: {contactName}, {contactEmail}" + (phone == null ? "" : $", {phone}") };
+			// The longest note (all fields at their limits) stays under QuoteLimits.Notes.
+			if (company != null) lines.Add($"Company: {company}");
 			if (location != null) lines.Add($"Location: {location}");
 			if (notes != null) lines.Add($"Notes: {notes}");
 			return string.Join('\n', lines);

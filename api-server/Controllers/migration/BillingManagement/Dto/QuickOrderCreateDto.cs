@@ -12,6 +12,7 @@ namespace api_server.BillingManagement
 		public int Quantity { get; set; }
 		public short? PricingUnitId { get; set; }
 		public string? Location { get; set; }
+		public string? ContactCompany { get; set; }
 		public string? ContactName { get; set; }
 		public string? ContactEmail { get; set; }
 		public string? ContactPhone { get; set; }
