@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 using api_server.CompanySettings;
 using db_model.AccountManagement;

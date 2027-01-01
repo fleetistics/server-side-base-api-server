@@ -1,4 +1,4 @@
-﻿using db_model.Inventory;
+using db_model.Inventory;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 

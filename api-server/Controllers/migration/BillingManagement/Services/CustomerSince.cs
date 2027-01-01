@@ -1,4 +1,4 @@
-﻿using api_server.CompanySettings;
+using api_server.CompanySettings;
 using db_model.BillingManagement;
 using db_model.Contacts;
 using exs.Database.Commons.Interfaces;
