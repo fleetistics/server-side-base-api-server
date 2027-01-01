@@ -14,6 +14,9 @@ namespace api_server.BillingManagement
 		/// <summary>BalanceDue, PastDueCount and PastDueAmount of <see cref="ListAsync"/> without filters, summed in the database.</summary>
 		Task<(decimal BalanceDue, int PastDueCount, decimal PastDueAmount)> OutstandingAsync(int companyId, CancellationToken cancellationToken);
 
+		/// <summary>The invoices of one order of the caller: its own, and those that billed a monthly charge of it. Newest first, issued ones only.</summary>
+		Task<List<PurchaseInvoiceListItemDto>> ForOrderAsync(int companyId, int orderId, CancellationToken cancellationToken);
+
 		/// <summary>InvoiceNotFound on failure (also another buyer's invoice, a draft and a never-issued void invoice).</summary>
 		Task<PurchaseResult<PurchaseInvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
 	}
@@ -70,6 +73,29 @@ namespace api_server.BillingManagement
 			Balance = Balance(r), DaysPastDue = DaysPastDue(r, today),
 		};
 
+		private IQueryable<Row> Rows(IQueryable<BillingDocument> invoices) =>
+			from d in invoices
+			join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
+			join o0 in Documents().Where(o => o.DocumentTypeId == BillingDocumentType.Order) on d.SourceOrderId equals (int?)o0.Id into os
+			from o in os.DefaultIfEmpty()
+			select new Row
+			{
+				Id = d.Id, Number = d.Number, StatusId = d.StatusId, SellerCompanyId = d.SellerCompanyId, SellerName = s.Name, SourceOrderId = d.SourceOrderId, SourceOrderNumber = o == null ? null : o.Number,
+				BilledMonth = d.BilledMonth, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount,
+			};
+
+		public async Task<List<PurchaseInvoiceListItemDto>> ForOrderAsync(int companyId, int orderId, CancellationToken cancellationToken)
+		{
+			var charges = mRepository.GetQueryable<BillingRecurringCharge>(c => c.OrderId == orderId && c.BuyerCompanyId == companyId).AsNoTracking().Select(c => c.Id);
+			var monthly = mRepository.GetQueryable<BillingRecurringChargeMonth>(m => charges.Contains(m.ChargeId)).Select(m => m.InvoiceId);
+			var firstDays = mRepository.GetQueryable<BillingRecurringFirstDays>(f => charges.Contains(f.ChargeId)).Select(f => f.InvoiceId);
+			var invoices = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible)
+				.Where(d => d.SourceOrderId == orderId || monthly.Contains(d.Id) || firstDays.Contains(d.Id));
+			var rows = await Rows(invoices).ToListAsync(cancellationToken);
+			var todays = await TodaysAsync(rows.Select(r => r.SellerCompanyId), cancellationToken);
+			return rows.OrderByDescending(r => r.IssueDate).ThenByDescending(r => r.Id).Select(r => ToItem(r, todays[r.SellerCompanyId])).ToList();
+		}
+
 		public async Task<PurchaseInvoiceListDto> ListAsync(int companyId, PurchaseInvoiceListQuery query, CancellationToken cancellationToken)
 		{
 			var page = query.Page;
@@ -77,15 +103,7 @@ namespace api_server.BillingManagement
 			var invoices = Documents().Where(d => d.BuyerCompanyId == companyId).Where(PurchaseRules.InvoiceVisible);
 			if (query.SellerCompanyId != null) invoices = invoices.Where(d => d.SellerCompanyId == query.SellerCompanyId);
 			// Query 1: the visible invoices, narrow.
-			var rows = await (from d in invoices
-							  join s in mRepository.GetQueryable<Company>().AsNoTracking() on d.SellerCompanyId equals s.Id
-							  join o0 in Documents().Where(o => o.DocumentTypeId == BillingDocumentType.Order) on d.SourceOrderId equals (int?)o0.Id into os
-							  from o in os.DefaultIfEmpty()
-							  select new Row
-							  {
-								  Id = d.Id, Number = d.Number, StatusId = d.StatusId, SellerCompanyId = d.SellerCompanyId, SellerName = s.Name, SourceOrderId = d.SourceOrderId, SourceOrderNumber = o == null ? null : o.Number,
-								  BilledMonth = d.BilledMonth, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount,
-							  }).ToListAsync(cancellationToken);
+			var rows = await Rows(invoices).ToListAsync(cancellationToken);
 			// Query 2: each seller's zone (once per seller).
 			var todays = await TodaysAsync(rows.Select(r => r.SellerCompanyId), cancellationToken);
 
