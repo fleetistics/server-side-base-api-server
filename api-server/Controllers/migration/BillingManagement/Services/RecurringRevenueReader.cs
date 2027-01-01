@@ -40,6 +40,16 @@ namespace api_server.BillingManagement
 			return rows.ToDictionary(r => r.Month, r => r.Amount);
 		}
 
+		/// <summary>The invoiced recurring amount per buyer in two months, and only in those.</summary>
+		public static async Task<List<(int BuyerCompanyId, DateOnly Month, decimal Amount)>> ByBuyerAsync(IRepository repository, int sellerCompanyId, DateOnly before, DateOnly now, CancellationToken cancellationToken)
+		{
+			var rows = await (from m in Invoiced(repository, sellerCompanyId, before, now).Where(m => m.Month == before || m.Month == now)
+							  join c in Charges(repository, sellerCompanyId) on m.ChargeId equals c.Id
+							  group c.MonthlyAmount by new { c.BuyerCompanyId, m.Month } into g
+							  select new { g.Key.BuyerCompanyId, g.Key.Month, Amount = g.Sum() }).ToListAsync(cancellationToken);
+			return rows.Select(r => (r.BuyerCompanyId, r.Month, r.Amount)).ToList();
+		}
+
 		/// <summary>This month's monthly amount by product under the products' current names, the five largest and "Other".</summary>
 		public static async Task<List<Product>> ByProductAsync(IRepository repository, int sellerCompanyId, CancellationToken cancellationToken)
 		{
