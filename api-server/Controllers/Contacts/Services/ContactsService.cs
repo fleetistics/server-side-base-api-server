@@ -53,7 +53,7 @@ namespace api_server.Controllers.Contacts.Services
 		Task<ContactResult<ContactPersonDto>> PatchPersonAsync(int ownerCompanyId, int userId, int personId, PatchContactPersonDto request, CancellationToken cancellationToken);
 	}
 
-	public sealed class ContactsService : IContactsService
+	public sealed partial class ContactsService : IContactsService
 	{
 		private const int MaxLocations = 20;
 
@@ -153,7 +153,9 @@ namespace api_server.Controllers.Contacts.Services
 			if (request.StatusId == CompanyStatus.Archived) return ContactResult<ContactCompanyDto>.Invalid("A new company cannot be archived.");
 			if (request.PrimaryContact != null)
 			{
-				var personError = await ValidatePersonAsync(request.PrimaryContact, cancellationToken);
+				// The first person is the primary contact, which a suspended one cannot be.
+				if (request.PrimaryContact.StatusId == UserStatus.Suspended) return ContactResult<ContactCompanyDto>.Invalid("A suspended person cannot be the primary contact.");
+				var personError = StatusProblem(request.PrimaryContact) ?? await ValidatePersonAsync(request.PrimaryContact, cancellationToken);
 				if (personError != null) return ContactResult<ContactCompanyDto>.Invalid(personError);
 			}
 
@@ -316,7 +318,8 @@ namespace api_server.Controllers.Contacts.Services
 
 		public async Task<ContactResult<ContactPersonDto>> CreatePersonAsync(int ownerCompanyId, int userId, SaveContactPersonDto request, CancellationToken cancellationToken)
 		{
-			var error = await ValidatePersonAsync(request, cancellationToken);
+			var error = StatusProblem(request) ?? await ValidatePersonAsync(request, cancellationToken);
+			if (error == null && request.StatusId == UserStatus.Suspended && request.IsPrimary == true) error = "A suspended person cannot be the primary contact.";
 			if (error != null) return ContactResult<ContactPersonDto>.Invalid(error);
 
 			if (request.NewCompany != null)
@@ -326,7 +329,7 @@ namespace api_server.Controllers.Contacts.Services
 				var made = await CreateCompanyAsync(ownerCompanyId, userId, request.NewCompany, cancellationToken);
 				if (made.Outcome != ContactOutcome.Done) return ContactResult<ContactPersonDto>.Invalid(made.Message ?? "The company could not be added.");
 				request.CompanyId = made.Value!.Id;
-				request.IsPrimary ??= true;
+				request.IsPrimary ??= request.StatusId != UserStatus.Suspended;
 				request.IsPrivate ??= request.NewCompany.IsPrivate;
 			}
 			else if (request.CompanyId is int cid && !await CanSeeCompanyAsync(ownerCompanyId, userId, cid, cancellationToken))
@@ -537,29 +540,13 @@ namespace api_server.Controllers.Contacts.Services
 			if (companyId == null && request.IsPrimary == true) return ContactResult<int>.Invalid("A person without a company cannot be a primary contact.");
 
 			var now = Now();
-			var user = new User
-			{
-				// The name is not a login: the account is Inactive and has no password, so a random one only has to be unique.
-				UserName = Guid.NewGuid().ToString("N"),
-				// The public company: the user does not belong to the company they are a contact at; that is the link's ContactCompanyId.
-				CompanyId = CompanyConsts.PublicCompanyId,
-				FirstName = request.FirstName.Trim(),
-				DisplayName = request.FirstName.Trim() + (string.IsNullOrWhiteSpace(request.LastName) ? "" : " " + request.LastName.Trim()),
-				StatusId = UserStatus.Active,
-				UserSourceId = UserSource.Contact,
-				KindId = UserKind.Contact,
-				LatestUpdate = now,
-			};
-			ApplyPerson(user, request);
+			var user = NewContactUser(request, now);
 			mRepository.Create(user);
 			await mRepository.SaveAsync(cancellationToken);
 
 			try
 			{
-				var info = new UserInfo { UserId = user.Id, LatestUpdate = now };
-				ApplyInfo(info, request);
-				mRepository.Create(info);
-				mRepository.Create(new CompanyUserContact { OwnerCompanyId = ownerCompanyId, ContactUserId = user.Id, OwnerUserId = request.IsPrivate == true ? userId : null, ContactCompanyId = companyId, CreationDate = now, LatestUpdate = now });
+				AddContactRows(ownerCompanyId, userId, user.Id, request, companyId, now);
 				if (companyId is int primaryCompanyId) await ApplyPrimaryAsync(primaryCompanyId, user.Id, request.IsPrimary, now, cancellationToken);
 				await mRepository.SaveAsync(cancellationToken);
 			}
@@ -586,6 +573,40 @@ namespace api_server.Controllers.Contacts.Services
 			else if (info.PrimaryContactUserId == personId) info.PrimaryContactUserId = null;
 			info.LatestUpdate = now;
 		}
+
+		private static User NewContactUser(SaveContactPersonDto request, DateTime now)
+		{
+			var user = new User
+			{
+				// The name is not a login: the account has no password, so a random one only has to be unique.
+				UserName = Guid.NewGuid().ToString("N"),
+				// The public company: the user does not belong to the company they are a contact at; that is the link's ContactCompanyId.
+				CompanyId = CompanyConsts.PublicCompanyId,
+				FirstName = request.FirstName.Trim(),
+				DisplayName = request.FirstName.Trim() + (string.IsNullOrWhiteSpace(request.LastName) ? "" : " " + request.LastName.Trim()),
+				StatusId = request.StatusId ?? UserStatus.Active,
+				UserSourceId = UserSource.Contact,
+				KindId = UserKind.Contact,
+				LatestUpdate = now,
+			};
+			ApplyPerson(user, request);
+			return user;
+		}
+
+		/// <summary>The info and the link of a saved contact user.</summary>
+		private void AddContactRows(int ownerCompanyId, int userId, int contactUserId, SaveContactPersonDto request, int? companyId, DateTime now)
+		{
+			var info = new UserInfo { UserId = contactUserId, LatestUpdate = now };
+			ApplyInfo(info, request);
+			mRepository.Create(info);
+			mRepository.Create(new CompanyUserContact { OwnerCompanyId = ownerCompanyId, ContactUserId = contactUserId, OwnerUserId = request.IsPrivate == true ? userId : null, ContactCompanyId = companyId, CreationDate = now, LatestUpdate = now });
+		}
+
+		/// <summary>The status a new person may be given: Active (also when none is sent) or Suspended.</summary>
+		private static string? StatusProblem(SaveContactPersonDto request) =>
+			request.StatusId is null or UserStatus.Active or UserStatus.Suspended ? null : "A new person is Active or Suspended.";
+
+		private static bool ValidEmail(string email) => MailAddress.TryCreate(email, out var parsed) && parsed.Address == email && email.Contains('@');
 
 		private static void ApplyPerson(User user, SaveContactPersonDto request)
 		{
@@ -615,7 +636,7 @@ namespace api_server.Controllers.Contacts.Services
 		{
 			if (string.IsNullOrWhiteSpace(request.FirstName)) return "Enter the first name.";
 			var email = Blank(request.Email);
-			if (email != null && !(MailAddress.TryCreate(email, out var parsed) && parsed.Address == email && email.Contains('@'))) return "Enter a valid email address.";
+			if (email != null && !ValidEmail(email)) return "Enter a valid email address.";
 			if (request.ContactTypeId is short ct && !await mRepository.GetQueryable<ContactType>(t => t.Id == ct).AnyAsync(cancellationToken)) return "Unknown contact type.";
 			if (request.LeadSourceId is short ls && !await mRepository.GetQueryable<LeadSource>(t => t.Id == ls).AnyAsync(cancellationToken)) return "Unknown lead source.";
 			if (request.EmployeeStatusId is short es)

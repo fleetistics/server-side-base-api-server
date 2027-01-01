@@ -45,6 +45,17 @@ namespace api_server.MapIcons
 			return result.Outcome == MapIconOutcome.Done ? NoContent() : Failure(result.Outcome, result.Message, result.Errors);
 		}
 
+		/// <summary>Resets every changed icon of the caller's own company to the default and says how many there were.</summary>
+		[HttpPost("/api/map-icons/assignments/reset-company")]
+		[ProducesResponseType(typeof(MapIconResetResponseData), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> ResetCompany(CancellationToken cancellationToken)
+		{
+			var result = await mAssignments.ResetCompanyAsync(UserId, CompanyId, cancellationToken);
+			return result.Outcome == MapIconOutcome.Done ? Ok(new MapIconResetResponseData { Reset = result.Value }) : Failure(result.Outcome, result.Message, result.Errors);
+		}
+
 		/// <summary>What the map draws for a slot of the caller's company and which step of the chain chose it. An unknown kind or state resolves as no kind or state.</summary>
 		[HttpGet("/api/map-icons/resolve")]
 		[ProducesResponseType(typeof(MapIconResolveResponseData), StatusCodes.Status200OK)]

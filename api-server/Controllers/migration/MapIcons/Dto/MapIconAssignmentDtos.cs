@@ -67,4 +67,10 @@ namespace api_server.MapIcons
 		public int? Step { get; set; }
 		public MapIconAssignmentDto? Assignment { get; set; }
 	}
+
+	/// <summary>The answer of "reset all": how many changed icons went back to the default.</summary>
+	public class MapIconResetResponseData
+	{
+		public int Reset { get; set; }
+	}
 }
