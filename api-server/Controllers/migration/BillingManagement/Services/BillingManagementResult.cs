@@ -14,6 +14,8 @@ namespace api_server.BillingManagement
 		SkuTaken,
 		/// <summary>The product changed since the client loaded it (its LatestUpdate differs), or between the load and the save. 409 <c>ProductChanged</c>.</summary>
 		ProductChanged,
+		/// <summary>An update carries another SKU; a SKU cannot be changed. 400 <c>SkuPermanent</c>, field Sku.</summary>
+		SkuPermanent,
 	}
 
 	public sealed record BillingManagementResult<T>(BillingManagementOutcome Outcome, T? Value = default)

@@ -4,7 +4,6 @@ using db_model.BillingManagement;
 using db_model.Companies;
 using db_model.Companies.refs;
 using db_model.Contacts;
-using db_model.Inventory;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -63,8 +62,7 @@ namespace api_server.BillingManagement
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var methods = await mRepository.GetQueryable<BillingShippingMethod>().AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
 			var terms = await mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
-			var stock = await mRepository.GetQueryable<StockItem>(x => x.CompanyId == companyId && x.ProductId != null && x.Quantity != null && x.ArchivedDate == null).AsNoTracking()
-				.GroupBy(x => x.ProductId!.Value).Select(g => new OrderStockDto { ProductId = g.Key, Quantity = g.Sum(x => x.Quantity!.Value) }).ToListAsync(cancellationToken);
+			var stock = (await StockOnHand.ReadAsync(mRepository, companyId, cancellationToken)).Select(s => new OrderStockDto { ProductId = s.Key, Quantity = s.Value }).ToList();
 			return new OrderSettingsDto { Stock = stock, TaxRate = rate, TaxRateIsSet = isSet, Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone, ShippingMethods = methods, PaymentTerms = terms };
 		}
 

@@ -41,6 +41,17 @@ namespace api_server.BillingManagement
 			return Ok(await mInvoices.ListAsync(CompanyId, query, cancellationToken));
 		}
 
+		/// <summary>All the invoices the list's query matches, as a CSV file (UTF-8 with a byte-order mark). Same query and the same 400 errors; paging is ignored.</summary>
+		[HttpGet("/api/billing/invoices/export")]
+		[Produces("text/csv")]
+		[ProducesResponseType(StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		public async Task<IActionResult> ExportInvoices([FromQuery] InvoiceListQuery query, CancellationToken cancellationToken)
+		{
+			var (content, fileName) = await mInvoices.ExportAsync(CompanyId, query, cancellationToken);
+			return File(content, "text/csv; charset=utf-8", fileName);
+		}
+
 		/// <summary>One invoice with its lines, payments and activity.</summary>
 		[HttpGet("/api/billing/invoices/{id:int}")]
 		[ProducesResponseType(typeof(InvoiceDto), StatusCodes.Status200OK)]

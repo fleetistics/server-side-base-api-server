@@ -108,11 +108,20 @@ namespace api_server.BillingManagement
 														group p by new { d.Id, d.IssueDate } into g
 														select new { g.Key.IssueDate, Last = g.Max(p => p.PaymentDate) }).ToListAsync(cancellationToken);
 			var inWindow = paid.Where(p => p.Last >= from && p.Last <= today).ToList();
+			// Retention and churn over 12 months, from the invoiced months of the charges.
+			var now = monthStart.AddMonths(-1);
+			var before = now.AddMonths(-12);
+			var byBuyer = await RecurringRevenueReader.ByBuyerAsync(mRepository, companyId, before, now, cancellationToken);
+			var then = byBuyer.Where(r => r.Month == before && r.Amount > 0).ToDictionary(r => r.BuyerCompanyId, r => r.Amount);
+			var current = byBuyer.Where(r => r.Month == now && r.Amount > 0).ToDictionary(r => r.BuyerCompanyId, r => r.Amount);
+			var known = then.Count > 0 && current.Count > 0;
 			return new BillingQualityDto
 			{
 				CollectionRate = due == null || due.N == 0 || due.Total - dueCredit == 0m ? null : decimal.Round((due.Paid - dueCredit) / (due.Total - dueCredit) * 100m, 1, MidpointRounding.AwayFromZero), InvoicesDue = due?.N ?? 0,
 				AverageDaysToPay = inWindow.Count == 0 ? null : decimal.Round((decimal)inWindow.Average(p => p.Last.DayNumber - p.IssueDate.DayNumber), 1, MidpointRounding.AwayFromZero), PaidInvoices = inWindow.Count,
-				InvoicesIssuedMtd = issuedMtd,
+				InvoicesIssuedMtd = issuedMtd, RetentionMonth = now, BaseMonth = before,
+				NetRevenueRetention = known ? decimal.Round(then.Keys.Sum(id => current.GetValueOrDefault(id)) / then.Values.Sum() * 100m, 1, MidpointRounding.AwayFromZero) : null,
+				ChurnRate = known ? decimal.Round(then.Keys.Count(id => !current.ContainsKey(id)) * 100m / then.Count, 1, MidpointRounding.AwayFromZero) : null,
 			};
 		}
 

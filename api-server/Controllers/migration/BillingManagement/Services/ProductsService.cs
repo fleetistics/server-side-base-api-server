@@ -58,7 +58,13 @@ namespace api_server.BillingManagement
 			var unpriced = (await (from d in mRepository.GetQueryable<BillingProductDetail>(d => d.PriceNotSet)
 								   join p in mRepository.GetQueryable<Product>(p => p.SellerCompanyId == companyId) on d.ProductId equals p.Id
 								   select d.ProductId).ToListAsync(cancellationToken)).ToHashSet();
-			return rows.Select(r => ProductRules.ToDto(r.Product, r.VendorName, byProduct[r.Product.Id], unpriced.Contains(r.Product.Id))).ToList();
+			var onHand = await StockOnHand.ReadAsync(mRepository, companyId, cancellationToken);
+			return rows.Select(r =>
+			{
+				var dto = ProductRules.ToDto(r.Product, r.VendorName, byProduct[r.Product.Id], unpriced.Contains(r.Product.Id));
+				dto.OnHand = onHand.TryGetValue(r.Product.Id, out var n) ? n : null;
+				return dto;
+			}).ToList();
 		}
 
 		public async Task<BillingManagementResult<ProductDto>> CreateAsync(int companyId, int userId, ProductCreateDto request, CancellationToken cancellationToken)
@@ -77,6 +83,7 @@ namespace api_server.BillingManagement
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 					var row = new Product { SellerCompanyId = companyId, CreationDate = mTime.GetUtcNow().UtcDateTime };
 					Apply(row, request);
+					row.Sku = request.Sku!.Trim().ToUpperInvariant();
 					row.Tiers = NewTiers(request);
 					mRepository.Create(row);
 					await mRepository.SaveAsync(cancellationToken);
@@ -109,6 +116,8 @@ namespace api_server.BillingManagement
 					var row = (await db.Set<Product>().FromSql($"SELECT * FROM bill_product WHERE \"Id\" = {id} AND \"SellerCompanyId\" = {companyId} FOR UPDATE").ToListAsync(cancellationToken)).SingleOrDefault();
 					if (row == null) { failure = BillingManagementOutcome.ProductNotFound; return; }
 					if (!ProductRules.TryParseVersion(request.Version, out var ticks) || DateTime.SpecifyKind(row.LatestUpdate, DateTimeKind.Utc).Ticks != ticks) { failure = BillingManagementOutcome.ProductChanged; return; }
+					// The SKU is permanent: it is set on creation only.
+					if (!string.Equals(request.Sku?.Trim(), row.Sku.Trim(), StringComparison.OrdinalIgnoreCase)) { failure = BillingManagementOutcome.SkuPermanent; return; }
 					// Only a changed vendor is re-checked, so an old product with a since-retyped vendor can still be edited.
 					if (request.VendorCompanyId is { } vendorId && vendorId != row.VendorCompanyId && !await IsVisibleVendorAsync(companyId, userId, vendorId, cancellationToken))
 					{
@@ -148,10 +157,9 @@ namespace api_server.BillingManagement
 			return BillingManagementResult<ProductDto>.Ok(await ToDtoAsync(saved!, cancellationToken));
 		}
 
-		/// <summary>Sets the fields of the form on the row: trimmed, empty optionals null, SKU upper-case, Account level forces one license.</summary>
+		/// <summary>Sets the fields of the form on the row, all but the SKU: trimmed, empty optionals null, Account level forces one license.</summary>
 		private static void Apply(Product row, ProductWriteDto d)
 		{
-			row.Sku = d.Sku!.Trim().ToUpperInvariant();
 			row.Name = d.Name!.Trim();
 			row.Description = ProductRules.Normalize(d.Description);
 			row.CategoryId = d.CategoryId;
@@ -180,7 +188,9 @@ namespace api_server.BillingManagement
 			if (row.VendorCompanyId is { } vendorId)
 				vendorName = await mRepository.GetQueryable<Company>(c => c.Id == vendorId).AsNoTracking().Select(c => c.Name).SingleOrDefaultAsync(cancellationToken);
 			var priceNotSet = await mRepository.GetQueryable<BillingProductDetail>(d => d.ProductId == row.Id && d.PriceNotSet).AnyAsync(cancellationToken);
-			return ProductRules.ToDto(row, vendorName, row.Tiers, priceNotSet);
+			var dto = ProductRules.ToDto(row, vendorName, row.Tiers, priceNotSet);
+			dto.OnHand = (await StockOnHand.ReadAsync(mRepository, row.SellerCompanyId, cancellationToken)).TryGetValue(row.Id, out var n) ? n : null;
+			return dto;
 		}
 
 		private readonly IRepository mRepository;

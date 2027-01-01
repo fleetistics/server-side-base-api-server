@@ -18,5 +18,10 @@ namespace api_server.AccountManagement
 		public required decimal Mrr { get; set; }
 		/// <summary>active, at-risk (an issued invoice is past due), suspended or archived.</summary>
 		public required string Status { get; set; }
+		/// <summary>The caller's orders for this account that are not cancelled. Like the two below it is read for the list only.</summary>
+		public int Orders { get; set; }
+		/// <summary>The same date as on the account's own Billing page; null without a contact link, order or invoice.</summary>
+		public DateOnly? CustomerSince { get; set; }
+		public string? PaymentTermName { get; set; }
 	}
 }

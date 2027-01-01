@@ -20,7 +20,7 @@ namespace api_server.BillingManagement
 		public required decimal WrittenOffAmount { get; set; }
 		/// <summary>Where the seller is paid by check or bank transfer, as stored now; null when nothing is stored.</summary>
 		public InvoiceRemitToDto? RemitTo { get; set; }
-		public required List<PurchaseLineDto> Lines { get; set; }
+		public required List<PurchaseInvoiceLineDto> Lines { get; set; }
 		public required List<PurchasePaymentDto> Payments { get; set; }
 	}
 }

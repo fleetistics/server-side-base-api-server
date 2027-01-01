@@ -10,13 +10,13 @@ namespace api_server.BillingManagement
 {
 	public interface IPaymentIssuesService
 	{
-		/// <summary>The seller's accounts with past due invoices. Empty for a company that sells nothing and for the public company.</summary>
+		/// <summary>The seller's accounts with past due invoices and the open order invoices not due yet. Empty for a company that sells nothing and for the public company.</summary>
 		Task<PaymentIssuesDto> GetAsync(int companyId, PaymentIssuesQuery query, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
-	/// Payment Issues: there is no card processor and no dunning in stage 1, so an issue is derived on read: an account with past due above 0. One grouped read over <see cref="BillingBalanceReader.PastDue"/>
-	/// (the same predicate as the Accounts list and the dashboard), then one read of the companies in it. Stage, search and sort run in memory (one row per account).
+	/// Payment Issues: there is no card processor and no dunning in stage 1, so an issue is derived on read: an account with past due above 0, or an open order invoice that is not due yet (watch). One grouped read over <see cref="BillingBalanceReader.PastDue"/>
+	/// (the same predicate as the Accounts list and the dashboard), then one read of the companies in it. Stage, search and sort run in memory (one row per account, one per watched invoice).
 	/// </summary>
 	public sealed class PaymentIssuesService : IPaymentIssuesService
 	{
@@ -30,13 +30,21 @@ namespace api_server.BillingManagement
 		public async Task<PaymentIssuesDto> GetAsync(int companyId, PaymentIssuesQuery query, CancellationToken cancellationToken)
 		{
 			if (companyId == CompanyConsts.PublicCompanyId)
-				return new PaymentIssuesDto { Today = DateOnly.FromDateTime(mTime.GetUtcNow().UtcDateTime), Items = [], Summary = new PaymentIssuesSummaryDto { OpenIssues = 0, PastDueTotal = 0m, Critical = 0, SuspendedWithBalance = 0 } };
+				return new PaymentIssuesDto { Today = DateOnly.FromDateTime(mTime.GetUtcNow().UtcDateTime), Items = [], Summary = new PaymentIssuesSummaryDto { OpenIssues = 0, PastDueTotal = 0m, Critical = 0, SuspendedWithBalance = 0, Watch = 0 } };
 			var today = CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _);
 			// Query 2: past due by buyer.
 			var groups = await BillingBalanceReader.PastDue(mRepository.GetQueryable<BillingDocument>().AsNoTracking(), companyId, today).GroupBy(d => d.BuyerCompanyId)
-				.Select(g => new { BuyerCompanyId = g.Key, N = g.Count(), Amount = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount), Oldest = g.Min(d => d.DueDate) }).ToListAsync(cancellationToken);
-			var ids = groups.Select(g => g.BuyerCompanyId).ToList();
-			// Query 3: the companies' names, status and stored account number.
+				.Select(g => new { BuyerCompanyId = g.Key, N = g.Count(), Amount = g.Sum(d => d.Total - d.PaidAmount - d.WrittenOffAmount), Oldest = g.Min(d => d.DueDate),
+					InvoiceId = g.Min(d => d.Id) }).ToListAsync(cancellationToken);
+			// Query 3: the open order invoices that are not past due, one row each.
+			var watched = await BillingBalanceReader.Open(mRepository.GetQueryable<BillingDocument>().AsNoTracking(), companyId).Where(d => d.SourceOrderId != null && !(d.DueDate < today))
+				.Select(d => new { d.Id, d.Number, d.BuyerCompanyId, OrderId = d.SourceOrderId, d.DueDate, Balance = d.Total - d.PaidAmount - d.WrittenOffAmount }).ToListAsync(cancellationToken);
+			// Query 4: the one invoice of the accounts that have exactly one past due.
+			var singleIds = groups.Where(g => g.N == 1).Select(g => g.InvoiceId).ToList();
+			var singles = singleIds.Count == 0 ? [] : await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && singleIds.Contains(d.Id)).AsNoTracking()
+				.Select(d => new { d.Id, d.Number, d.SourceOrderId }).ToDictionaryAsync(d => d.Id, cancellationToken);
+			var ids = groups.Select(g => g.BuyerCompanyId).Concat(watched.Select(w => w.BuyerCompanyId)).Distinct().ToList();
+			// Query 5: the companies' names, status and stored account number.
 			var companies = ids.Count == 0 ? [] : await (from c in mRepository.GetQueryable<Company>(c => ids.Contains(c.Id)).AsNoTracking()
 														 join i0 in mRepository.GetQueryable<CompanyInfo>().AsNoTracking() on c.Id equals i0.CompanyId into infos
 														 from i in infos.DefaultIfEmpty()
@@ -47,21 +55,34 @@ namespace api_server.BillingManagement
 				var oldest = g.Oldest!.Value;
 				var days = today.DayNumber - oldest.DayNumber;
 				var suspended = c.StatusId == CompanyStatus.Suspended;
+				var single = g.N == 1 ? singles.GetValueOrDefault(g.InvoiceId) : null;
 				return new PaymentIssueRowDto
 				{
 					BuyerCompanyId = g.BuyerCompanyId, AccountName = c.Name, AccountNumber = CompanyAccountRules.NumberOf(g.BuyerCompanyId, c.Stored), Stage = PurchaseRules.StageOf(days, suspended), InvoiceCount = g.N,
 					PastDueAmount = g.Amount, OldestDueDate = oldest, OldestDaysPastDue = days, IsSuspended = suspended,
+					OpenAmount = g.Amount, InvoiceId = single?.Id, InvoiceNumber = single?.Number, OrderId = single?.SourceOrderId, DueDate = oldest,
 				};
 			}).ToList();
-			var rows = all.AsEnumerable();
+			var watch = watched.Where(w => companies.ContainsKey(w.BuyerCompanyId)).Select(w =>
+			{
+				var c = companies[w.BuyerCompanyId];
+				return new PaymentIssueRowDto
+				{
+					BuyerCompanyId = w.BuyerCompanyId, AccountName = c.Name, AccountNumber = CompanyAccountRules.NumberOf(w.BuyerCompanyId, c.Stored), Stage = PurchaseRules.StageWatch, InvoiceCount = 1,
+					PastDueAmount = 0m, OldestDueDate = w.DueDate ?? today, OldestDaysPastDue = 0, IsSuspended = c.StatusId == CompanyStatus.Suspended,
+					OpenAmount = w.Balance, InvoiceId = w.Id, InvoiceNumber = w.Number, OrderId = w.OrderId, DueDate = w.DueDate,
+				};
+			}).ToList();
+			var rows = all.Concat(watch);
 			if (query.Stage != null && query.Stage != PurchaseRules.FilterAll) rows = rows.Where(r => r.Stage == query.Stage);
 			var term = PurchaseRules.Normalize(query.Search)?.ToLowerInvariant();
 			if (term != null) rows = rows.Where(r => r.AccountName.ToLowerInvariant().Contains(term) || r.AccountNumber.ToLowerInvariant().Contains(term));
 			return new PaymentIssuesDto
 			{
 				Today = today,
-				Items = rows.OrderByDescending(r => r.OldestDaysPastDue).ThenBy(r => r.AccountName, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.BuyerCompanyId).ToList(),
-				Summary = new PaymentIssuesSummaryDto { OpenIssues = all.Count, PastDueTotal = all.Sum(r => r.PastDueAmount), Critical = all.Count(r => r.Stage == PurchaseRules.StageCritical), SuspendedWithBalance = all.Count(r => r.IsSuspended) },
+				// Watch rows have no days past due, so they come last, the next one due first.
+				Items = rows.OrderByDescending(r => r.OldestDaysPastDue).ThenBy(r => r.Stage == PurchaseRules.StageWatch ? r.DueDate : null).ThenBy(r => r.AccountName, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.BuyerCompanyId).ToList(),
+				Summary = new PaymentIssuesSummaryDto { OpenIssues = all.Count + watch.Count, Watch = watch.Count, PastDueTotal = all.Sum(r => r.PastDueAmount), Critical = all.Count(r => r.Stage == PurchaseRules.StageCritical), SuspendedWithBalance = all.Count(r => r.IsSuspended) },
 			};
 		}
 

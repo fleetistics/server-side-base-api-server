@@ -12,6 +12,7 @@ namespace db_model.BillingManagement
 		public const int AccountContactsMax = 200;
 		public const int QuickLocation = 300;
 		public const int QuickContactName = 120;
+		public const int QuickCompany = 120;
 		public const int QuickEmail = 254;
 		public const int QuickPhone = 40;
 		public const int QuickNotes = 1000;

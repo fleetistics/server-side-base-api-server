@@ -100,7 +100,8 @@ namespace api_server.AccountManagement
 			if (!await IsSiteOwnerAsync(callerCompanyId, cancellationToken)) return CompanyAccountResult<CompanyAccountListDto>.Fail(CompanyAccountOutcome.NotSiteOwner);
 
 			// Item 15: today in the operator's zone, and the open invoices that are past due (the partial index serves it).
-			var today = CompanyToday.In(await mSettings.GetTimeZoneIdAsync(callerCompanyId, cancellationToken), mTime.GetUtcNow(), out _);
+			var zone = await mSettings.GetTimeZoneIdAsync(callerCompanyId, cancellationToken);
+			var today = CompanyToday.In(zone, mTime.GetUtcNow(), out _);
 			var past = BillingBalanceReader.PastDue(mRepository.GetQueryable<BillingDocument>(), callerCompanyId, today);
 			var byStatus = await Members(callerCompanyId).GroupBy(r => r.StatusId).Select(g => new { StatusId = g.Key, N = g.Count() }).ToListAsync(cancellationToken);
 			var suspended = byStatus.Where(s => s.StatusId == CompanyStatus.Suspended).Sum(s => s.N);
@@ -134,6 +135,13 @@ namespace api_server.AccountManagement
 			var pageIds = page.Select(r => r.CompanyId).ToList();
 			var vehicles = await VehiclesAsync(pageIds, cancellationToken);
 			var (money, mrr) = await MoneyAsync(callerCompanyId, pageIds, today, cancellationToken);
+			var orders = pageIds.Count == 0 ? [] : await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == callerCompanyId && d.DocumentTypeId == BillingDocumentType.Order
+					&& d.StatusId != BillingDocumentStatus.Cancelled && pageIds.Contains(d.BuyerCompanyId)).AsNoTracking()
+				.GroupBy(d => d.BuyerCompanyId).Select(g => new { CompanyId = g.Key, N = g.Count() }).ToDictionaryAsync(g => g.CompanyId, g => g.N, cancellationToken);
+			var since = await CustomerSince.ReadAsync(mRepository, callerCompanyId, zone, pageIds, cancellationToken);
+			var terms = pageIds.Count == 0 ? [] : await (from a in mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == callerCompanyId && pageIds.Contains(a.CompanyId)).AsNoTracking()
+														join t in mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking() on a.PaymentTermId equals t.Id
+														select new { a.CompanyId, t.Name }).ToDictionaryAsync(t => t.CompanyId, t => t.Name, cancellationToken);
 			return CompanyAccountResult<CompanyAccountListDto>.Ok(new CompanyAccountListDto
 			{
 				Items = page.Select(r => new CompanyAccountDto
@@ -141,6 +149,7 @@ namespace api_server.AccountManagement
 					CompanyId = r.CompanyId, Name = r.Name, AccountNumber = r.Number, Vehicles = vehicles.GetValueOrDefault(r.CompanyId),
 					Balance = money.TryGetValue(r.CompanyId, out var m) ? m.Balance : 0m, PastDue = m.PastDue, Mrr = mrr.GetValueOrDefault(r.CompanyId),
 					Status = CompanyAccountRules.StatusOf(r.StatusId, m.PastDue),
+					Orders = orders.GetValueOrDefault(r.CompanyId), CustomerSince = since.TryGetValue(r.CompanyId, out var day) ? day : null, PaymentTermName = terms.GetValueOrDefault(r.CompanyId),
 				}).ToList(),
 				TotalMatching = matching,
 				Page = query.Page,

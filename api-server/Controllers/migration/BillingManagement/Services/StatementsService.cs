@@ -88,16 +88,19 @@ namespace api_server.BillingManagement
 
 			// Aging as of the period's last day (today for the current month): each invoice's balance at that date, by days past its due date.
 			var buckets = new decimal[5];
+			DateOnly? nextDue = null;
 			foreach (var i in invoices.Where(i => i.IssueDate <= asOf))
 			{
 				var balance = i.Total - payments.Where(p => p.InvoiceId == i.Id && p.Date <= asOf).Sum(p => p.Amount) - (i.WriteOffDate is { } w && w <= asOf ? i.WrittenOff : 0m);
-				if (balance > 0) buckets[DocumentRules.AgeBucket(asOf.DayNumber - i.DueDate.DayNumber)] += balance;
+				if (balance <= 0) continue;
+				buckets[DocumentRules.AgeBucket(asOf.DayNumber - i.DueDate.DayNumber)] += balance;
+				if (nextDue == null || i.DueDate < nextDue) nextDue = i.DueDate;
 			}
 			return InvoiceResult<StatementDto>.Ok(new StatementDto
 			{
 				BuyerCompanyId = buyerCompanyId, BuyerName = head.Name, AccountNumber = CompanyAccountRules.NumberOf(buyerCompanyId, head.Stored), SellerName = head.SellerName, PaymentTermName = head.TermName,
 				Month = first, PeriodStart = periodStart, PeriodEnd = periodEnd, AsOf = asOf, Opening = opening,
-				Charges = lines.Sum(l => l.Charge), Credits = lines.Sum(l => l.Credit), Closing = running, Lines = lines,
+				Charges = lines.Sum(l => l.Charge), Credits = lines.Sum(l => l.Credit), Closing = running, NextDueDate = nextDue, Lines = lines,
 				Aging = new StatementAgingDto { Current = buckets[0], Days1To30 = buckets[1], Days31To60 = buckets[2], Days61To90 = buckets[3], Over90 = buckets[4], Total = buckets.Sum() },
 			});
 		}

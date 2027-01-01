@@ -63,6 +63,8 @@ namespace api_server.BillingManagement
 				new Dictionary<string, string[]> { ["VendorCompanyId"] = ["Choose a vendor from your Contacts, or leave it empty."] }),
 			BillingManagementOutcome.SkuTaken => FailFields(StatusCodes.Status409Conflict, nameof(BillingManagementOutcome.SkuTaken), "That SKU is already used.",
 				new Dictionary<string, string[]> { ["Sku"] = ["Another product of your company already has that SKU."] }),
+			BillingManagementOutcome.SkuPermanent => FailFields(StatusCodes.Status400BadRequest, nameof(BillingManagementOutcome.SkuPermanent), "The SKU cannot be changed.",
+				new Dictionary<string, string[]> { ["Sku"] = ["A SKU is permanent. To retire it, archive this product and create a new one."] }),
 			BillingManagementOutcome.ProductChanged => Fail(StatusCodes.Status409Conflict, nameof(BillingManagementOutcome.ProductChanged), "Someone else changed this product. Reload it and try again."),
 			_ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
 		};
