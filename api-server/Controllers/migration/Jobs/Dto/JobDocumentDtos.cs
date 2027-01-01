@@ -3,6 +3,8 @@ namespace api_server.Jobs
 	public static class JobDocumentStage
 	{
 		public const string Quote = "quote", WorkOrder = "workorder", Invoice = "invoice";
+		/// <summary>The sets behind the summary's figures: draft and sent quotes, work orders in progress, billed invoices and invoices with a balance.</summary>
+		public const string OpenQuotes = "open-quotes", ActiveWorkOrders = "active-workorders", BilledInvoices = "billed", OutstandingInvoices = "outstanding";
 	}
 
 	/// <summary>One document of a job: its quote, its work order (the job itself) or its invoice.</summary>

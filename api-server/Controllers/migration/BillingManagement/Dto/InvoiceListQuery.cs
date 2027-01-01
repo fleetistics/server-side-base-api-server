@@ -3,7 +3,7 @@ using db_model.BillingManagement;
 
 namespace api_server.BillingManagement
 {
-	/// <summary>Query of the invoices list. Status: all (default), draft, open, partial, past-due, paid, void, closed, unpaid (issued with a balance above 0). Sort: date (default), due, amount, customer. Archived true = archived and not archived together.</summary>
+	/// <summary>Query of the invoices list. Status: all (default), draft, open, partial, past-due, paid, void, closed, unpaid (issued with a balance above 0), paid-month (with a payment counted in the summary's paid this month). Sort: date (default), due, amount, customer. Archived true = archived and not archived together.</summary>
 	public class InvoiceListQuery : IValidatableObject
 	{
 		public string? Search { get; set; }

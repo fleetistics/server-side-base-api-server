@@ -7,7 +7,7 @@ namespace api_server.Jobs
 	{
 		private const string Route = "/api/jobs/documents";
 
-		/// <summary><c>stage</c>: quote, workorder or invoice; anything else is all.</summary>
+		/// <summary><c>stage</c>: quote, workorder, invoice, open-quotes, active-workorders, billed or outstanding; anything else is all.</summary>
 		[HttpGet(Route)]
 		[ProducesResponseType(typeof(JobDocumentPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetJobDocuments([FromQuery] string? stage, [FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>

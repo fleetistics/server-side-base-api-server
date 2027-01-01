@@ -70,6 +70,19 @@ namespace api_server.Jobs
 
 		private IQueryable<Job> WorkOrders(int companyId) => Jobs(companyId).Where(JobWorkOrders.Exists);
 
+		// The sets of the summary's figures; the list's stage filters show the same ones.
+		private static IQueryable<Linked> OpenQuotes(IQueryable<Linked> rows) =>
+			rows.Where(r => r.Document.StatusId == BillingDocumentStatus.Draft || r.Document.StatusId == BillingDocumentStatus.Sent);
+
+		private static IQueryable<Job> InProgress(IQueryable<Job> jobs) =>
+			jobs.Where(j => (j.StepId >= JobStep.Approved && j.StepId <= JobStep.OnSite) || j.StepId == JobStep.OnHold || j.StepId == JobStep.ReturnVisit);
+
+		private static IQueryable<Linked> Billed(IQueryable<Linked> rows) =>
+			rows.Where(r => r.Document.StatusId == BillingDocumentStatus.Issued || r.Document.StatusId == BillingDocumentStatus.Closed);
+
+		private IQueryable<Linked> Outstanding(int companyId) =>
+			WithJob(BillingBalanceReader.Open(repository.GetQueryable<BillingDocument>(), companyId).Where(d => d.ContextId == BillingDocumentContext.Job), companyId);
+
 		private IQueryable<int?> People(string like) => repository.GetQueryable<User>(u => EF.Functions.ILike(EF.Functions.Collate(u.DisplayName!, "default"), like, "\\")
 			|| EF.Functions.ILike(EF.Functions.Collate(u.FirstName + " " + u.LastName, "default"), like, "\\")).Select(u => (int?)u.Id);
 
@@ -122,16 +135,24 @@ namespace api_server.Jobs
 		private IQueryable<Key> Keys(int companyId, string? stage, string? search)
 		{
 			var sources = new List<IQueryable<Key>>();
-			if (stage is not (JobDocumentStage.WorkOrder or JobDocumentStage.Invoice))
-				sources.Add(MatchingQuotes(Quotes(companyId), search).Select(r => new Key { Stage = QuoteKey, Id = r.Document.Id, Updated = r.Document.LatestUpdate }));
-			if (stage is not (JobDocumentStage.Quote or JobDocumentStage.Invoice))
+			var quotesOnly = stage is JobDocumentStage.Quote or JobDocumentStage.OpenQuotes;
+			var workOrdersOnly = stage is JobDocumentStage.WorkOrder or JobDocumentStage.ActiveWorkOrders;
+			var invoicesOnly = stage is JobDocumentStage.Invoice or JobDocumentStage.BilledInvoices or JobDocumentStage.OutstandingInvoices;
+			if (!workOrdersOnly && !invoicesOnly)
+				sources.Add(MatchingQuotes(stage == JobDocumentStage.OpenQuotes ? OpenQuotes(Quotes(companyId)) : Quotes(companyId), search).Select(r => new Key { Stage = QuoteKey, Id = r.Document.Id, Updated = r.Document.LatestUpdate }));
+			if (!quotesOnly && !invoicesOnly)
 			{
 				var events = repository.GetQueryable<JobEvent>().AsNoTracking();
-				sources.Add(MatchingWorkOrders(WorkOrders(companyId), search)
+				sources.Add(MatchingWorkOrders(stage == JobDocumentStage.ActiveWorkOrders ? InProgress(WorkOrders(companyId)) : WorkOrders(companyId), search)
 					.Select(j => new Key { Stage = WorkOrderKey, Id = j.Id, Updated = events.Where(e => e.JobId == j.Id).Max(e => (DateTime?)e.Date) ?? j.CreationDate }));
 			}
-			if (stage is not (JobDocumentStage.Quote or JobDocumentStage.WorkOrder))
-				sources.Add(MatchingInvoices(Invoices(companyId), search).Select(r => new Key { Stage = InvoiceKey, Id = r.Document.Id, Updated = r.Document.LatestUpdate }));
+			if (!quotesOnly && !workOrdersOnly)
+				sources.Add(MatchingInvoices(stage switch
+				{
+					JobDocumentStage.BilledInvoices => Billed(Invoices(companyId)),
+					JobDocumentStage.OutstandingInvoices => Outstanding(companyId),
+					_ => Invoices(companyId),
+				}, search).Select(r => new Key { Stage = InvoiceKey, Id = r.Document.Id, Updated = r.Document.LatestUpdate }));
 			return sources.Aggregate((all, next) => all.Concat(next));
 		}
 
@@ -199,14 +220,10 @@ namespace api_server.Jobs
 
 		public async Task<JobDocumentSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
-			var quotes = await Quotes(companyId).CountAsync(r => r.Document.StatusId == BillingDocumentStatus.Draft || r.Document.StatusId == BillingDocumentStatus.Sent, cancellationToken);
-			var workOrders = await WorkOrders(companyId).CountAsync(j => (j.StepId >= JobStep.Approved && j.StepId <= JobStep.OnSite)
-				|| j.StepId == JobStep.OnHold || j.StepId == JobStep.ReturnVisit, cancellationToken);
-			var invoices = await Invoices(companyId).CountAsync(r => r.Document.StatusId == BillingDocumentStatus.Issued || r.Document.StatusId == BillingDocumentStatus.Closed, cancellationToken);
-			// The same invoices as the figure on Jobs > Invoices.
-			var outstanding = await BillingBalanceReader.Open(repository.GetQueryable<BillingDocument>().AsNoTracking(), companyId)
-				.Where(d => d.ContextId == BillingDocumentContext.Job)
-				.SumAsync(d => d.Total - d.PaidAmount - d.WrittenOffAmount, cancellationToken);
+			var quotes = await OpenQuotes(Quotes(companyId)).CountAsync(cancellationToken);
+			var workOrders = await InProgress(WorkOrders(companyId)).CountAsync(cancellationToken);
+			var invoices = await Billed(Invoices(companyId)).CountAsync(cancellationToken);
+			var outstanding = await Outstanding(companyId).SumAsync(r => r.Document.Total - r.Document.PaidAmount - r.Document.WrittenOffAmount, cancellationToken);
 			return new JobDocumentSummaryDto { Quotes = quotes, WorkOrders = workOrders, Invoices = invoices, Outstanding = outstanding };
 		}
 

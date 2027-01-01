@@ -11,8 +11,9 @@ namespace api_server.Jobs
 
 		[HttpGet(Route)]
 		[ProducesResponseType(typeof(JobPaymentPageDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetJobPayments([FromQuery] short? methodId, [FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await payments.ListAsync(CompanyId, methodId, search, Math.Clamp(page, 1, 1_000_000), cancellationToken));
+		public async Task<IActionResult> GetJobPayments([FromQuery] short? methodId, [FromQuery] string? search, [FromQuery] int page = 1,
+			[FromQuery] bool thisMonth = false, [FromQuery] bool counted = false, CancellationToken cancellationToken = default) =>
+			Ok(await payments.ListAsync(CompanyId, methodId, thisMonth, counted, search, Math.Clamp(page, 1, 1_000_000), cancellationToken));
 
 		[HttpGet(Route + "/summary")]
 		[ProducesResponseType(typeof(JobPaymentSummaryDto), StatusCodes.Status200OK)]
@@ -20,7 +21,8 @@ namespace api_server.Jobs
 
 		[HttpGet(Route + "/export")]
 		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "text/csv")]
-		public async Task<IActionResult> ExportJobPayments([FromQuery] short? methodId, [FromQuery] string? search, CancellationToken cancellationToken) =>
-			File(await payments.ExportAsync(CompanyId, methodId, search, cancellationToken), "text/csv; charset=utf-8", "job-payments.csv");
+		public async Task<IActionResult> ExportJobPayments([FromQuery] short? methodId, [FromQuery] string? search,
+			[FromQuery] bool thisMonth = false, [FromQuery] bool counted = false, CancellationToken cancellationToken = default) =>
+			File(await payments.ExportAsync(CompanyId, methodId, thisMonth, counted, search, cancellationToken), "text/csv; charset=utf-8", "job-payments.csv");
 	}
 }
