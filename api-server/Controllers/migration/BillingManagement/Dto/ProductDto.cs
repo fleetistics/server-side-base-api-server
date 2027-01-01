@@ -23,5 +23,7 @@ namespace api_server.BillingManagement
 		public required List<ProductTierDto> Tiers { get; set; }
 		/// <summary>The exact version of the row: the UTC LatestUpdate as .NET ticks (100 ns units since 0001-01-01), written as a decimal string. Send it back unchanged on update; any difference means someone else saved first (409 ProductChanged).</summary>
 		public required string Version { get; set; }
+		/// <summary>The quantity in stock; null when the company has no stock item of the product.</summary>
+		public int? OnHand { get; set; }
 	}
 }
