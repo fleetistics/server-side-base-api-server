@@ -10,6 +10,8 @@ namespace api_server.Reports
 		public string? Sort { get; set; }
 		public bool Descending { get; set; }
 		public int Page { get; set; } = 1;
+		/// <summary>The key of one of the report's figures: only the lines that figure counts.</summary>
+		public string? Filter { get; set; }
 	}
 
 	public class ReportColumnDto
@@ -43,6 +45,8 @@ namespace api_server.Reports
 		public decimal Value { get; set; }
 		public string Kind { get; set; } = default!;
 		public string? Address { get; set; }
+		/// <summary>Set when the figure stands for a set of lines; the value of Filter that lists them.</summary>
+		public string? Key { get; set; }
 	}
 
 	public class ReportNoteDto

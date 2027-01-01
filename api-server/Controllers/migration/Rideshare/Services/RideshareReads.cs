@@ -35,6 +35,16 @@ namespace api_server.Rideshare
 		/// <summary>The hours of a day that count as the full day of sharing.</summary>
 		private const int DayHours = 10;
 
+		/// <summary>The Reserved (7 days) and Overdue figures; the list's filters 6 and 7 are the same conditions.</summary>
+		private static IQueryable<RideshareReservation> ReservedWeek(IQueryable<RideshareReservation> rows, DateTime now)
+		{
+			var week = now.AddDays(7);
+			return rows.Where(r => r.StatusId == RideshareStatus.Reserved && r.StartDate < week && r.EndDate > now);
+		}
+
+		private static IQueryable<RideshareReservation> Overdue(IQueryable<RideshareReservation> rows, DateTime now) =>
+			rows.Where(r => r.StatusId == RideshareStatus.CheckedOut && r.EndDate < now);
+
 		private DateTime Now() => time.GetUtcNow().UtcDateTime;
 		private IQueryable<RideshareReservation> Reservations(int companyId) => RideshareCommon.Reservations(repository, companyId);
 		private IQueryable<RideshareAsset> Shared(int companyId) => repository.GetQueryable<RideshareAsset>(a => a.CompanyId == companyId).AsNoTracking();
@@ -48,7 +58,6 @@ namespace api_server.Rideshare
 		public async Task<RideshareFiguresDto> FiguresAsync(int companyId, CancellationToken cancellationToken)
 		{
 			var now = Now();
-			var week = now.AddDays(7);
 			var assets = RideshareCommon.Assets(repository, companyId).Where(a => a.StatusId != AssetStatus.Sold);
 			var shared = await Shared(companyId).Where(s => s.ModeId != RideshareMode.Exclude && assets.Any(a => a.Id == s.CompanyAssetId))
 				.Select(s => new { s.CompanyAssetId, s.ModeId }).ToListAsync(cancellationToken);
@@ -56,8 +65,8 @@ namespace api_server.Rideshare
 			return new RideshareFiguresDto
 			{
 				OutNow = await Reservations(companyId).CountAsync(r => r.StatusId == RideshareStatus.CheckedOut, cancellationToken),
-				Overdue = await Reservations(companyId).CountAsync(r => r.StatusId == RideshareStatus.CheckedOut && r.EndDate < now, cancellationToken),
-				ReservedWeek = await Reservations(companyId).CountAsync(r => r.StatusId == RideshareStatus.Reserved && r.StartDate < week && r.EndDate > now, cancellationToken),
+				Overdue = await Overdue(Reservations(companyId), now).CountAsync(cancellationToken),
+				ReservedWeek = await ReservedWeek(Reservations(companyId), now).CountAsync(cancellationToken),
 				SharedAssets = shared.Count(s => s.ModeId == RideshareMode.Include),
 				OutOfService = shared.Count(s => s.ModeId == RideshareMode.OutOfService || down.Contains(s.CompanyAssetId)),
 				TimeZoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken),
@@ -134,6 +143,8 @@ namespace api_server.Rideshare
 				3 => all.Where(r => r.StatusId == RideshareStatus.Returned && !r.IsLate),
 				4 => all.Where(r => r.StatusId == RideshareStatus.Returned && r.IsLate),
 				5 => all.Where(r => r.StatusId == RideshareStatus.Canceled),
+				6 => ReservedWeek(all, Now()),
+				7 => Overdue(all, Now()),
 				_ => all,
 			};
 			var total = await all.CountAsync(cancellationToken);

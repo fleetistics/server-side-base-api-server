@@ -6,6 +6,9 @@ namespace api_server.Inventory
 	/// <summary>The answers that the controllers of stock, check-outs and kits share.</summary>
 	public abstract class InventoryController : AuthAPIController
 	{
+		protected IActionResult UnknownShow() =>
+			FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
+
 		protected IActionResult Respond<T>(StockResult<T> result) => result.Outcome == StockOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Errors, result.Message);
 
 		protected ObjectResult Failure(StockOutcome outcome, IDictionary<string, string[]>? errors, string? message)

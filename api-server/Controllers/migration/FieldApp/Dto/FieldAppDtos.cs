@@ -89,5 +89,8 @@ namespace api_server.FieldApp
 		public int RecordsToday { get; set; }
 	}
 
-	public sealed record FieldAppRecordQuery(string? Type, string? Q, DateOnly? From, DateOnly? To);
+	public sealed record FieldAppRecordQuery(string? Type, string? Q, DateOnly? From, DateOnly? To, string? Status = null)
+	{
+		public const string ActiveStatus = "active";
+	}
 }

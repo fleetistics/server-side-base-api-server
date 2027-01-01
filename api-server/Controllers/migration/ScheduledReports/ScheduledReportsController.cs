@@ -38,8 +38,13 @@ namespace api_server.ScheduledReports
 
 		[HttpGet("/api/scheduled-reports")]
 		[ProducesResponseType(typeof(ReportSchedulePageDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetReportSchedules([FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await mReports.ListAsync(CompanyId, search, Math.Clamp(page, 1, 10_000), cancellationToken));
+		public async Task<IActionResult> GetReportSchedules([FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default,
+			[FromQuery] string? show = null)
+		{
+			if (show is not (null or "active" or "due"))
+				return FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
+			return Ok(await mReports.ListAsync(CompanyId, search, show, Math.Clamp(page, 1, 10_000), cancellationToken));
+		}
 
 		[HttpGet("/api/scheduled-reports/{id:int}")]
 		[ProducesResponseType(typeof(ReportScheduleDto), StatusCodes.Status200OK)]

@@ -65,7 +65,7 @@ namespace api_server.Rideshare
 		public async Task<IActionResult> GetRideshareReservations([FromQuery] RideshareReservationQuery query, CancellationToken cancellationToken)
 		{
 			var errors = new Dictionary<string, string[]>();
-			if (query.Filter is < 1 or > 5) errors["Filter"] = ["There is no such filter."];
+			if (query.Filter is < 1 or > 7) errors["Filter"] = ["There is no such filter."];
 			if (query.Page < 1) errors["Page"] = ["The first page is 1."];
 			return errors.Count > 0
 				? FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", errors)

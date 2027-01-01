@@ -17,7 +17,7 @@ namespace api_server.Training
 		Task<AssignmentResult<AssignmentSummaryDto>> SummaryAsync(int userId, int companyId, CancellationToken cancellationToken);
 		Task<AssignmentResult<List<AssignmentCourseRowDto>>> CoursesAsync(int userId, int companyId, CancellationToken cancellationToken);
 		Task<AssignmentResult<AssignmentCourseDto>> CourseAsync(int userId, int companyId, string courseId, CancellationToken cancellationToken);
-		Task<AssignmentResult<AssignmentPeoplePageDto>> PeopleAsync(int userId, int companyId, string? search, bool overdueOnly, int page, CancellationToken cancellationToken);
+		Task<AssignmentResult<AssignmentPeoplePageDto>> PeopleAsync(int userId, int companyId, string? search, bool overdueOnly, int page, CancellationToken cancellationToken, bool openOnly = false);
 		Task<AssignmentResult<AssignmentOptionsDto>> OptionsAsync(int userId, int companyId, CancellationToken cancellationToken);
 		Task<AssignmentResult<List<AssignmentMemberDto>>> MembersAsync(int userId, int companyId, string? search, CancellationToken cancellationToken);
 		Task<AssignmentResult<CreateAssignmentResultDto>> CreateAsync(int userId, int companyId, CreateAssignmentDto request, CancellationToken cancellationToken);
@@ -94,6 +94,9 @@ namespace api_server.Training
 
 		private static int? Rate(int passed, int all) => all == 0 ? null : passed * 100 / all;
 
+		/// <summary>An assignment that the Open figure counts; the people filter uses the same rule.</summary>
+		private static bool IsOpen(short stateId) => stateId != AssignmentState.Passed;
+
 		public async Task<AssignmentResult<AssignmentSummaryDto>> SummaryAsync(int userId, int companyId, CancellationToken cancellationToken)
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
@@ -104,7 +107,7 @@ namespace api_server.Training
 			{
 				CoursesAssigned = counted.Select(c => c.Course.Id).Distinct().Count(),
 				CompletionRate = Rate(passed, counted.Count),
-				Open = counted.Count - passed,
+				Open = counted.Count(c => IsOpen(c.Standing.StateId)),
 				PeopleOverdue = counted.Where(c => c.Standing.StateId == AssignmentState.Overdue).Select(c => c.UserId).Distinct().Count(),
 			});
 		}
@@ -165,7 +168,7 @@ namespace api_server.Training
 			});
 		}
 
-		public async Task<AssignmentResult<AssignmentPeoplePageDto>> PeopleAsync(int userId, int companyId, string? search, bool overdueOnly, int page, CancellationToken cancellationToken)
+		public async Task<AssignmentResult<AssignmentPeoplePageDto>> PeopleAsync(int userId, int companyId, string? search, bool overdueOnly, int page, CancellationToken cancellationToken, bool openOnly = false)
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
 			var names = await MemberNamesAsync(companyId, cancellationToken);
@@ -173,7 +176,7 @@ namespace api_server.Training
 			{
 				UserId = g.Key,
 				Name = names[g.Key],
-				Open = g.Count(c => c.Standing.StateId != AssignmentState.Passed),
+				Open = g.Count(c => IsOpen(c.Standing.StateId)),
 				Overdue = g.Count(c => c.Standing.StateId == AssignmentState.Overdue),
 				Passed = g.Count(c => c.Standing.StateId == AssignmentState.Passed),
 				Courses = g.OrderBy(c => c.Standing.StateId == AssignmentState.Passed).ThenBy(c => c.Assignment.DueDate).ThenBy(c => c.Course.Title).Select(c => new AssignmentPersonCourseDto
@@ -182,7 +185,7 @@ namespace api_server.Training
 				}).ToList(),
 			}).ToList();
 			var term = search?.Trim();
-			var matching = people.Where(p => (string.IsNullOrEmpty(term) || p.Name.Contains(term, StringComparison.OrdinalIgnoreCase)) && (!overdueOnly || p.Overdue > 0))
+			var matching = people.Where(p => (string.IsNullOrEmpty(term) || p.Name.Contains(term, StringComparison.OrdinalIgnoreCase)) && (!overdueOnly || p.Overdue > 0) && (!openOnly || p.Open > 0))
 				.OrderByDescending(p => p.Overdue > 0).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.UserId).ToList();
 			return new(AssignmentOutcome.Done, new AssignmentPeoplePageDto
 			{

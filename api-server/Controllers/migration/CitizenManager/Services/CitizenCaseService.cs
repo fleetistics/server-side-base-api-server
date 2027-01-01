@@ -50,10 +50,19 @@ namespace api_server.CitizenManager
 
 		private IQueryable<CitizenCase> Cases(int companyId) => repository.GetQueryable<CitizenCase>(c => c.CompanyId == companyId).AsNoTracking();
 
+		/// <summary>The cases a summary figure counts; the list filters by the same condition.</summary>
+		private static IQueryable<CitizenCase> Shown(IQueryable<CitizenCase> cases, string? show) => show switch
+		{
+			"open" => cases.Where(c => c.StatusId < CitizenStatus.Resolved),
+			"urgent" => cases.Where(c => c.StatusId < CitizenStatus.Resolved && c.PriorityId == CitizenPriority.Urgent),
+			"resolved" => cases.Where(c => c.StatusId >= CitizenStatus.Resolved),
+			_ => cases,
+		};
+
 		/// <summary>The filters of the list and the export, all in SQL.</summary>
 		private IQueryable<CitizenCase> Matching(int companyId, CitizenCaseFilter filter)
 		{
-			var cases = Cases(companyId);
+			var cases = Shown(Cases(companyId), filter.Show);
 			if (filter.Status is short status) cases = cases.Where(c => c.StatusId == status);
 			if (!string.IsNullOrEmpty(filter.Area))
 			{
@@ -103,16 +112,16 @@ namespace api_server.CitizenManager
 
 		public async Task<CitizenFiguresDto> FiguresAsync(int companyId, CancellationToken cancellationToken)
 		{
-			var counts = await Cases(companyId).GroupBy(c => new { c.CategoryCode, c.StatusId, c.PriorityId })
-				.Select(g => new { g.Key.CategoryCode, g.Key.StatusId, g.Key.PriorityId, Count = g.Count() }).ToListAsync(cancellationToken);
-			var open = counts.Where(c => c.StatusId < CitizenStatus.Resolved).ToList();
+			var cases = Cases(companyId);
+			var open = await Shown(cases, "open").GroupBy(c => new { c.CategoryCode, c.StatusId })
+				.Select(g => new { g.Key.CategoryCode, g.Key.StatusId, Count = g.Count() }).ToListAsync(cancellationToken);
 			return new CitizenFiguresDto
 			{
 				Open = open.Sum(c => c.Count),
 				New = open.Where(c => c.StatusId == CitizenStatus.New).Sum(c => c.Count),
-				UrgentOpen = open.Where(c => c.PriorityId == CitizenPriority.Urgent).Sum(c => c.Count),
-				Resolved = counts.Where(c => c.StatusId >= CitizenStatus.Resolved).Sum(c => c.Count),
-				Total = counts.Sum(c => c.Count),
+				UrgentOpen = await Shown(cases, "urgent").CountAsync(cancellationToken),
+				Resolved = await Shown(cases, "resolved").CountAsync(cancellationToken),
+				Total = await cases.CountAsync(cancellationToken),
 				Areas = CitizenLists.Areas
 					.Select(a => new CitizenAreaFigureDto { Code = a.Code, Name = a.Name, Open = open.Where(c => CitizenLists.Category(c.CategoryCode)?.AreaCode == a.Code).Sum(c => c.Count) })
 					.Where(a => a.Open > 0).OrderByDescending(a => a.Open).ToList(),

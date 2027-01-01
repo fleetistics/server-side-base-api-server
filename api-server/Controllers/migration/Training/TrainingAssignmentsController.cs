@@ -28,12 +28,13 @@ namespace api_server.Training
 		public async Task<IActionResult> GetAssignmentCourse([FromRoute] string courseId, CancellationToken cancellationToken) =>
 			Respond(await assignments.CourseAsync(UserId, CompanyId, courseId, cancellationToken));
 
-		/// <summary>Twenty people a page; the overdue ones first.</summary>
+		/// <summary>Twenty people a page; the overdue ones first. Open: only those with a course not passed.</summary>
 		[HttpGet("/api/training/assignments/people")]
 		[ProducesResponseType(typeof(AssignmentPeoplePageDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-		public async Task<IActionResult> GetAssignmentPeople([FromQuery] string? search, [FromQuery] bool overdue = false, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Respond(await assignments.PeopleAsync(UserId, CompanyId, search, overdue, Math.Clamp(page, 1, 10_000), cancellationToken));
+		public async Task<IActionResult> GetAssignmentPeople([FromQuery] string? search, [FromQuery] bool overdue = false, [FromQuery] int page = 1, CancellationToken cancellationToken = default,
+			[FromQuery] bool open = false) =>
+			Respond(await assignments.PeopleAsync(UserId, CompanyId, search, overdue, Math.Clamp(page, 1, 10_000), cancellationToken, open));
 
 		[HttpGet("/api/training/assignments/options")]
 		[ProducesResponseType(typeof(AssignmentOptionsDto), StatusCodes.Status200OK)]

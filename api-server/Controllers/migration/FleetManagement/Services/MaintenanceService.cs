@@ -50,7 +50,7 @@ namespace api_server.FleetManagement
 				DueThisWeek = pending.Count(s => s.Due.State == ServiceDueState.Week),
 				Overdue = pending.Count(s => s.Due.State == ServiceDueState.Overdue),
 				AssetsOutOfService = await (from p in periods join o in orders on p.WorkOrderId equals o.Id select o.CompanyAssetId).Distinct().CountAsync(cancellationToken),
-				SlaRisk = await orders.CountAsync(o => o.StatusId != WorkOrderStatus.Completed && o.StatusId != WorkOrderStatus.Archived && o.DueDate != null && o.DueDate <= today, cancellationToken),
+				SlaRisk = await orders.CountAsync(WorkOrderRules.SlaRisk(today), cancellationToken),
 			};
 		}
 

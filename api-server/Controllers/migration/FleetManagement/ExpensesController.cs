@@ -21,15 +21,16 @@ namespace api_server.FleetManagement
 			mFiles = files;
 		}
 
-		/// <summary>One page. Sort: date (default, newest first), expense, category, asset, by, total, status.</summary>
+		/// <summary>One page. Show: spent (not rejected), reimbursable (approved and reimbursable). Sort: date (default, newest first), expense, category, asset, by, total, status.</summary>
 		[HttpGet("/api/fleet/expenses")]
 		[ProducesResponseType(typeof(ExpensePageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetExpenses([FromQuery] short? statusId, [FromQuery] string? search, [FromQuery] short? categoryId, [FromQuery] int? assetId,
 			[FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? sort, [FromQuery] bool descending, [FromQuery] int page = 1, [FromQuery] int pageSize = 25,
-			CancellationToken cancellationToken = default)
+			CancellationToken cancellationToken = default, [FromQuery] string? show = null)
 		{
+			if (show is not (null or "spent" or "reimbursable")) return UnknownShow();
 			var size = Math.Clamp(pageSize, 1, ExpenseLimits.PageSize);
-			var query = new ExpenseQuery(statusId, search, categoryId, assetId, from, to, sort, descending);
+			var query = new ExpenseQuery(statusId, search, categoryId, assetId, from, to, sort, descending, show);
 			return Ok(await mExpenses.ListAsync(CompanyId, query, Math.Max(page, 1), size, cancellationToken));
 		}
 
@@ -46,10 +47,15 @@ namespace api_server.FleetManagement
 		[HttpGet("/api/fleet/expenses/export")]
 		[ProducesResponseType(typeof(ExpenseExportDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> ExportExpenses([FromQuery] short? statusId, [FromQuery] string? search, [FromQuery] short? categoryId, [FromQuery] int? assetId,
-			[FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? sort, [FromQuery] bool descending, CancellationToken cancellationToken)
+			[FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? sort, [FromQuery] bool descending, CancellationToken cancellationToken,
+			[FromQuery] string? show = null)
 		{
-			return Ok(await mExpenses.ExportAsync(CompanyId, new ExpenseQuery(statusId, search, categoryId, assetId, from, to, sort, descending), cancellationToken));
+			if (show is not (null or "spent" or "reimbursable")) return UnknownShow();
+			return Ok(await mExpenses.ExportAsync(CompanyId, new ExpenseQuery(statusId, search, categoryId, assetId, from, to, sort, descending, show), cancellationToken));
 		}
+
+		private IActionResult UnknownShow() =>
+			FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
 
 		[HttpGet("/api/fleet/expenses/{id:int}")]
 		[ProducesResponseType(typeof(ExpenseDto), StatusCodes.Status200OK)]

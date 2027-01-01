@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace api_server.Inventory
 {
-	/// <summary>The filters of the register. <c>Status</c>: open (when empty), overdue, returned or all. <c>Branch</c> is a unit id or "none".</summary>
+	/// <summary>The filters of the register. <c>Status</c>: open (when empty), due-soon, overdue, returned or all. <c>Branch</c> is a unit id or "none".</summary>
 	public sealed record CheckoutQuery(string? Status, int? Person, string? Branch, string? Search);
 
 	public interface ICheckoutService
@@ -107,8 +107,10 @@ namespace api_server.Inventory
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
 			var rows = Rows(companyId);
+			var dueSoon = DueSoon(Checkouts(companyId), today).Select(c => c.Id);
 			rows = query.Status switch
 			{
+				"due-soon" => rows.Where(r => dueSoon.Contains(r.Checkout.Id)),
 				"all" => rows,
 				"returned" => rows.Where(r => r.Checkout.ReturnedDate != null),
 				"overdue" => rows.Where(r => r.Checkout.ReturnedDate == null && r.Checkout.DueDate < today),
@@ -140,10 +142,16 @@ namespace api_server.Inventory
 			};
 		}
 
+		/// <summary>Not returned and due from today to seven days ahead: the Due Within 7 Days figure and its list.</summary>
+		private static IQueryable<StockCheckout> DueSoon(IQueryable<StockCheckout> checkouts, DateOnly today)
+		{
+			var last = today.AddDays(7);
+			return checkouts.Where(c => c.ReturnedDate == null && c.DueDate >= today && c.DueDate <= last);
+		}
+
 		public async Task<CheckoutSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
-			var last = today.AddDays(7);
 			var open = Checkouts(companyId).Where(c => c.ReturnedDate == null);
 			return new CheckoutSummaryDto
 			{
@@ -151,7 +159,7 @@ namespace api_server.Inventory
 				UnitsOut = await (from c in open
 								  join p in repository.GetQueryable<StockCheckoutPart>() on c.Id equals p.CheckoutId
 								  select (long)p.Quantity * c.Quantity).SumAsync(cancellationToken),
-				DueSoon = await open.CountAsync(c => c.DueDate >= today && c.DueDate <= last, cancellationToken),
+				DueSoon = await DueSoon(Checkouts(companyId), today).CountAsync(cancellationToken),
 				Overdue = await open.CountAsync(c => c.DueDate < today, cancellationToken),
 			};
 		}

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Linq.Expressions;
 using db_model.FleetManagement;
 using exs.commons.Json;
 
@@ -16,6 +17,12 @@ namespace api_server.FleetManagement
 	/// <summary>The pure rules of maintenance orders: validation, text, the version token and reading the CSV values. No database.</summary>
 	public static class WorkOrderRules
 	{
+		public const string DueRisk = "risk";
+
+		/// <summary>The dashboard's SLA Risk: not completed, not archived, due today or earlier.</summary>
+		public static Expression<Func<FleetWorkOrder, bool>> SlaRisk(DateOnly today) =>
+			o => o.StatusId != WorkOrderStatus.Completed && o.StatusId != WorkOrderStatus.Archived && o.DueDate != null && o.DueDate <= today;
+
 		/// <summary>The category names of the CSV file, by id from 1.</summary>
 		private static readonly string[] Categories = ["Brakes", "Engine", "Transmission", "Electrical", "HVAC", "Tires", "Suspension", "Body", "Fluids", "Hydraulics", "Safety Equipment", "Other"];
 		private static readonly string[] Priorities = ["Low", "Medium", "High", "Critical"];

@@ -14,6 +14,8 @@ namespace api_server.CitizenManager
 		public string? Area { get; set; }
 		/// <summary>1 New to 6 Closed.</summary>
 		public short? Status { get; set; }
+		/// <summary>What a summary figure counts: open, urgent (open and urgent) or resolved (Resolved and later).</summary>
+		public string? Show { get; set; }
 	}
 
 	public sealed class CitizenCaseQuery : CitizenCaseFilter

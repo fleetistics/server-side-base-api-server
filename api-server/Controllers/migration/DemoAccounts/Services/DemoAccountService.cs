@@ -46,6 +46,13 @@ namespace api_server.DemoAccounts
 
 		private DateTime Now() => time.GetUtcNow().UtcDateTime;
 
+		/// <summary>The accounts the Ending within 3 days figure counts; the "ending" status lists the same.</summary>
+		private static IQueryable<DemoAccount> EndingSoon(IQueryable<DemoAccount> accounts, DateOnly today)
+		{
+			var soon = today.AddDays(EndingSoonDays);
+			return accounts.Where(d => d.StateId == DemoState.Ready && d.LastDay <= soon);
+		}
+
 		private IQueryable<DemoAccount> Own(int ownerCompanyId) => repository.GetQueryable<DemoAccount>(d => d.OwnerCompanyId == ownerCompanyId).AsNoTracking();
 
 		private static string IndustryName(string code) => DemoProfiles.Find(code)?.Label ?? code;
@@ -70,18 +77,18 @@ namespace api_server.DemoAccounts
 		{
 			var today = await calendar.TodayAsync(ownerCompanyId, cancellationToken);
 			var own = Own(ownerCompanyId);
-			var soon = today.AddDays(EndingSoonDays);
 			var result = new DemoAccountListDto
 			{
 				PageSize = PageSize,
 				Active = await own.CountAsync(d => d.StateId == DemoState.Creating || d.StateId == DemoState.Ready, cancellationToken),
-				EndingSoon = await own.CountAsync(d => d.StateId == DemoState.Ready && d.LastDay <= soon, cancellationToken),
+				EndingSoon = await EndingSoon(own, today).CountAsync(cancellationToken),
 				Expired = await own.CountAsync(d => d.StateId == DemoState.Ended, cancellationToken),
 			};
 
 			var rows = own;
 			var status = query.Status?.Trim().ToLowerInvariant();
 			if (status == "expired") rows = rows.Where(d => d.StateId == DemoState.Ended);
+			else if (status == "ending") rows = EndingSoon(rows, today);
 			else if (status != "all") rows = rows.Where(d => d.StateId == DemoState.Creating || d.StateId == DemoState.Ready);
 
 			var term = query.Search?.Trim();

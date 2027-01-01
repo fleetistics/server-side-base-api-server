@@ -17,8 +17,9 @@ namespace api_server.Inventory
 		[ProducesResponseType(typeof(StockPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetStockItems([FromQuery] string? search, [FromQuery] short? typeId, [FromQuery] short? statusId, [FromQuery] short? stateId,
 			[FromQuery] int? locationId, [FromQuery] string? branch, [FromQuery] bool attention = false, [FromQuery] bool archived = false, [FromQuery] int page = 1,
-			CancellationToken cancellationToken = default) =>
-			Ok(await stock.ListAsync(CompanyId, new StockQuery(search, typeId, statusId, stateId, locationId, branch, attention, archived), Math.Clamp(page, 1, 1_000_000), cancellationToken));
+			CancellationToken cancellationToken = default, [FromQuery] string? show = null) =>
+			show is not (null or "on-hand" or "valued") ? UnknownShow()
+				: Ok(await stock.ListAsync(CompanyId, new StockQuery(search, typeId, statusId, stateId, locationId, branch, attention, archived, show), Math.Clamp(page, 1, 1_000_000), cancellationToken));
 
 		[HttpGet("/api/inventory/stock/summary")]
 		[ProducesResponseType(typeof(StockSummaryDto), StatusCodes.Status200OK)]
@@ -27,9 +28,10 @@ namespace api_server.Inventory
 		[HttpGet("/api/inventory/stock/export")]
 		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "text/csv")]
 		public async Task<IActionResult> ExportStock([FromQuery] string? search, [FromQuery] short? typeId, [FromQuery] short? statusId, [FromQuery] short? stateId,
-			[FromQuery] int? locationId, [FromQuery] string? branch, [FromQuery] bool attention = false, [FromQuery] bool archived = false, CancellationToken cancellationToken = default) =>
-			File(await stock.ExportAsync(CompanyId, new StockQuery(search, typeId, statusId, stateId, locationId, branch, attention, archived), cancellationToken),
-				"text/csv; charset=utf-8", "stock.csv");
+			[FromQuery] int? locationId, [FromQuery] string? branch, [FromQuery] bool attention = false, [FromQuery] bool archived = false, CancellationToken cancellationToken = default, [FromQuery] string? show = null) =>
+			show is not (null or "on-hand" or "valued") ? UnknownShow()
+				: File(await stock.ExportAsync(CompanyId, new StockQuery(search, typeId, statusId, stateId, locationId, branch, attention, archived, show), cancellationToken),
+					"text/csv; charset=utf-8", "stock.csv");
 
 		[HttpGet("/api/inventory/stock/{id:int}")]
 		[ProducesResponseType(typeof(StockItemDto), StatusCodes.Status200OK)]

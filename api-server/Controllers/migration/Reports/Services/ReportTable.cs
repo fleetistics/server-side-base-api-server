@@ -7,7 +7,11 @@ namespace api_server.Reports
 	public sealed record ReportColumn(string Key, string Title, string Kind, bool Sum = false);
 
 	/// <summary>A value is a string, a number, a DateOnly, a UTC DateTime or null.</summary>
-	public sealed record ReportLine(string Id, string? Address, object?[] Values);
+	public sealed record ReportLine(string Id, string? Address, object?[] Values)
+	{
+		/// <summary>The figures that count this line.</summary>
+		public string[] Keys { get; init; } = [];
+	}
 
 	/// <summary>A whole report before search, sort and paging. One form for all nine, so those exist once.</summary>
 	public sealed class ReportTable
@@ -18,10 +22,19 @@ namespace api_server.Reports
 		public List<ReportMonthDto> Months { get; init; } = [];
 		public List<ReportNoteDto> Notes { get; init; } = [];
 
-		/// <summary>The lines that hold the term in a text value, in the asked order.</summary>
-		public List<ReportLine> Matching(string? search, string? sort, bool descending)
+		/// <summary>The key of a figure that counts every line.</summary>
+		public const string AllLines = "all";
+
+		/// <summary>The lines a figure counts; the figure's value and the filtered list both come from here.</summary>
+		public static IEnumerable<ReportLine> Of(IEnumerable<ReportLine> lines, string? key) =>
+			key is null or AllLines ? lines : lines.Where(l => l.Keys.Contains(key));
+
+		public bool Knows(string? key) => key == null || Figures.Any(f => f.Key == key);
+
+		/// <summary>The lines of the asked figure that hold the term in a text value, in the asked order.</summary>
+		public List<ReportLine> Matching(string? search, string? sort, bool descending, string? key = null)
 		{
-			IEnumerable<ReportLine> lines = Lines;
+			var lines = Of(Lines, key);
 			var term = search?.Trim();
 			if (!string.IsNullOrEmpty(term)) lines = lines.Where(l => l.Values.Any(v => v is string s && s.Contains(term, StringComparison.OrdinalIgnoreCase)));
 			var at = Columns.FindIndex(c => string.Equals(c.Key, sort, StringComparison.OrdinalIgnoreCase));
