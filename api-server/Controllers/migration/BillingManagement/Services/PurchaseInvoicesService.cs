@@ -191,6 +191,7 @@ namespace api_server.BillingManagement
 				BilledMonth = d0.BilledMonth, IssueDate = d0.IssueDate, DueDate = d0.DueDate, Total = d0.Total, PaidAmount = d0.PaidAmount, WrittenOffAmount = d0.WrittenOffAmount,
 			};
 			var item = ToItem(row, today);
+			var parts = d0.BilledMonth is { } billed ? SalesBilling.Parts(lines.Select(l => l.LineAmount).ToList(), await ClaimsAsync(id, cancellationToken), billed) : null;
 			// The seller's remit-to, not the caller's.
 			var remitTo = await RemitToReader.ReadAsync(mRepository, d0.SellerCompanyId, cancellationToken);
 			return PurchaseResult<PurchaseInvoiceDto>.Ok(new PurchaseInvoiceDto
@@ -201,9 +202,20 @@ namespace api_server.BillingManagement
 				BuyerName = d0.BuyerName ?? h.LiveName, BuyerAddress = d0.BuyerAddress, BuyerContactName = d0.BuyerContactName, BuyerContactEmail = d0.BuyerContactEmail, PaymentTermName = h.TermName,
 				TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, DiscountPercent = d0.DiscountPercent ?? 0m, DiscountAmount = d0.DiscountAmount ?? 0m, ShippingCost = d0.ShippingCost ?? 0m, ShipToAddress = d0.ShipToAddress,
 				TaxAmount = d0.TaxAmount, CustomerNotes = d0.CustomerNote, PaidAmount = d0.PaidAmount, WrittenOffAmount = d0.WrittenOffAmount,
-				Lines = lines.Select(l => new PurchaseLineDto { Id = l.Id, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false }).ToList(),
+				Lines = lines.Select((l, i) => new PurchaseInvoiceLineDto { Part = parts?[i], Id = l.Id, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false }).ToList(),
 				Payments = payments,
 			});
+		}
+
+		private async Task<List<SalesBilling.Claim>> ClaimsAsync(int invoiceId, CancellationToken cancellationToken)
+		{
+			var months = await (from m in mRepository.GetQueryable<BillingRecurringChargeMonth>(m => m.InvoiceId == invoiceId).AsNoTracking()
+								join c in mRepository.GetQueryable<BillingRecurringCharge>().AsNoTracking() on m.ChargeId equals c.Id
+								select new { m.ChargeId, m.Month, c.MonthlyAmount }).ToListAsync(cancellationToken);
+			var firstDays = await mRepository.GetQueryable<BillingRecurringFirstDays>(f => f.InvoiceId == invoiceId).AsNoTracking()
+				.Select(f => new { f.ChargeId, f.FromDate, f.Amount }).ToListAsync(cancellationToken);
+			return months.Select(m => new SalesBilling.Claim(m.ChargeId, m.Month, m.MonthlyAmount, false))
+				.Concat(firstDays.Select(f => new SalesBilling.Claim(f.ChargeId, f.FromDate, f.Amount, true))).ToList();
 		}
 
 		private readonly IRepository mRepository;

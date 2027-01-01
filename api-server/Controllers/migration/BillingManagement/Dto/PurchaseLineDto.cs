@@ -14,6 +14,12 @@
 		public required bool IsRecurring { get; set; }
 	}
 
+	/// <summary>An invoice line. Part: adjustment or monthly on a recurring invoice whose lines are known; else null.</summary>
+	public class PurchaseInvoiceLineDto : PurchaseLineDto
+	{
+		public string? Part { get; set; }
+	}
+
 	/// <summary>An order line as its buyer follows it. Kind: hardware, service, plan, other.</summary>
 	public class PurchaseOrderLineDto : PurchaseLineDto
 	{

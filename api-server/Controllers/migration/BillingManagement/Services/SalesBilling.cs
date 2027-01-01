@@ -55,7 +55,7 @@ namespace api_server.BillingManagement
 				""").ToListAsync(cancellationToken);
 		}
 
-		/// <summary>One line per due item, by charge and then by date, each at its exact amount. <paramref name="month"/> is the run's month.</summary>
+		/// <summary>One line per due item, by charge and then by date, each at its exact amount. <paramref name="month"/> is the run's month. <see cref="Parts"/> relies on this order: keep both the same.</summary>
 		public static List<Line> Lines(IReadOnlyDictionary<int, BillingRecurringCharge> charges, IEnumerable<Due> due, DateOnly month) =>
 			due.OrderBy(d => d.ChargeId).ThenBy(d => d.From).Select((item, i) =>
 			{
@@ -74,6 +74,24 @@ namespace api_server.BillingManagement
 					Unit = "month", Quantity = 1m, UnitPrice = amount, LineAmount = amount, IsRecurring = false,
 				}, item, to, late);
 			}).ToList();
+
+		/// <summary>What an invoice of a monthly run took from one charge: a month at the monthly amount, or the days before the first full month.</summary>
+		public sealed record Claim(int ChargeId, DateOnly From, decimal Amount, bool IsFirstDays);
+
+		public const string PartAdjustment = "adjustment";
+		public const string PartMonthly = "monthly";
+
+		/// <summary>
+		/// The part of each line of a recurring invoice (<paramref name="amounts"/> by position): first days and months before <paramref name="billedMonth"/> are adjustments. Lines do not store their
+		/// charge, so they are matched by position to the claims in the order of <see cref="Lines"/> (charge, then date): keep both the same. Null when they do not match exactly, for example after an
+		/// edit of the draft or a void, which frees the claims.
+		/// </summary>
+		public static List<string>? Parts(IReadOnlyList<decimal> amounts, IEnumerable<Claim> claims, DateOnly billedMonth)
+		{
+			var ordered = claims.OrderBy(c => c.ChargeId).ThenBy(c => c.From).ToList();
+			if (ordered.Count != amounts.Count || ordered.Where((c, i) => c.Amount != amounts[i]).Any()) return null;
+			return ordered.Select(c => c.IsFirstDays || c.From < billedMonth ? PartAdjustment : PartMonthly).ToList();
+		}
 
 		public static string Describe(BillingRecurringCharge c) =>
 			$"{c.Quantity:0.##} × {c.Unit}" + (c.Unit.Trim().EndsWith("/yr", StringComparison.OrdinalIgnoreCase) ? ", 1/12 of yearly" : "");
