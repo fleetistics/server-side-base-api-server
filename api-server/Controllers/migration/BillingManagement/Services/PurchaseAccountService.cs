@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using api_server.CompanySettings;
 using db_model.AccountManagement;
@@ -138,9 +138,7 @@ namespace api_server.BillingManagement
 			var orders = documents.Where(PurchaseRules.OrderVisible);
 			var invoices = documents.Where(PurchaseRules.InvoiceVisible);
 
-			// Customer since: the contact link's day in the seller's zone, the first order and the first visible invoice.
-			var linked = await mRepository.GetQueryable<CompanyContact>(l => l.OwnerCompanyId == sellerId && l.ContactCompanyId == companyId).AsNoTracking().Select(l => (DateTime?)l.CreationDate).MinAsync(cancellationToken);
-			var since = new[] { linked is { } at ? CompanyToday.DateOf(zone, at) : (DateOnly?)null, await orders.Select(d => (DateOnly?)d.IssueDate).MinAsync(cancellationToken), await invoices.Select(d => (DateOnly?)d.IssueDate).MinAsync(cancellationToken) }.Min();
+			var since = (await CustomerSince.ReadAsync(mRepository, sellerId, zone, [companyId], cancellationToken)).TryGetValue(companyId, out var day) ? day : (DateOnly?)null;
 
 			// The contact of the newest order or invoice: an issued invoice keeps its own copy, an order names a user.
 			var newest = new[]
