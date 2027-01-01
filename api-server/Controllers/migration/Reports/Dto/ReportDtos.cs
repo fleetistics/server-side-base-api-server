@@ -55,16 +55,6 @@ namespace api_server.Reports
 		public string? Address { get; set; }
 	}
 
-	public class ReportMonthDto
-	{
-		/// <summary>The first day of the month.</summary>
-		public DateOnly Month { get; set; }
-		public decimal Maintenance { get; set; }
-		public decimal Fuel { get; set; }
-		public decimal Other { get; set; }
-		public decimal Total { get; set; }
-	}
-
 	public class ReportTableDto
 	{
 		public List<ReportColumnDto> Columns { get; set; } = [];
@@ -73,8 +63,6 @@ namespace api_server.Reports
 		public List<ReportCellDto> Totals { get; set; } = [];
 		/// <summary>Over the whole report, the search aside.</summary>
 		public List<ReportFigureDto> Figures { get; set; } = [];
-		/// <summary>Cost of ownership only.</summary>
-		public List<ReportMonthDto> Months { get; set; } = [];
 		public List<ReportNoteDto> Notes { get; set; } = [];
 		public int Total { get; set; }
 		public int TotalMatching { get; set; }

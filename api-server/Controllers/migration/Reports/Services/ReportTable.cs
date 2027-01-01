@@ -13,13 +13,12 @@ namespace api_server.Reports
 		public string[] Keys { get; init; } = [];
 	}
 
-	/// <summary>A whole report before search, sort and paging. One form for all nine, so those exist once.</summary>
+	/// <summary>A whole report before search, sort and paging. One form for all of them, so those exist once.</summary>
 	public sealed class ReportTable
 	{
 		public required List<ReportColumn> Columns { get; init; }
 		public required List<ReportLine> Lines { get; init; }
 		public List<ReportFigureDto> Figures { get; init; } = [];
-		public List<ReportMonthDto> Months { get; init; } = [];
 		public List<ReportNoteDto> Notes { get; init; } = [];
 
 		/// <summary>The key of a figure that counts every line.</summary>
