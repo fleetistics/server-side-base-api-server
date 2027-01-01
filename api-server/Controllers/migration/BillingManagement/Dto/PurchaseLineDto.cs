@@ -1,4 +1,4 @@
-namespace api_server.BillingManagement
+﻿namespace api_server.BillingManagement
 {
 	/// <summary>A document line as the print view shows it.</summary>
 	public class PurchaseLineDto
@@ -12,5 +12,19 @@ namespace api_server.BillingManagement
 		public required decimal UnitPrice { get; set; }
 		public required decimal LineAmount { get; set; }
 		public required bool IsRecurring { get; set; }
+	}
+
+	/// <summary>An order line as its buyer follows it. Kind: hardware, service, plan, other.</summary>
+	public class PurchaseOrderLineDto : PurchaseLineDto
+	{
+		public required string Kind { get; set; }
+		public DateOnly? ShippedDate { get; set; }
+		public string? Carrier { get; set; }
+		public string? TrackingNumber { get; set; }
+		public DateOnly? DeliveredDate { get; set; }
+		public DateOnly? DoneDate { get; set; }
+		public DateOnly? BillingStartDate { get; set; }
+		/// <summary>The first month that is no longer charged.</summary>
+		public DateOnly? StoppedFrom { get; set; }
 	}
 }

@@ -25,5 +25,10 @@ namespace api_server.BillingManagement
 		/// <summary>The order made from this quote, when there is one.</summary>
 		public int? OrderId { get; set; }
 		public string? OrderNumber { get; set; }
+		/// <summary>Number of lines, and the sum of their quantities.</summary>
+		public int LineCount { get; set; }
+		public decimal Units { get; set; }
+		/// <summary>A signature is stored for the quote.</summary>
+		public bool IsSigned { get; set; }
 	}
 }

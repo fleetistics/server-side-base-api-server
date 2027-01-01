@@ -55,11 +55,13 @@ namespace api_server.BillingManagement
 				_ => null,
 			};
 			var signedCopy = signature == null ? null : SalesContent.Read<SalesSignedCopy>(signature.Content);
+			var lineIds = mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == doc.Id && !l.IsRecurring).Select(l => l.Id);
+			var hasHardware = await mRepository.GetQueryable<BillingSalesLine>(s => lineIds.Contains(s.LineId) && s.CategoryId == ProductCategory.Hardware).AsNoTracking().AnyAsync(cancellationToken);
 			return SalesResult<SalesSigningDto>.Ok(new SalesSigningDto
 			{
 				// After signing the screen shows what was signed, from the stored copy only.
 				Quote = signedCopy?.Quote ?? SalesContent.Read<SalesSnapshot>(revision.Content),
-				State = state, Version = DocumentRules.VersionOf(doc.LatestUpdate), CanSign = whyNot == null, WhyNot = whyNot,
+				HasHardware = hasHardware, State = state, Version = DocumentRules.VersionOf(doc.LatestUpdate), CanSign = whyNot == null, WhyNot = whyNot,
 				Changes = SalesContent.Read<List<string>>(revision.Changes), Message = revision.Message,
 				Signature = signature == null ? null : new SalesSignatureDto
 				{

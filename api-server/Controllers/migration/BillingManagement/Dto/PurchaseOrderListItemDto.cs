@@ -15,5 +15,11 @@ namespace api_server.BillingManagement
 		public required decimal RecurringMonthly { get; set; }
 		public int? InvoiceId { get; set; }
 		public string? InvoiceNumber { get; set; }
+		/// <summary>The order comes from a signed sales quote: it has progress to follow.</summary>
+		public required bool IsSalesOrder { get; set; }
+		/// <summary>What was ordered, in line order.</summary>
+		public required List<PurchaseItemDto> Items { get; set; }
+		/// <summary>Of an open sales order: delivered when all its hardware is, else shipped when all is, else empty.</summary>
+		public string? Stage { get; set; }
 	}
 }

@@ -340,6 +340,8 @@ namespace api_server.BillingManagement
 	public class SalesSigningDto
 	{
 		public required SalesSnapshot Quote { get; set; }
+		/// <summary>The quote has devices: plans start after their delivery, not after signing. Not part of the signed content.</summary>
+		public required bool HasHardware { get; set; }
 		/// <summary>sent, expired, accepted, declined or withdrawn.</summary>
 		public required string State { get; set; }
 		/// <summary>The token sign sends back.</summary>

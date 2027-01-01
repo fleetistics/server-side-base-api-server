@@ -27,5 +27,12 @@ namespace api_server.BillingManagement
 		public int? InvoiceId { get; set; }
 		public string? InvoiceNumber { get; set; }
 		public required List<QuoteLineDto> Lines { get; set; }
+		/// <summary>The creator of the source quote for a sales order (a signed order is written by the signer), else of the order.</summary>
+		public string? PreparedByName { get; set; }
+		/// <summary>The stored signature of the source quote, with the terms that were agreed.</summary>
+		public string? SignedByName { get; set; }
+		public DateTime? SignedAt { get; set; }
+		public string? TermsTitle { get; set; }
+		public string? TermsVersion { get; set; }
 	}
 }

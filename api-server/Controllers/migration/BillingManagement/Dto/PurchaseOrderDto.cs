@@ -16,6 +16,10 @@ namespace api_server.BillingManagement
 		public required string PaymentTermName { get; set; }
 		public string? CustomerNotes { get; set; }
 		public DateTime? ClosedAt { get; set; }
-		public required List<PurchaseLineDto> Lines { get; set; }
+		public required List<PurchaseOrderLineDto> Lines { get; set; }
+		/// <summary>The seller's today: progress is judged by it.</summary>
+		public required DateOnly Today { get; set; }
+		/// <summary>All issued invoices of the order, newest first.</summary>
+		public required List<PurchaseInvoiceListItemDto> Invoices { get; set; }
 	}
 }
