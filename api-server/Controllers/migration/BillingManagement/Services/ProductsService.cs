@@ -20,13 +20,16 @@ namespace api_server.BillingManagement
 
 		/// <summary>NoCompany, ProductNotFound (also another company's product), ProductChanged, VendorNotFound or SkuTaken on failure.</summary>
 		Task<BillingManagementResult<ProductDto>> UpdateAsync(int companyId, int userId, int id, ProductPutDto request, CancellationToken cancellationToken);
+
+		/// <summary>Adds the good rows of a CSV file in one transaction and names the others; never changes a product. NoCompany, or SkuTaken when someone took a SKU meanwhile: nothing is saved then.</summary>
+		Task<BillingManagementResult<ProductImportResultDto>> ImportAsync(int companyId, int userId, ProductImportDto request, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
 	/// The seller company's product catalog. A product and its tiers are written in one transaction; the tiers are replaced as a whole. Nothing deletes a product, and nothing runs outside a request.
 	/// An update must carry the Version (exact LatestUpdate ticks) the client loaded: any different value answers ProductChanged. A tier-only change still updates the product row so the token moves.
 	/// </summary>
-	public sealed class ProductsService : IProductsService
+	public sealed partial class ProductsService : IProductsService
 	{
 		public ProductsService(IRepository repository, TimeProvider time)
 		{
@@ -81,10 +84,7 @@ namespace api_server.BillingManagement
 				{
 					db.ChangeTracker.Clear();
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-					var row = new Product { SellerCompanyId = companyId, CreationDate = mTime.GetUtcNow().UtcDateTime };
-					Apply(row, request);
-					row.Sku = request.Sku!.Trim().ToUpperInvariant();
-					row.Tiers = NewTiers(request);
+					var row = NewProduct(companyId, request);
 					mRepository.Create(row);
 					await mRepository.SaveAsync(cancellationToken);
 					await transaction.CommitAsync(cancellationToken);
@@ -177,10 +177,23 @@ namespace api_server.BillingManagement
 			(d.Tiers ?? []).Select(t => new PriceTier { PricingUnitId = t.PricingUnitId, FromQty = t.FromQty, ToQty = t.ToQty, WholesalePrice = t.WholesalePrice, RetailPrice = t.RetailPrice }).ToList();
 
 		/// <summary>One query: a Contacts company link the caller can see (company-wide, or private to the caller) whose company has type Vendor.</summary>
-		private async Task<bool> IsVisibleVendorAsync(int companyId, int userId, int vendorId, CancellationToken cancellationToken) =>
-			await (from c in mRepository.GetQueryable<CompanyContact>(c => c.OwnerCompanyId == companyId && c.ContactCompanyId == vendorId && (c.OwnerUserId == null || c.OwnerUserId == userId)).AsNoTracking()
-				   join i in mRepository.GetQueryable<CompanyInfo>(i => i.TypeId == CompanyType.Vendor).AsNoTracking() on c.ContactCompanyId equals i.CompanyId
-				   select c).AnyAsync(cancellationToken);
+		private Task<bool> IsVisibleVendorAsync(int companyId, int userId, int vendorId, CancellationToken cancellationToken) =>
+			VisibleVendors(companyId, userId).Where(c => c.ContactCompanyId == vendorId).AnyAsync(cancellationToken);
+
+		private IQueryable<CompanyContact> VisibleVendors(int companyId, int userId) =>
+			from c in mRepository.GetQueryable<CompanyContact>(c => c.OwnerCompanyId == companyId && (c.OwnerUserId == null || c.OwnerUserId == userId)).AsNoTracking()
+			join i in mRepository.GetQueryable<CompanyInfo>(i => i.TypeId == CompanyType.Vendor).AsNoTracking() on c.ContactCompanyId equals i.CompanyId
+			select c;
+
+		/// <summary>The row of a new product with its tiers. Shared by the add and the import.</summary>
+		private Product NewProduct(int companyId, ProductCreateDto request)
+		{
+			var row = new Product { SellerCompanyId = companyId, CreationDate = mTime.GetUtcNow().UtcDateTime };
+			Apply(row, request);
+			row.Sku = request.Sku!.Trim().ToUpperInvariant();
+			row.Tiers = NewTiers(request);
+			return row;
+		}
 
 		private async Task<ProductDto> ToDtoAsync(Product row, CancellationToken cancellationToken)
 		{
