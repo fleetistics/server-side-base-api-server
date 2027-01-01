@@ -22,7 +22,7 @@ namespace api_server.FleetManagement
 
 	public sealed record ExpenseResult(ExpenseOutcome Outcome, ExpenseDto? Value = null, string? Field = null, string? Message = null);
 
-	public sealed record ExpenseQuery(short? StatusId, string? Search, short? CategoryId, int? AssetId, DateOnly? From, DateOnly? To, string? Sort, bool Descending);
+	public sealed record ExpenseQuery(short? StatusId, string? Search, short? CategoryId, int? AssetId, DateOnly? From, DateOnly? To, string? Sort, bool Descending, string? Show = null);
 
 	public interface IExpensesService
 	{
@@ -82,8 +82,22 @@ namespace api_server.FleetManagement
 			return rows;
 		}
 
+		private sealed class Valued
+		{
+			public short CategoryId { get; init; }
+			public decimal Value { get; init; }
+		}
+
 		private static IQueryable<Joined> InStatus(IQueryable<Joined> rows, short? statusId) =>
 			statusId is { } status ? rows.Where(r => r.Expense.StatusId == status) : rows;
+
+		/// <summary>The expenses a summary figure adds up; the list filters by the same condition.</summary>
+		private static IQueryable<Joined> Shown(IQueryable<Joined> rows, string? show) => show switch
+		{
+			"spent" => rows.Where(r => r.Expense.StatusId != ExpenseStatus.Rejected),
+			"reimbursable" => rows.Where(r => r.Expense.StatusId == ExpenseStatus.Approved && r.Expense.IsReimbursable),
+			_ => rows,
+		};
 
 		private IQueryable<Joined> Sort(IQueryable<Joined> rows, string? sort, bool descending)
 		{
@@ -136,7 +150,7 @@ namespace api_server.FleetManagement
 
 		public async Task<ExpensePageDto> ListAsync(int companyId, ExpenseQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
-			var rows = InStatus(Matching(companyId, query), query.StatusId);
+			var rows = InStatus(Shown(Matching(companyId, query), query.Show), query.StatusId);
 			var total = await rows.CountAsync(cancellationToken);
 			var items = await ToRowsAsync(Sort(rows, query.Sort, query.Descending).Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue)).Take(pageSize),
 				query.AssetId, cancellationToken);
@@ -144,7 +158,7 @@ namespace api_server.FleetManagement
 		}
 
 		public async Task<ExpenseExportDto> ExportAsync(int companyId, ExpenseQuery query, CancellationToken cancellationToken) =>
-			new() { Items = await ToRowsAsync(Sort(InStatus(Matching(companyId, query), query.StatusId), query.Sort, query.Descending), query.AssetId, cancellationToken) };
+			new() { Items = await ToRowsAsync(Sort(InStatus(Shown(Matching(companyId, query), query.Show), query.StatusId), query.Sort, query.Descending), query.AssetId, cancellationToken) };
 
 		public async Task<ExpenseSummaryDto> SummaryAsync(int companyId, ExpenseQuery query, CancellationToken cancellationToken)
 		{
@@ -159,24 +173,24 @@ namespace api_server.FleetManagement
 
 			// With an asset filter an expense counts with its share for that asset.
 			var matching = Matching(companyId, query);
-			var values = query.AssetId is { } asset
-				? from r in matching
+			IQueryable<Valued> Values(IQueryable<Joined> rows) => query.AssetId is { } asset
+				? from r in rows
 				  join l in Links().Where(l => l.CompanyAssetId == asset) on r.Expense.Id equals l.ExpenseId
-				  select new { r.Expense.CategoryId, r.Expense.StatusId, r.Expense.IsReimbursable, Value = l.Share }
-				: matching.Select(r => new { r.Expense.CategoryId, r.Expense.StatusId, r.Expense.IsReimbursable, Value = r.Expense.Total });
-			var groups = await values.GroupBy(v => new { v.CategoryId, v.StatusId, v.IsReimbursable })
-				.Select(g => new { g.Key.CategoryId, g.Key.StatusId, g.Key.IsReimbursable, Count = g.Count(), Total = g.Sum(v => v.Value) })
+				  select new Valued { CategoryId = r.Expense.CategoryId, Value = l.Share }
+				: rows.Select(r => new Valued { CategoryId = r.Expense.CategoryId, Value = r.Expense.Total });
+			var spent = await Values(Shown(matching, "spent")).GroupBy(v => v.CategoryId)
+				.Select(g => new { CategoryId = g.Key, Count = g.Count(), Total = g.Sum(v => v.Value) })
 				.ToListAsync(cancellationToken);
-			var spent = groups.Where(g => g.StatusId != ExpenseStatus.Rejected).ToList();
+			var reimbursable = await Values(Shown(matching, "reimbursable")).SumAsync(v => v.Value, cancellationToken);
 			return new ExpenseSummaryDto
 			{
 				MonthTotal = month,
 				AwaitingCount = awaiting?.Count ?? 0,
 				AwaitingTotal = awaiting?.Total ?? 0,
-				ReimbursableApproved = groups.Where(g => g.StatusId == ExpenseStatus.Approved && g.IsReimbursable).Sum(g => g.Total),
+				ReimbursableApproved = reimbursable,
 				Spend = spent.Sum(g => g.Total),
 				SpendCount = spent.Sum(g => g.Count),
-				Categories = spent.GroupBy(g => g.CategoryId).Select(g => new ExpenseCategorySumDto { CategoryId = g.Key, Total = g.Sum(x => x.Total) })
+				Categories = spent.Select(g => new ExpenseCategorySumDto { CategoryId = g.CategoryId, Total = g.Total })
 					.OrderByDescending(c => c.Total).ThenBy(c => c.CategoryId).ToList(),
 			};
 		}

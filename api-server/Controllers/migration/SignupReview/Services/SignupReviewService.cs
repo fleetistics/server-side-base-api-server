@@ -132,7 +132,7 @@ namespace api_server.SignupReview
 		public async Task<SignupResult<SignupListDto>> ListAsync(int callerId, SignupQuery query, CancellationToken cancellationToken)
 		{
 			var status = string.IsNullOrEmpty(query.Status) ? "open" : query.Status;
-			if (status is not ("open" or "approved" or "blocked" or "all")) return SignupResult<SignupListDto>.Invalid("Status", "Status must be open, approved, blocked or all.");
+			if (status is not ("open" or "flagged" or "approved" or "blocked" or "all")) return SignupResult<SignupListDto>.Invalid("Status", "Status must be open, flagged, approved, blocked or all.");
 			if (query.Page is < 1 or > 10000) return SignupResult<SignupListDto>.Invalid("Page", "Page must be between 1 and 10000.");
 
 			var start = await StartAsync(cancellationToken);
@@ -142,8 +142,11 @@ namespace api_server.SignupReview
 			var operators = await OperatorCompaniesAsync(cancellationToken);
 			var flags = Flags(entries, await DomainsAsync(cancellationToken));
 
+			// The Flagged figure and the list of that status.
+			bool IsFlagged(Entry e) => e.ReviewStatusId == SignupReviewStatus.Pending && flags[e.Id].Count > 0;
 			IEnumerable<Entry> matching = status switch
 			{
+				"flagged" => entries.Where(IsFlagged),
 				"open" => entries.Where(e => e.ReviewStatusId == SignupReviewStatus.Pending),
 				"approved" => entries.Where(e => e.ReviewStatusId == SignupReviewStatus.Approved),
 				"blocked" => entries.Where(e => e.ReviewStatusId == SignupReviewStatus.Blocked),
@@ -163,7 +166,7 @@ namespace api_server.SignupReview
 				Items = page.Select(e => Row(e, callerId, IsOperator(e, operators, memberships), memberships[e.Id], flags[e.Id], first.GetValueOrDefault(e.Id))).ToList(),
 				TotalMatching = found.Count, PageSize = PageSize, Total = entries.Count,
 				Awaiting = entries.Count(e => e.ReviewStatusId == SignupReviewStatus.Pending),
-				Flagged = entries.Count(e => e.ReviewStatusId == SignupReviewStatus.Pending && flags[e.Id].Count > 0),
+				Flagged = entries.Count(IsFlagged),
 				Approved = entries.Count(e => e.ReviewStatusId == SignupReviewStatus.Approved),
 				Blocked = entries.Count(e => e.ReviewStatusId == SignupReviewStatus.Blocked),
 				StartDate = Utc(start?.StartDate), AccessTokenMinutes = jwt.Value.AccessTokenMinutes,

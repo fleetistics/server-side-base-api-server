@@ -16,7 +16,7 @@ using Microsoft.EntityFrameworkCore;
 namespace api_server.Inventory
 {
 	/// <summary>The filters of the order list. <c>Branch</c> is a unit id or "none".</summary>
-	public sealed record VendorOrderQuery(string? Search, short? Status, string? Branch);
+	public sealed record VendorOrderQuery(string? Search, short? Status, string? Branch, string? Show = null);
 
 	public interface IVendorOrderService
 	{
@@ -48,9 +48,17 @@ namespace api_server.Inventory
 
 		private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+		/// <summary>The orders the Open and Total Value figures count; the list filters by the same condition.</summary>
+		private static IQueryable<VendorOrder> Shown(IQueryable<VendorOrder> orders, string? show) => show switch
+		{
+			"open" => orders.Where(o => o.StatusId == VendorOrderStatus.Pending || o.StatusId == VendorOrderStatus.Issued),
+			"active" => orders.Where(o => o.StatusId != VendorOrderStatus.Archived && o.StatusId != VendorOrderStatus.Cancelled),
+			_ => orders,
+		};
+
 		private IQueryable<VendorOrder> Filtered(int companyId, VendorOrderQuery query)
 		{
-			var orders = Orders(companyId);
+			var orders = Shown(Orders(companyId), query.Show);
 			if (query.Status is { } status) orders = orders.Where(o => o.StatusId == status);
 			if (query.Branch == "none") orders = orders.Where(o => o.OrgUnitId == null);
 			else if (int.TryParse(query.Branch, NumberStyles.None, CultureInfo.InvariantCulture, out var branch)) orders = orders.Where(o => o.OrgUnitId == branch);
@@ -99,9 +107,9 @@ namespace api_server.Inventory
 			return new VendorOrderSummaryDto
 			{
 				Total = await orders.CountAsync(cancellationToken),
-				Open = await orders.CountAsync(o => o.StatusId == VendorOrderStatus.Pending || o.StatusId == VendorOrderStatus.Issued, cancellationToken),
+				Open = await Shown(orders, "open").CountAsync(cancellationToken),
 				Received = await orders.CountAsync(o => o.StatusId == VendorOrderStatus.Received, cancellationToken),
-				TotalValue = await orders.Where(o => o.StatusId != VendorOrderStatus.Archived && o.StatusId != VendorOrderStatus.Cancelled).SumAsync(o => o.Total, cancellationToken),
+				TotalValue = await Shown(orders, "active").SumAsync(o => o.Total, cancellationToken),
 			};
 		}
 

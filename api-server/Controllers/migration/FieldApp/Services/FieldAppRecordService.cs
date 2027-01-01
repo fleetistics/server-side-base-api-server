@@ -49,13 +49,16 @@ namespace api_server.FieldApp
 			repository.GetQueryable<UserMessage>(m => m.CompanyId == companyId && m.CategoryId == UserMessageCategory.MissionMessage && m.StatusId == UserMessageStatus.Active
 				&& (m.ToUserId == null || m.ToUserId == userId || m.UserId == userId)).AsNoTracking();
 
+		/// <summary>The alerts the Open alerts figure counts; the records list filters by the same condition.</summary>
+		private static IQueryable<UserEmergencyAlert> Active(IQueryable<UserEmergencyAlert> alerts) => alerts.Where(a => a.StatusId == UserEmergencyAlertStatus.Active);
+
 		private async Task<TimeZoneInfo> ZoneAsync(int companyId, CancellationToken cancellationToken) =>
 			AuditLogRules.ZoneOf(await settings.GetTimeZoneIdAsync(companyId, cancellationToken));
 
 		private DateOnly TodayIn(TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
 
 		/// <summary>The records that pass the filters, of one source or both, as one query.</summary>
-		private IQueryable<Key> Keys(int companyId, int userId, string? type, string? q, DateTime? from, DateTime? until)
+		private IQueryable<Key> Keys(int companyId, int userId, string? type, string? q, DateTime? from, DateTime? until, bool activeOnly)
 		{
 			var sources = new List<IQueryable<Key>>();
 			IQueryable<int>? people = null;
@@ -69,12 +72,14 @@ namespace api_server.FieldApp
 			if (type != FieldAppRecordType.Update)
 			{
 				var rows = Alerts(companyId);
+				if (activeOnly) rows = Active(rows);
 				if (from is { } start) rows = rows.Where(a => a.CreatedDate >= start);
 				if (until is { } end) rows = rows.Where(a => a.CreatedDate < end);
 				if (people != null) rows = rows.Where(a => people.Contains(a.UserId));
 				sources.Add(rows.Select(a => new Key { Type = AlertKey, Id = a.Id, Date = a.CreatedDate }));
 			}
-			if (type != FieldAppRecordType.Alert)
+			// Only an alert can be active, so that filter leaves no updates.
+			if (type != FieldAppRecordType.Alert && !activeOnly)
 			{
 				var rows = Updates(companyId, userId);
 				if (from is { } start) rows = rows.Where(m => m.Date >= start);
@@ -82,6 +87,7 @@ namespace api_server.FieldApp
 				if (people != null) rows = rows.Where(m => people.Contains(m.UserId) || EF.Functions.ILike(EF.Functions.Collate(m.Message, "default"), like!, "\\"));
 				sources.Add(rows.Select(m => new Key { Type = UpdateKey, Id = m.Id, Date = m.Date }));
 			}
+			if (sources.Count == 0) return Alerts(companyId).Where(a => false).Select(a => new Key { Type = AlertKey, Id = a.Id, Date = a.CreatedDate });
 			return sources.Count == 1 ? sources[0] : sources[0].Concat(sources[1]);
 		}
 
@@ -90,7 +96,7 @@ namespace api_server.FieldApp
 			DateTime? from = query.From is { } first ? AuditLogRules.StartOfDayUtc(first, zone) : null;
 			// Both days are included.
 			DateTime? until = query.To is { } last && last < DateOnly.MaxValue ? AuditLogRules.StartOfDayUtc(last.AddDays(1), zone) : null;
-			return Keys(companyId, userId, query.Type, query.Q, from, until);
+			return Keys(companyId, userId, query.Type, query.Q, from, until, query.Status == FieldAppRecordQuery.ActiveStatus);
 		}
 
 		private static IQueryable<Key> Newest(IQueryable<Key> keys) => keys.OrderByDescending(k => k.Date).ThenBy(k => k.Type).ThenBy(k => k.Id);
@@ -235,7 +241,7 @@ namespace api_server.FieldApp
 
 		public async Task<FieldAppFiguresDto> FiguresAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var active = Alerts(companyId).Where(a => a.StatusId == UserEmergencyAlertStatus.Active);
+			var active = Active(Alerts(companyId));
 			var acknowledged = repository.GetQueryable<FieldAlertAcknowledgement>().AsNoTracking();
 			var zone = await ZoneAsync(companyId, cancellationToken);
 			var today = new FieldAppRecordQuery(null, null, TodayIn(zone), TodayIn(zone));

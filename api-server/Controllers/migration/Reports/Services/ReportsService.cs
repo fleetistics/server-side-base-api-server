@@ -88,7 +88,8 @@ namespace api_server.Reports
 			var built = await BuildAsync(companyId, report, query, cancellationToken);
 			if (built.Outcome != ReportOutcome.Done) return new(built.Outcome, Errors: built.Errors);
 			var (frame, period, table) = built.Value!;
-			var lines = table.Matching(query.Search, query.Sort, query.Descending);
+			if (!table.Knows(query.Filter)) return Invalid<ReportTableDto>("Filter", "This report has no such filter.");
+			var lines = table.Matching(query.Search, query.Sort, query.Descending, query.Filter);
 			if (all && lines.Count > PrintMaxRows) return new(ReportOutcome.TooManyRows, Message: $"Print shows at most {PrintMaxRows:N0} rows. Choose a shorter period or a narrower search.");
 			var page = all ? lines : lines.Skip((query.Page - 1) * PageSize).Take(PageSize).ToList();
 			return new(ReportOutcome.Done, new ReportTableDto
@@ -104,11 +105,16 @@ namespace api_server.Reports
 		{
 			var built = await BuildAsync(companyId, report, query, cancellationToken);
 			if (built.Outcome != ReportOutcome.Done) return new(built.Outcome, Errors: built.Errors);
-			var lines = built.Value!.Table.Matching(query.Search, query.Sort, query.Descending);
+			if (!built.Value!.Table.Knows(query.Filter)) return Invalid<byte[]>("Filter", "This report has no such filter.");
+			var lines = built.Value.Table.Matching(query.Search, query.Sort, query.Descending, query.Filter);
 			if (lines.Count > ExportMaxRows) return new(ReportOutcome.TooManyRows, Message: "Choose a shorter period or a narrower search.");
 			return new(ReportOutcome.Done, built.Value.Table.Csv(lines, built.Value.Frame.Zone));
 		}
 
 		private static ReportFigureDto Figure(string label, decimal value, string kind = "number", string? address = null) => new() { Label = label, Value = value, Kind = kind, Address = address };
+
+		/// <summary>A figure that counts lines of the table.</summary>
+		private static ReportFigureDto Figure(string label, List<ReportLine> lines, string key) =>
+			new() { Label = label, Value = ReportTable.Of(lines, key).Count(), Kind = "number", Key = key };
 	}
 }

@@ -1,4 +1,5 @@
 using api_server.Assets;
+using api_server.CompanySettings;
 using api_server.FleetAssets;
 using api_server.Notifications;
 using api_server.OrgStructure;
@@ -50,7 +51,7 @@ namespace api_server.FleetManagement
 	public sealed record WorkOrderResult(WorkOrderOutcome Outcome, WorkOrderDto? Value = null, string? Detail = null);
 
 	public sealed record OpenWorkOrder(int Id, int Number, string AssetCode, string Title, short StatusId, short PriorityId, string? AssigneeName, DateOnly? DueDate, DateTime CreationDate, bool IsOutOfService);
-	public sealed record WorkOrderQuery(string? Search, short? StatusId, string? Sort, bool Descending, short? PriorityId = null);
+	public sealed record WorkOrderQuery(string? Search, short? StatusId, string? Sort, bool Descending, short? PriorityId = null, string? Due = null);
 
 	public interface IWorkOrdersService
 	{
@@ -90,9 +91,10 @@ namespace api_server.FleetManagement
 
 	public sealed partial class WorkOrdersService : IWorkOrdersService
 	{
-		public WorkOrdersService(IRepository repository, IOrgAssignmentsService assignments, IFleetAssetsService fleetAssets, TimeProvider time)
+		public WorkOrdersService(IRepository repository, IOrgAssignmentsService assignments, IFleetAssetsService fleetAssets, TimeProvider time, ICompanySettingsService settings)
 		{
 			mRepository = repository;
+			mSettings = settings;
 			mAssignments = assignments;
 			mFleetAssets = fleetAssets;
 			mTime = time;
@@ -106,16 +108,21 @@ namespace api_server.FleetManagement
 			public string? AssigneeName { get; init; }
 		}
 
-		private IQueryable<Joined> Orders(int companyId) =>
-			from o in mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking()
+		private IQueryable<Joined> Orders(int companyId) => Orders(mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking());
+
+		private IQueryable<Joined> Orders(IQueryable<FleetWorkOrder> orders) =>
+			from o in orders
 			join a in mRepository.GetQueryable<CompanyAsset>().AsNoTracking() on o.CompanyAssetId equals a.Id
 			join u in mRepository.GetQueryable<User>().AsNoTracking() on o.AssigneeUserId equals (int?)u.Id into users
 			from u in users.DefaultIfEmpty()
 			select new Joined { Order = o, AssetCode = a.AssetCode, AssigneeName = u == null ? null : u.DisplayName };
 
-		private IQueryable<Joined> Matching(int companyId, WorkOrderQuery query)
+		private async Task<IQueryable<Joined>> MatchingAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken)
 		{
-			var rows = Orders(companyId);
+			var orders = mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking();
+			if (query.Due == WorkOrderRules.DueRisk)
+				orders = orders.Where(WorkOrderRules.SlaRisk(CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _)));
+			var rows = Orders(orders);
 			if (query.StatusId is { } status) rows = rows.Where(r => r.Order.StatusId == status);
 			if (query.PriorityId is { } priority) rows = rows.Where(r => r.Order.PriorityId == priority);
 			if (WorkOrderRules.Text(query.Search)?.ToLowerInvariant() is { } term)
@@ -189,7 +196,7 @@ namespace api_server.FleetManagement
 
 		public async Task<WorkOrderPageDto> ListAsync(int companyId, WorkOrderQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
-			var matching = Matching(companyId, query);
+			var matching = await MatchingAsync(companyId, query, cancellationToken);
 			var total = await matching.CountAsync(cancellationToken);
 			var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
 			var items = await ToRowsAsync(Sorted(matching, query.Sort, query.Descending).Skip(skip).Take(pageSize), cancellationToken);
@@ -197,7 +204,7 @@ namespace api_server.FleetManagement
 		}
 
 		public async Task<WorkOrderExportDto> ExportAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken) =>
-			new() { Items = await ToRowsAsync(Sorted(Matching(companyId, query), query.Sort, query.Descending), cancellationToken) };
+			new() { Items = await ToRowsAsync(Sorted(await MatchingAsync(companyId, query, cancellationToken), query.Sort, query.Descending), cancellationToken) };
 
 		public Task<List<OpenWorkOrder>> OpenAsync(int companyId, CancellationToken cancellationToken) =>
 			Orders(companyId).Where(r => r.Order.StatusId != WorkOrderStatus.Completed && r.Order.StatusId != WorkOrderStatus.Archived).OrderBy(r => r.Order.Number)
@@ -610,5 +617,6 @@ namespace api_server.FleetManagement
 		private readonly IOrgAssignmentsService mAssignments;
 		private readonly IFleetAssetsService mFleetAssets;
 		private readonly TimeProvider mTime;
+		private readonly ICompanySettingsService mSettings;
 	}
 }

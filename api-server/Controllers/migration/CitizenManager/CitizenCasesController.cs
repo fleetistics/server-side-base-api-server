@@ -130,6 +130,7 @@ namespace api_server.CitizenManager
 		{
 			var errors = new Dictionary<string, string[]>();
 			if (filter.Status is < CitizenStatus.New or > CitizenStatus.Closed) errors["Status"] = ["There is no such status."];
+			if (filter.Show is not (null or "open" or "urgent" or "resolved")) errors["Show"] = ["There is no such filter."];
 			if (!string.IsNullOrEmpty(filter.Area) && CitizenLists.Areas.All(a => a.Code != filter.Area)) errors["Area"] = ["There is no such service area."];
 			if (filter.Search?.Length > CitizenLimits.Name) errors["Search"] = [$"At most {CitizenLimits.Name} characters."];
 			return errors;

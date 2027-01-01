@@ -39,7 +39,7 @@ namespace api_server.FleetManagement
 		Task<GeofenceOutcome> DeleteAsync(int companyId, int geofenceId, CancellationToken cancellationToken);
 
 		/// <summary>Today's counts in the company's time zone and the latest events.</summary>
-		Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, CancellationToken cancellationToken);
+		Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, string? show, CancellationToken cancellationToken);
 	}
 
 	public sealed class GeofencesService : IGeofencesService
@@ -200,7 +200,7 @@ namespace api_server.FleetManagement
 			return deleted == 0 ? GeofenceOutcome.GeofenceNotFound : GeofenceOutcome.Done;
 		}
 
-		public async Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, string? show, CancellationToken cancellationToken)
 		{
 			var zoneId = await mCompanySettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var now = mTime.GetUtcNow();
@@ -211,9 +211,10 @@ namespace api_server.FleetManagement
 			var end = StartOfDayUtc(today.AddDays(1), zone);
 
 			var events = mRepository.GetQueryable<FleetGeofenceEvent>(e => e.CompanyId == companyId).AsNoTracking();
-			var counts = await events.Where(e => e.EventDate >= start && e.EventDate < end)
-				.GroupBy(e => e.IsAlert).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
-			var latest = await events.OrderByDescending(e => e.EventDate).ThenByDescending(e => e.Id).Take(LatestEvents)
+			var todays = events.Where(e => e.EventDate >= start && e.EventDate < end);
+			var counts = await todays.GroupBy(e => e.IsAlert).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
+			var shown = show switch { "today" => todays, "alerts" => todays.Where(e => e.IsAlert), _ => events };
+			var latest = await shown.OrderByDescending(e => e.EventDate).ThenByDescending(e => e.Id).Take(LatestEvents)
 				.Select(e => new FleetGeofenceEventDto
 				{
 					Id = e.Id, EventDate = e.EventDate, DirectionId = e.DirectionId, IsAlert = e.IsAlert, AssetCode = e.AssetCode,

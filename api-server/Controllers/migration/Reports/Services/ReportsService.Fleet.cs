@@ -57,21 +57,25 @@ namespace api_server.Reports
 				join a in repository.GetQueryable<CompanyAsset>().AsNoTracking() on o.CompanyAssetId equals a.Id
 				orderby o.CompletedDate, o.Id
 				select new { o.Id, o.Number, a.AssetCode, o.Title, o.CreationDate, o.CompletedDate, o.ActualParts, o.ActualLabor }).ToListAsync(cancellationToken);
+			var lines = orders.Select(o =>
+			{
+				var completed = frame.DayOf(o.CompletedDate!.Value);
+				decimal? total = o.ActualParts == null && o.ActualLabor == null ? null : (o.ActualParts ?? 0) + (o.ActualLabor ?? 0);
+				return new ReportLine(o.Id.ToString(), $"{OrdersPage}?open={o.Id}",
+					[Order(o.Number), o.AssetCode, o.Title, completed, completed.DayNumber - frame.DayOf(o.CreationDate).DayNumber, o.ActualParts, o.ActualLabor, total])
+				{
+					Keys = total == null ? ["no-costs"] : [],
+				};
+			}).ToList();
 			return new ReportTable
 			{
 				Columns = [new("number", "Order", "text"), new("asset", "Asset", "text"), new("title", "Title", "text"), new("completed", "Completed", "date"), new("daysOpen", "Days open", "number"),
 					new("parts", "Parts", "money", true), new("labor", "Labor", "money", true), new("total", "Total", "money", true)],
-				Lines = orders.Select(o =>
-				{
-					var completed = frame.DayOf(o.CompletedDate!.Value);
-					decimal? total = o.ActualParts == null && o.ActualLabor == null ? null : (o.ActualParts ?? 0) + (o.ActualLabor ?? 0);
-					return new ReportLine(o.Id.ToString(), $"{OrdersPage}?open={o.Id}",
-						[Order(o.Number), o.AssetCode, o.Title, completed, completed.DayNumber - frame.DayOf(o.CreationDate).DayNumber, o.ActualParts, o.ActualLabor, total]);
-				}).ToList(),
+				Lines = lines,
 				Figures =
 				[
-					Figure("Completed orders", orders.Count),
-					Figure("Without actual costs", orders.Count(o => o.ActualParts == null && o.ActualLabor == null)),
+					Figure("Completed orders", lines, ReportTable.AllLines),
+					Figure("Without actual costs", lines, "no-costs"),
 					Figure("Total cost", orders.Sum(o => (o.ActualParts ?? 0) + (o.ActualLabor ?? 0)), "money"),
 				],
 			};

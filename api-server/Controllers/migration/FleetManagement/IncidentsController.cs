@@ -23,14 +23,17 @@ namespace api_server.FleetManagement
 			mShares = shares;
 		}
 
-		/// <summary>One page. Sort: reported (default, newest first), incident, type, asset, driver, severity, status, shared.</summary>
+		/// <summary>One page. Show: open, critical (open and Critical), injuries (open), month (the company's current one). Sort: reported (default, newest first), incident, type, asset, driver, severity, status, shared.</summary>
 		[HttpGet("/api/fleet/incidents")]
 		[ProducesResponseType(typeof(IncidentPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetIncidents([FromQuery] string? search, [FromQuery] short? typeId, [FromQuery] short? statusId, [FromQuery] string? sort,
-			[FromQuery] bool descending, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+			[FromQuery] bool descending, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default,
+			[FromQuery] string? show = null)
 		{
+			if (show is not (null or "open" or "critical" or "injuries" or "month"))
+				return FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
 			var size = Math.Clamp(pageSize, 1, IncidentLimits.PageSize);
-			return Ok(await mIncidents.ListAsync(CompanyId, new IncidentQuery(search, typeId, statusId, sort, descending), Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mIncidents.ListAsync(CompanyId, new IncidentQuery(search, typeId, statusId, sort, descending, show), Math.Max(page, 1), size, cancellationToken));
 		}
 
 		[HttpGet("/api/fleet/incidents/summary")]

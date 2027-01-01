@@ -43,24 +43,24 @@ namespace api_server.Reports
 				var planned = j.PlannedTime is { } at ? ReportTimes.ToUtc(day, at, frame.Zone) : (DateTime?)null;
 				return (Job: j, Day: day, Progress: JobProgress.Evaluate(j.StepId, planned, j.DurationMinutes, moves[j.Id], now));
 			}).ToList();
+			var lines = rows.Select(r =>
+			{
+				var p = r.Progress;
+				object? onSite = p is { ActualStart: { } start, ActualEnd: { } end } ? Math.Round((decimal)(end - start).TotalHours, 2) : null;
+				var done = p.Phase == ProgressPhase.Done;
+				return new ReportLine(r.Job.Id.ToString(), $"/jobs/progress?day={r.Day:yyyy-MM-dd}&job={r.Job.Id}",
+					[$"JOB-{r.Job.Number}", r.Job.Title, r.Job.CompanyName ?? r.Job.ContactName, r.Job.AssigneeUserId is { } user ? names.GetValueOrDefault(user) : null,
+						p.PlannedStart is { } planned ? planned : r.Day, p.ActualStart, p.ActualEnd, onSite, p.VarianceMinutes, p.Status])
+				{
+					Keys = !done ? [] : p.Tone == ProgressTone.Red ? ["completed", "late"] : ["completed"],
+				};
+			}).ToList();
 			return new ReportTable
 			{
 				Columns = [new("number", "Job", "text"), new("title", "Title", "text"), new("customer", "Customer", "text"), new("assignee", "Assignee", "text"), new("planned", "Planned", "time"),
 					new("started", "Started", "time"), new("ended", "Ended", "time"), new("onSite", "Time on site (h)", "hours", true), new("variance", "Variance (min)", "number"), new("status", "Status", "text")],
-				Lines = rows.Select(r =>
-				{
-					var p = r.Progress;
-					object? onSite = p is { ActualStart: { } start, ActualEnd: { } end } ? Math.Round((decimal)(end - start).TotalHours, 2) : null;
-					return new ReportLine(r.Job.Id.ToString(), $"/jobs/progress?day={r.Day:yyyy-MM-dd}&job={r.Job.Id}",
-						[$"JOB-{r.Job.Number}", r.Job.Title, r.Job.CompanyName ?? r.Job.ContactName, r.Job.AssigneeUserId is { } user ? names.GetValueOrDefault(user) : null,
-							p.PlannedStart is { } planned ? planned : r.Day, p.ActualStart, p.ActualEnd, onSite, p.VarianceMinutes, p.Status]);
-				}).ToList(),
-				Figures =
-				[
-					Figure("Jobs", rows.Count),
-					Figure("Completed", rows.Count(r => r.Progress.Phase == ProgressPhase.Done)),
-					Figure("Finished late", rows.Count(r => r.Progress.Phase == ProgressPhase.Done && r.Progress.Tone == ProgressTone.Red)),
-				],
+				Lines = lines,
+				Figures = [Figure("Jobs", lines, ReportTable.AllLines), Figure("Completed", lines, "completed"), Figure("Finished late", lines, "late")],
 			};
 		}
 

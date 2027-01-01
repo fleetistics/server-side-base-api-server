@@ -24,12 +24,14 @@ namespace api_server.FleetManagement
 			return Ok(await mGeofences.ListAsync(CompanyId, cancellationToken));
 		}
 
-		/// <summary>Today's counts in the company's time zone and the latest 50 events.</summary>
+		/// <summary>Today's counts in the company's time zone and the latest 50 events. Show: today or alerts (today's alerts) picks the events from those.</summary>
 		[HttpGet("/api/fleet/geofences/activity")]
 		[ProducesResponseType(typeof(FleetGeofenceActivityDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetGeofenceActivity(CancellationToken cancellationToken)
+		public async Task<IActionResult> GetGeofenceActivity(CancellationToken cancellationToken, [FromQuery] string? show = null)
 		{
-			return Ok(await mGeofences.ActivityAsync(CompanyId, cancellationToken));
+			if (show is not (null or "today" or "alerts"))
+				return FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
+			return Ok(await mGeofences.ActivityAsync(CompanyId, show, cancellationToken));
 		}
 
 		/// <summary>Adds a zone. Needs an Idempotency-Key.</summary>

@@ -28,7 +28,7 @@ namespace api_server.ScheduledReports
 		Task<ScheduledReportOptionsDto> OptionsAsync(int companyId, CancellationToken cancellationToken);
 		Task<List<ReportMemberDto>> MembersAsync(int companyId, string? search, CancellationToken cancellationToken);
 		Task<ScheduledReportSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
-		Task<ReportSchedulePageDto> ListAsync(int companyId, string? search, int page, CancellationToken cancellationToken);
+		Task<ReportSchedulePageDto> ListAsync(int companyId, string? search, string? show, int page, CancellationToken cancellationToken);
 		Task<ReportScheduleDto?> ReadAsync(int companyId, int id, CancellationToken cancellationToken);
 		/// <summary><paramref name="portalUrl"/> is null when the address of the portal is not known.</summary>
 		Task<ScheduledReportResult> CreateAsync(int companyId, int userId, ReportScheduleSaveDto request, string? portalUrl, CancellationToken cancellationToken);
@@ -88,25 +88,35 @@ namespace api_server.ScheduledReports
 			return found.Select(u => new ReportMemberDto { Id = u.Id, Name = u.DisplayName, HasEmail = UserEmailDestinationResolver.IsBareAddress(u.Email?.Trim()) }).ToList();
 		}
 
+		/// <summary>The schedules a summary figure counts; the list filters by the same condition.</summary>
+		private IQueryable<ReportSchedule> Shown(IQueryable<ReportSchedule> schedules, string? show)
+		{
+			if (show == null) return schedules;
+			var active = schedules.Where(s => s.StatusId == ReportScheduleStatus.Active);
+			if (show != "due") return active;
+			var soon = time.GetUtcNow().UtcDateTime.AddDays(7);
+			return active.Where(s => s.NextRun <= soon);
+		}
+
 		public async Task<ScheduledReportSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
-			var soon = time.GetUtcNow().UtcDateTime.AddDays(7);
 			var schedules = Schedules(companyId).AsNoTracking();
 			return new ScheduledReportSummaryDto
 			{
 				Total = await schedules.CountAsync(cancellationToken),
-				Active = await schedules.CountAsync(s => s.StatusId == ReportScheduleStatus.Active, cancellationToken),
-				DueIn7Days = await schedules.CountAsync(s => s.StatusId == ReportScheduleStatus.Active && s.NextRun <= soon, cancellationToken),
+				Active = await Shown(schedules, "active").CountAsync(cancellationToken),
+				DueIn7Days = await Shown(schedules, "due").CountAsync(cancellationToken),
 				Recipients = await Recipients(companyId).AsNoTracking().Where(r => schedules.Any(s => s.Id == r.ScheduleId)).Select(r => r.UserId).Distinct()
 					.CountAsync(cancellationToken),
 			};
 		}
 
-		public async Task<ReportSchedulePageDto> ListAsync(int companyId, string? search, int page, CancellationToken cancellationToken)
+		public async Task<ReportSchedulePageDto> ListAsync(int companyId, string? search, string? show, int page, CancellationToken cancellationToken)
 		{
 			// At most a hundred per company, so the search over report, frequency and names is made here.
-			var all = await Schedules(companyId).AsNoTracking().OrderByDescending(s => s.Id).ToListAsync(cancellationToken);
-			var matching = all;
+			var schedules = Schedules(companyId).AsNoTracking();
+			var all = await schedules.CountAsync(cancellationToken);
+			var matching = await Shown(schedules, show).OrderByDescending(s => s.Id).ToListAsync(cancellationToken);
 			if (!string.IsNullOrWhiteSpace(search))
 			{
 				var term = search.Trim();
@@ -114,12 +124,12 @@ namespace api_server.ScheduledReports
 					join u in repository.GetQueryable<User>().AsNoTracking() on r.UserId equals u.Id
 					select new { r.ScheduleId, u.DisplayName }).ToListAsync(cancellationToken);
 				var named = people.Where(p => p.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)).Select(p => p.ScheduleId).ToHashSet();
-				matching = all.Where(s => named.Contains(s.Id)
+				matching = matching.Where(s => named.Contains(s.Id)
 					|| ScheduledReportKind.Names[s.ReportId - 1].Contains(term, StringComparison.OrdinalIgnoreCase)
 					|| ReportTimes.Frequency(s).Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
 			}
 			var shown = matching.Skip((page - 1) * ScheduledReportLimits.PageSize).Take(ScheduledReportLimits.PageSize).ToList();
-			return new ReportSchedulePageDto { Schedules = await ToDtosAsync(companyId, shown, cancellationToken), Total = matching.Count, All = all.Count };
+			return new ReportSchedulePageDto { Schedules = await ToDtosAsync(companyId, shown, cancellationToken), Total = matching.Count, All = all };
 		}
 
 		public async Task<ReportScheduleDto?> ReadAsync(int companyId, int id, CancellationToken cancellationToken)

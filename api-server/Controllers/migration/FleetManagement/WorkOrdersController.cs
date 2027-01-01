@@ -18,14 +18,15 @@ namespace api_server.FleetManagement
 			mOrders = orders;
 		}
 
-		/// <summary>One page of orders. Sort: number (default, newest first), asset, title, priority, assignee, source, due, status, completed.</summary>
+		/// <summary>One page of orders. Due: risk (not completed or archived, due today or earlier). Sort: number (default, newest first), asset, title, priority, assignee, source, due, status, completed.</summary>
 		[HttpGet("/api/fleet/work-orders")]
 		[ProducesResponseType(typeof(WorkOrderPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending,
-			[FromQuery] short? priorityId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+			[FromQuery] short? priorityId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default, [FromQuery] string? due = null)
 		{
+			if (due is not (null or WorkOrderRules.DueRisk)) return UnknownDue();
 			var size = Math.Clamp(pageSize, 1, WorkOrderLimits.PageSize);
-			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId), Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due), Math.Max(page, 1), size, cancellationToken));
 		}
 
 		/// <summary>The count of every status.</summary>
@@ -40,10 +41,14 @@ namespace api_server.FleetManagement
 		[HttpGet("/api/fleet/work-orders/export")]
 		[ProducesResponseType(typeof(WorkOrderExportDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> ExportWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending, [FromQuery] short? priorityId,
-			CancellationToken cancellationToken)
+			CancellationToken cancellationToken, [FromQuery] string? due = null)
 		{
-			return Ok(await mOrders.ExportAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId), cancellationToken));
+			if (due is not (null or WorkOrderRules.DueRisk)) return UnknownDue();
+			return Ok(await mOrders.ExportAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due), cancellationToken));
 		}
+
+		private IActionResult UnknownDue() =>
+			FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Due"] = ["There is no such filter."] });
 
 		[HttpGet("/api/fleet/work-orders/{id:int}")]
 		[ProducesResponseType(typeof(WorkOrderDto), StatusCodes.Status200OK)]

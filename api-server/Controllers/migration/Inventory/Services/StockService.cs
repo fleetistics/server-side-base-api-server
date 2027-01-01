@@ -16,7 +16,7 @@ namespace api_server.Inventory
 {
 	public sealed record StockReorderItem(int Id, string Name, string PartNumber, string? Vendor, int? OnHand, int? ReorderPoint, long OnOrder, int? MinOrder, decimal UnitCost, bool OnBackorder);
 	/// <summary>The filters of the stock list. <c>Branch</c> is a unit id or "none".</summary>
-	public sealed record StockQuery(string? Search, short? TypeId, short? StatusId, short? StateId, int? LocationId, string? Branch, bool Attention, bool Archived);
+	public sealed record StockQuery(string? Search, short? TypeId, short? StatusId, short? StateId, int? LocationId, string? Branch, bool Attention, bool Archived, string? Show = null);
 
 	public interface IStockService
 	{
@@ -101,6 +101,14 @@ namespace api_server.Inventory
 		private static IQueryable<Row> Attention(IQueryable<Row> rows) => rows.Where(r => r.Item.ArchivedDate == null && (r.Item.StatusId == StockItemStatus.OnBackorder
 			|| (r.Item.Quantity != null && (r.Item.Quantity == 0 || (r.Item.ReorderPoint != null && r.Item.Quantity <= r.Item.ReorderPoint)))));
 
+		/// <summary>The items the Units On Hand and Inventory Value figures add up; the list filters by the same condition.</summary>
+		private static IQueryable<Row> Shown(IQueryable<Row> rows, string? show) => show switch
+		{
+			"on-hand" => rows.Where(r => r.Item.Quantity > 0),
+			"valued" => rows.Where(r => r.Item.Quantity > 0 && r.Item.UnitCost > 0),
+			_ => rows,
+		};
+
 		private static bool NeedsAttention(StockItem i) => i.ArchivedDate == null && (i.StatusId == StockItemStatus.OnBackorder
 			|| (i.Quantity is { } q && (q == 0 || (i.ReorderPoint is { } point && q <= point))));
 
@@ -123,6 +131,7 @@ namespace api_server.Inventory
 			if (query.LocationId is { } location) rows = rows.Where(r => r.Item.LocationId == location);
 			if (query.Branch == "none") rows = rows.Where(r => r.Item.OrgUnitId == null);
 			else if (int.TryParse(query.Branch, NumberStyles.None, CultureInfo.InvariantCulture, out var branch)) rows = rows.Where(r => r.Item.OrgUnitId == branch);
+			rows = Shown(rows, query.Show);
 			return query.Attention ? Attention(rows) : rows;
 		}
 
@@ -165,11 +174,12 @@ namespace api_server.Inventory
 		public async Task<StockSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
 			var items = repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.ArchivedDate == null).AsNoTracking();
+			var current = Rows(companyId).Where(r => r.Item.ArchivedDate == null);
 			return new StockSummaryDto
 			{
 				Items = await items.CountAsync(cancellationToken),
-				UnitsOnHand = await items.SumAsync(i => (long)(i.Quantity ?? 0), cancellationToken),
-				InventoryValue = await items.SumAsync(i => (i.Quantity ?? 0) * i.UnitCost, cancellationToken),
+				UnitsOnHand = await Shown(current, "on-hand").SumAsync(r => (long)(r.Item.Quantity ?? 0), cancellationToken),
+				InventoryValue = await Shown(current, "valued").SumAsync(r => (r.Item.Quantity ?? 0) * r.Item.UnitCost, cancellationToken),
 				NeedsAttention = await Attention(Rows(companyId)).CountAsync(cancellationToken),
 			};
 		}

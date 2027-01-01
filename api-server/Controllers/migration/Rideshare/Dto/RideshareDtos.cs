@@ -129,7 +129,7 @@ namespace api_server.Rideshare
 
 	public sealed class RideshareReservationQuery
 	{
-		/// <summary>1 reserved, 2 checked out, 3 returned in time, 4 returned late, 5 cancelled; empty for all.</summary>
+		/// <summary>1 reserved, 2 checked out, 3 returned in time, 4 returned late, 5 cancelled, 6 reserved within seven days, 7 overdue; empty for all.</summary>
 		public short? Filter { get; set; }
 		public int Page { get; set; } = 1;
 	}

@@ -22,7 +22,7 @@ namespace api_server.FleetManagement
 
 	public sealed record IncidentResult(IncidentOutcome Outcome, IncidentDto? Value = null);
 
-	public sealed record IncidentQuery(string? Search, short? TypeId, short? StatusId, string? Sort, bool Descending);
+	public sealed record IncidentQuery(string? Search, short? TypeId, short? StatusId, string? Sort, bool Descending, string? Show = null);
 
 	public interface IIncidentsService
 	{
@@ -54,8 +54,25 @@ namespace api_server.FleetManagement
 			public string? DriverName { get; init; }
 		}
 
-		private IQueryable<Joined> Incidents(int companyId) =>
-			from i in mRepository.GetQueryable<FleetIncident>(i => i.CompanyId == companyId).AsNoTracking()
+		/// <summary>The incidents a summary figure counts; the list filters by the same condition.</summary>
+		private static IQueryable<FleetIncident> Shown(IQueryable<FleetIncident> rows, string? show, DateOnly today)
+		{
+			var monthStart = new DateOnly(today.Year, today.Month, 1);
+			var nextMonth = monthStart.AddMonths(1);
+			return show switch
+			{
+				"open" => rows.Where(i => i.StatusId < IncidentStatus.Resolved),
+				"critical" => rows.Where(i => i.StatusId < IncidentStatus.Resolved && i.SeverityId == IncidentSeverity.Critical),
+				"injuries" => rows.Where(i => i.StatusId < IncidentStatus.Resolved && i.HasInjuries),
+				"month" => rows.Where(i => i.IncidentDate >= monthStart && i.IncidentDate < nextMonth),
+				_ => rows,
+			};
+		}
+
+		private IQueryable<FleetIncident> Records(int companyId) => mRepository.GetQueryable<FleetIncident>(i => i.CompanyId == companyId).AsNoTracking();
+
+		private IQueryable<Joined> Incidents(IQueryable<FleetIncident> incidents) =>
+			from i in incidents
 			join a in mRepository.GetQueryable<CompanyAsset>().AsNoTracking() on i.CompanyAssetId equals (int?)a.Id into assets
 			from a in assets.DefaultIfEmpty()
 			join u in mRepository.GetQueryable<User>().AsNoTracking() on i.DriverUserId equals (int?)u.Id into drivers
@@ -66,7 +83,9 @@ namespace api_server.FleetManagement
 		{
 			await mShares.RefreshAsync(companyId, null, cancellationToken);
 
-			var rows = Incidents(companyId);
+			var records = Records(companyId);
+			if (query.Show != null) records = Shown(records, query.Show, await TodayAsync(companyId, cancellationToken));
+			var rows = Incidents(records);
 			if (query.TypeId is { } type) rows = rows.Where(r => r.Incident.TypeId == type);
 			if (query.StatusId is { } status) rows = rows.Where(r => r.Incident.StatusId == status);
 			if (WorkOrderRules.Text(query.Search)?.ToLower() is { } term)
@@ -133,21 +152,16 @@ namespace api_server.FleetManagement
 		public async Task<IncidentSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
-			var monthStart = new DateOnly(today.Year, today.Month, 1);
-			var nextMonth = monthStart.AddMonths(1);
-			var groups = await mRepository.GetQueryable<FleetIncident>(i => i.CompanyId == companyId).AsNoTracking()
-				.GroupBy(i => new { i.TypeId, IsOpen = i.StatusId < IncidentStatus.Resolved, IsCritical = i.SeverityId == IncidentSeverity.Critical, i.HasInjuries,
-					ThisMonth = i.IncidentDate >= monthStart && i.IncidentDate < nextMonth })
-				.Select(g => new { g.Key.TypeId, g.Key.IsOpen, g.Key.IsCritical, g.Key.HasInjuries, g.Key.ThisMonth, Count = g.Count() })
-				.ToListAsync(cancellationToken);
+			var records = Records(companyId);
+			var types = await records.GroupBy(i => i.TypeId).Select(g => new { TypeId = g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
 			return new IncidentSummaryDto
 			{
-				Total = groups.Sum(g => g.Count),
-				Open = groups.Where(g => g.IsOpen).Sum(g => g.Count),
-				CriticalOpen = groups.Where(g => g.IsOpen && g.IsCritical).Sum(g => g.Count),
-				InjuryOpen = groups.Where(g => g.IsOpen && g.HasInjuries).Sum(g => g.Count),
-				ThisMonth = groups.Where(g => g.ThisMonth).Sum(g => g.Count),
-				Types = groups.GroupBy(g => g.TypeId).Select(g => new IncidentTypeCountDto { TypeId = g.Key, Count = g.Sum(x => x.Count) })
+				Total = types.Sum(t => t.Count),
+				Open = await Shown(records, "open", today).CountAsync(cancellationToken),
+				CriticalOpen = await Shown(records, "critical", today).CountAsync(cancellationToken),
+				InjuryOpen = await Shown(records, "injuries", today).CountAsync(cancellationToken),
+				ThisMonth = await Shown(records, "month", today).CountAsync(cancellationToken),
+				Types = types.Select(t => new IncidentTypeCountDto { TypeId = t.TypeId, Count = t.Count })
 					.OrderByDescending(t => t.Count).ThenBy(t => t.TypeId).ToList(),
 			};
 		}
@@ -155,7 +169,7 @@ namespace api_server.FleetManagement
 		public async Task<IncidentResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
 		{
 			await mShares.RefreshAsync(companyId, id, cancellationToken);
-			var row = await Incidents(companyId).Where(r => r.Incident.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var row = await Incidents(Records(companyId)).Where(r => r.Incident.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return new(IncidentOutcome.IncidentNotFound);
 			var i = row.Incident;
 
