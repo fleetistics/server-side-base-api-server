@@ -61,6 +61,26 @@ namespace api_server.OrgStructure
 			return outcome == OrgOutcome.Done ? NoContent() : Failure(outcome, null);
 		}
 
+		/// <summary>
+		/// Saves a draft of the tree: added, changed and removed levels, all or nothing, by the rules of create, patch and delete. Answers with the new list.
+		/// A refusal names the level in its detail and carries its Id or temporary key in errors.Level.
+		/// </summary>
+		[HttpPost("/api/org/units/draft")]
+		[ProducesResponseType(typeof(List<OrgUnitDto>), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> SaveOrgDraft([FromBody] OrgUnitDraftDto body, CancellationToken cancellationToken)
+		{
+			var result = await mOrgUnits.SaveDraftAsync(CompanyId, body, cancellationToken);
+			if (result.Outcome == OrgOutcome.Done) return Ok(await mOrgUnits.ListAsync(CompanyId, cancellationToken));
+			var refused = Failure(result.Outcome, result.Message);
+			if (result.Level == null || refused.Value is not ProblemDetails problem) return refused;
+			var text = problem.Detail;
+			if (result.LevelName != null) text = $"{result.LevelName}: {text}";
+			return FailFields(refused.StatusCode ?? StatusCodes.Status400BadRequest, result.Outcome == OrgOutcome.Changed ? "OrgUnitChanged" : result.Outcome.ToString(), text ?? "",
+				new Dictionary<string, string[]> { ["Level"] = [result.Level] });
+		}
+
 		private ObjectResult Failure(OrgOutcome outcome, string? message)
 		{
 			ObjectResult Field(int status, string field, string text) =>
