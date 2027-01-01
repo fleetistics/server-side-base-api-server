@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using db_model.BillingManagement;
 using db_model.Companies;
 using Microsoft.EntityFrameworkCore;
@@ -39,7 +40,10 @@ namespace api_server.BillingManagement
 				if (T(row.Category) is not { } categoryName) { Skip("Category is empty."); continue; }
 				if (!categories.TryGetValue(categoryName, out var category)) { Skip($"Unknown category \"{categoryName}\"."); continue; }
 				if (T(row.Price) is not { } priceText) { Skip("Price is empty."); continue; }
-				if (!decimal.TryParse(priceText.TrimStart('$'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var price)) { Skip($"Price \"{priceText}\" is not a number."); continue; }
+				var amount = priceText.TrimStart('$');
+				// A comma is a thousands separator only: "12,50" must not become 1250.
+				if ((amount.Contains(',') && !Regex.IsMatch(amount, @"^[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]*)?$"))
+					|| !decimal.TryParse(amount, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var price)) { Skip($"Price \"{priceText}\" is not a number."); continue; }
 				var active = T(row.Active)?.ToLowerInvariant();
 				if (active is not (null or "yes" or "no" or "true" or "false" or "1" or "0")) { Skip("Active is Yes or No."); continue; }
 				var product = new ProductCreateDto

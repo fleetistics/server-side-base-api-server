@@ -78,7 +78,7 @@ namespace api_server.AiAgent
 			foreach (var b in AgentSkills.BuiltIn)
 			{
 				var edit = rows.FirstOrDefault(r => !r.IsCustom && r.SkillKey == b.Key);
-				// An edit is ignored for a skill whose topic has no data (it cannot be edited, so a row would be stale anyway).
+				// An edit is ignored for a built-in skill that is switched off (it cannot be edited, so a row would be stale anyway).
 				list.Add(edit != null && b.Available ? b with { Triggers = AgentSkills.ParseTriggers(edit.Triggers), SkillMd = edit.SkillMd, Edited = true } : b);
 			}
 			foreach (var c in rows.Where(r => r.IsCustom).OrderBy(r => r.Id))

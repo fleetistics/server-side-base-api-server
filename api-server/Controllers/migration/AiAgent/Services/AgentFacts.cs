@@ -124,6 +124,10 @@ namespace api_server.AiAgent
 				findings, actions);
 		}
 
+		// Only the parts there are: a saving can be monthly, one-time cash or both.
+		private static string worth(AgentSavings s) => "about " + string.Join(" and ",
+			new[] { s.Monthly > 0 ? $"{Usd(s.Monthly)} a month" : null, s.OneTime > 0 ? $"{Usd(s.OneTime)} once" : null }.OfType<string>());
+
 		/// <summary>Savings finder: runs the topics that have data and ranks what they found by yearly value.</summary>
 		public static AgentFacts Savings(AgentData d, IReadOnlyDictionary<short, AgentFacts> byTopic)
 		{
@@ -131,7 +135,7 @@ namespace api_server.AiAgent
 			var found = byTopic.Values.Where(f => f.Savings != null).OrderByDescending(f => f.Savings!.Monthly * 12 + f.Savings.OneTime).ToList();
 			var monthly = found.Sum(f => f.Savings!.Monthly);
 			var oneTime = found.Sum(f => f.Savings!.OneTime);
-			var findings = found.Select(f => $"{f.Savings!.Label}: about {Usd(f.Savings.Monthly)} a month{(f.Savings.OneTime > 0 ? $" and {Usd(f.Savings.OneTime)} once" : "")}.").ToList();
+			var findings = found.Select(f => $"{f.Savings!.Label}: {worth(f.Savings)}.").ToList();
 			if (findings.Count == 0) findings.Add("No measurable saving was found in the data read (vehicles, team, stock and jobs).");
 			// Open quotes are growth, not a saving: shown beside the amounts, never added to them.
 			if (d.Jobs is { OpenQuotes: > 0 } jobs) findings.Insert(Math.Min(findings.Count, 3), $"Growth, not a saving: {jobs.OpenQuotes} open quote{S(jobs.OpenQuotes, "", "s")} worth {Usd(jobs.OpenValue)}.");
@@ -141,7 +145,7 @@ namespace api_server.AiAgent
 			if (actions.Count == 0 && fleet != null) actions.AddRange(fleet.Actions.Take(1));
 			if (actions.Count == 0) actions.Add(new("Connect more vehicles and data so savings can be measured.", null));
 			return new AgentFacts(
-				found.Count > 0 ? $"The biggest measurable opportunity is {found[0].Savings!.Label.ToLowerInvariant()}: about {Usd(found[0].Savings!.Monthly)} a month. Together the opportunities found are worth about {Usd(monthly * 12 + oneTime)} a year."
+				found.Count > 0 ? $"The biggest measurable opportunity is {found[0].Savings!.Label.ToLowerInvariant()}: {worth(found[0].Savings!)}. Together the opportunities found are worth about {Usd(monthly * 12 + oneTime)} in the first year."
 					: "No measurable saving was found yet; more data is needed.",
 				[new("Saved / month", Usd(monthly)), new("Saved / year", Usd(monthly * 12)), new("One-time cash", Usd(oneTime)), new("Opportunities", found.Count.ToString(CultureInfo.InvariantCulture))],
 				findings, actions, found.Count > 0 ? new AgentSavings(monthly, oneTime, "All opportunities") : null);

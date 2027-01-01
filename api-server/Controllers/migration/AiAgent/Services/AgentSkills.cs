@@ -4,7 +4,7 @@ namespace api_server.AiAgent
 {
 	/// <summary>
 	/// A skill: a skill.md the model follows, trigger words that route a typed question to it, and the topic whose calculation supplies the numbers.
-	/// <paramref name="Available"/> is false when the topic has no data in new-gen yet: the skill can be read but not used or edited.
+	/// <paramref name="Available"/> is false when the caller may not use the skill (Training without training administration): it can be read but not used or edited.
 	/// </summary>
 	public sealed record AgentSkill(string Key, string Name, string Icon, short TopicId, IReadOnlyList<string> Triggers, IReadOnlyList<string> Sources, string SkillMd, bool BuiltIn, bool Edited, bool Available);
 
@@ -14,7 +14,7 @@ namespace api_server.AiAgent
 		public const string SavingsKey = "savings-finder";
 		public const int MaxSkillMdLength = AiAgentLimits.SkillMd;
 
-		/// <summary>Topics whose calculation exists. The others are listed as "Not available yet".</summary>
+		/// <summary>Topics whose calculation exists; all the built-in ones today.</summary>
 		public static bool HasData(short topicId) => topicId is AiAgentTopic.Savings or AiAgentTopic.Fleet or AiAgentTopic.Employees
 			or AiAgentTopic.Inventory or AiAgentTopic.Jobs or AiAgentTopic.Cases or AiAgentTopic.Training;
 
@@ -63,34 +63,34 @@ namespace api_server.AiAgent
 				Md("inventory-optimizer", "Say what to reorder now and where cash is tied up in stock.", "stock items with on hand, reorder point, units on order, minimum order, cost and supplier",
 					["Questions about stock, reordering, purchasing or cash tied up in inventory."],
 					["List items whose on hand plus on order is at or below the reorder point. Suggested order = up to 2x the reorder point, less on hand and on order, at least the minimum order; a cost of 0 is unknown.", "List items out of stock.", "Find items above 3x the reorder point; cash tied = (on hand - 2x reorder point) x cost."]),
-				true, false, false),
+				true, false, true),
 			new("jobs-revenue", "Jobs & revenue", "ClipboardList", AiAgentTopic.Jobs,
 				["job", "jobs", "visit", "visits", "late", "schedule", "quote", "quotes", "revenue", "sales", "grow", "growth", "customer", "customers", "invoice", "dispatch"],
 				["Jobs", "Job quotes"],
 				Md("jobs-revenue", "Find the jobs that need action and the revenue waiting in open quotes.", "jobs and job quotes",
 					["Questions about jobs, visits, quotes, invoices, revenue or growth."],
 					["Count late jobs and completed jobs not yet invoiced.", "Count unscheduled jobs and jobs on hold or needing a return visit.", "List open quotes with their value, and the expired ones; recommend follow-up."]),
-				true, false, false),
+				true, false, true),
 			new("support-triage", "Support cases", "Headset", AiAgentTopic.Cases,
 				["support", "case", "cases", "ticket", "tickets", "complaint", "complaints", "issue", "issues", "help", "queue", "urgent"],
 				["Support cases"],
 				Md("support-triage", "Say which support cases need action and what keeps coming up.", "support cases with status, priority, category and assignee",
 					["Questions about support cases, tickets or customer issues."],
 					["Count open cases; list urgent and high priority ones with number, status and assignee.", "Rank categories by count.", "Find the person holding the most open cases.", "Count waiting cases."]),
-				true, false, false),
+				true, false, true),
 			new("training-coach", "Training", "GraduationCap", AiAgentTopic.Training,
 				["training", "train", "course", "courses", "learn", "learning", "onboarding", "quiz", "certification", "compliance"],
 				["Training dashboard"],
 				Md("training-coach", "Show who still needs training and where learners struggle.", "training dashboard: people, pass rates, hardest questions",
 					["Questions about training, courses or onboarding."],
 					["People fully trained vs counted.", "Courses with the lowest first-try pass rate.", "The hardest questions (lowest % correct).", "Open course feedback."]),
-				true, false, false),
+				true, false, true),
 		];
 
 		/// <summary>Template for a new custom skill.</summary>
 		public const string NewSkillTemplate = "---\nname: my-skill\ndescription: What this skill finds.\ndata: which portal data it reads\n---\n\n# my-skill\n\n## When to use\n- \n\n## Steps\n1. \n\n## Output\n- Summary, four key numbers, findings, recommended actions with impact.\n";
 
-		/// <summary>The one-click questions; each runs the built-in skill of its topic. Only the topics with data are offered.</summary>
+		/// <summary>The one-click questions; each runs the built-in skill of its topic. Training is offered to training administrators only.</summary>
 		public static readonly IReadOnlyList<(short TopicId, string Label, string Icon, string Prompt)> DefaultQueries =
 		[
 			(AiAgentTopic.Fleet, "Fleet", "Truck", "Where is my fleet wasting money, and which vehicles need attention first?"),
