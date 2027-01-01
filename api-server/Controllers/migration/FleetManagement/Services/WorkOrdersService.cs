@@ -51,7 +51,7 @@ namespace api_server.FleetManagement
 	public sealed record WorkOrderResult(WorkOrderOutcome Outcome, WorkOrderDto? Value = null, string? Detail = null);
 
 	public sealed record OpenWorkOrder(int Id, int Number, string AssetCode, string Title, short StatusId, short PriorityId, string? AssigneeName, DateOnly? DueDate, DateTime CreationDate, bool IsOutOfService);
-	public sealed record WorkOrderQuery(string? Search, short? StatusId, string? Sort, bool Descending, short? PriorityId = null, string? Due = null);
+	public sealed record WorkOrderQuery(string? Search, short? StatusId, string? Sort, bool Descending, short? PriorityId = null, string? Due = null, int? AssetId = null);
 
 	public interface IWorkOrdersService
 	{
@@ -122,6 +122,7 @@ namespace api_server.FleetManagement
 			var orders = mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking();
 			if (query.Due == WorkOrderRules.DueRisk)
 				orders = orders.Where(WorkOrderRules.SlaRisk(CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _)));
+			if (query.AssetId is { } asset) orders = orders.Where(o => o.CompanyAssetId == asset);
 			var rows = Orders(orders);
 			if (query.StatusId is { } status) rows = rows.Where(r => r.Order.StatusId == status);
 			if (query.PriorityId is { } priority) rows = rows.Where(r => r.Order.PriorityId == priority);
@@ -139,6 +140,8 @@ namespace api_server.FleetManagement
 		{
 			IOrderedQueryable<Joined> ordered = sort?.ToLowerInvariant() switch
 			{
+				// Neither completed nor archived first, then the newest.
+				"open" => rows.OrderBy(r => r.Order.StatusId == WorkOrderStatus.Completed || r.Order.StatusId == WorkOrderStatus.Archived).ThenByDescending(r => r.Order.Number),
 				"asset" => descending ? rows.OrderByDescending(r => r.AssetCode) : rows.OrderBy(r => r.AssetCode),
 				"title" => descending ? rows.OrderByDescending(r => r.Order.Title) : rows.OrderBy(r => r.Order.Title),
 				"priority" => descending ? rows.OrderByDescending(r => r.Order.PriorityId) : rows.OrderBy(r => r.Order.PriorityId),
@@ -200,7 +203,9 @@ namespace api_server.FleetManagement
 			var total = await matching.CountAsync(cancellationToken);
 			var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
 			var items = await ToRowsAsync(Sorted(matching, query.Sort, query.Descending).Skip(skip).Take(pageSize), cancellationToken);
-			return new WorkOrderPageDto { Items = items, TotalMatching = total };
+			int? open = query.AssetId == null ? null
+				: await matching.CountAsync(r => r.Order.StatusId != WorkOrderStatus.Completed && r.Order.StatusId != WorkOrderStatus.Archived, cancellationToken);
+			return new WorkOrderPageDto { Items = items, TotalMatching = total, OpenMatching = open };
 		}
 
 		public async Task<WorkOrderExportDto> ExportAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken) =>

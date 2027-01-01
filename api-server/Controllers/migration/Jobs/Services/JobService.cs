@@ -19,6 +19,7 @@ namespace api_server.Jobs
 		Task<JobResult<JobDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<JobResult<JobDto>> UpdateAsync(int companyId, int userId, int id, UpdateJobDto request, CancellationToken cancellationToken);
 		Task<JobResult<JobDto>> MoveAsync(int companyId, int userId, int id, MoveJobDto request, CancellationToken cancellationToken);
+		Task<JobResult<JobDto>> SetAssetAsync(int companyId, int userId, int id, SetJobAssetDto request, CancellationToken cancellationToken);
 		/// <summary>Makes a scheduled company task with the user as its contact, inside the caller's transaction. Saves.</summary>
 		Task<JobResult<CreatedJobRecordDto>> CreateTaskInTransactionAsync(int companyId, int userId, CompanyTaskDraft draft, CancellationToken cancellationToken);
 	}
@@ -201,6 +202,20 @@ namespace api_server.Jobs
 				job.Total = total;
 				await repository.DbContext.Set<JobLine>().Where(l => l.JobId == id).ExecuteDeleteAsync(cancellationToken);
 				foreach (var line in lines) repository.Create(line);
+				repository.Create(new JobEvent { JobId = id, TypeId = JobEventType.Edited, UserId = userId, Date = time.GetUtcNow().UtcDateTime });
+				return null;
+			}, cancellationToken);
+
+		public Task<JobResult<JobDto>> SetAssetAsync(int companyId, int userId, int id, SetJobAssetDto d, CancellationToken cancellationToken) =>
+			ChangeAsync(companyId, userId, id, d.Version, async job =>
+			{
+				if (job.StepId is JobStep.Closed or JobStep.Cancelled)
+					return new(JobOutcome.JobStep, Message: $"This job is {JobSteps.Name(job.StepId).ToLowerInvariant()} and cannot be edited.");
+				JobResult<JobDto> Bad(string message) => new(JobOutcome.Invalid, Errors: new Dictionary<string, string[]> { ["AssetId"] = [message] });
+				var status = await repository.GetQueryable<CompanyAsset>(x => x.CompanyId == companyId && x.Id == d.AssetId).AsNoTracking().Select(x => (short?)x.StatusId).SingleOrDefaultAsync(cancellationToken);
+				if (status == null) return Bad("Choose an asset of your company.");
+				if (status is AssetStatus.Sold or AssetStatus.InShop or AssetStatus.OutOfService) return Bad("A sold asset, or one in the shop or out of service, cannot be assigned.");
+				job.AssetId = d.AssetId;
 				repository.Create(new JobEvent { JobId = id, TypeId = JobEventType.Edited, UserId = userId, Date = time.GetUtcNow().UtcDateTime });
 				return null;
 			}, cancellationToken);

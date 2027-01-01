@@ -16,6 +16,7 @@ namespace api_server.Jobs
 		/// <summary>All tasks of one job.</summary>
 		Task<JobResult<List<JobTaskDto>>> OfJobAsync(int companyId, int jobId, CancellationToken cancellationToken);
 		Task<OpenJobListDto> OpenJobsAsync(int companyId, string? search, CancellationToken cancellationToken);
+		Task<AssetJobListDto> OpenJobsOfAssetAsync(int companyId, int assetId, CancellationToken cancellationToken);
 		Task<JobResult<JobTaskDto>> CreateAsync(int companyId, int userId, SaveJobTaskDto request, CancellationToken cancellationToken);
 		Task<JobResult<JobTaskDto>> UpdateAsync(int companyId, int id, UpdateJobTaskDto request, CancellationToken cancellationToken);
 		Task<JobResult<JobTaskDto>> SetStatusAsync(int companyId, int userId, int id, JobTaskStatusDto request, CancellationToken cancellationToken);
@@ -156,6 +157,15 @@ namespace api_server.Jobs
 				.Select(j => new OpenJobDto { Id = j.Id, Number = j.Number, Title = j.Title, ContactName = j.ContactName, CompanyName = j.CompanyName, StepId = j.StepId })
 				.ToListAsync(cancellationToken);
 			return new OpenJobListDto { Items = rows.Take(OpenJobsLimit).ToList(), HasMore = rows.Count > OpenJobsLimit };
+		}
+
+		public async Task<AssetJobListDto> OpenJobsOfAssetAsync(int companyId, int assetId, CancellationToken cancellationToken)
+		{
+			var jobs = OpenJobs(companyId).Where(j => j.AssetId == assetId);
+			var rows = await jobs.OrderByDescending(j => j.Number).Take(10)
+				.Select(j => new OpenJobDto { Id = j.Id, Number = j.Number, Title = j.Title, ContactName = j.ContactName, CompanyName = j.CompanyName, StepId = j.StepId })
+				.ToListAsync(cancellationToken);
+			return new AssetJobListDto { Items = rows, Total = await jobs.CountAsync(cancellationToken) };
 		}
 
 		/// <summary>The field errors of a new or edited task; <paramref name="task"/> is null for a new one.</summary>

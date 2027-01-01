@@ -31,6 +31,11 @@ namespace api_server.Jobs
 		[ProducesResponseType(typeof(OpenJobListDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetOpenJobs([FromQuery] string? search, CancellationToken cancellationToken) => Ok(await tasks.OpenJobsAsync(CompanyId, search, cancellationToken));
 
+		/// <summary>The open jobs of one asset, newest first: the first ten and how many there are.</summary>
+		[HttpGet("/api/jobs/by-asset/{assetId:int}")]
+		[ProducesResponseType(typeof(AssetJobListDto), StatusCodes.Status200OK)]
+		public async Task<IActionResult> GetOpenJobsOfAsset([FromRoute] int assetId, CancellationToken cancellationToken) => Ok(await tasks.OpenJobsOfAssetAsync(CompanyId, assetId, cancellationToken));
+
 		/// <summary>Needs an <c>Idempotency-Key</c> header.</summary>
 		[Idempotent]
 		[HttpPost(Route)]
