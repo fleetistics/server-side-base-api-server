@@ -274,7 +274,7 @@ namespace api_server.AiAgent
 
 			var result = new AgentResultDto
 			{
-				RunId = run.Id, Mode = answered ? "model" : "fallback", Label = label, Credits = Math.Min(charged, run.Credits), Answer = answer,
+				RunId = run.Id, Mode = answered ? "model" : "fallback", Label = label, Question = question, Credits = Math.Min(charged, run.Credits), Answer = answer,
 				Skills = refs(skills), Sources = sources(topics, data), Followups = AgentSkills.Followups(skills[0].TopicId).ToList(), CreationDate = unix(run.CreationDate),
 			};
 			await mLedger.CommitAsync(run, answered ? AiAgentMode.Model : AiAgentMode.Fallback, charged, JsonSerializer.Serialize(result), requestId, CancellationToken.None);

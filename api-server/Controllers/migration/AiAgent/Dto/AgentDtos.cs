@@ -45,6 +45,8 @@ namespace api_server.AiAgent
 		/// <summary><c>model</c> (the model wrote the words; charged), <c>fallback</c> (the calculated facts; free) or <c>refused</c> (not enough credits).</summary>
 		public required string Mode { get; set; }
 		public required string Label { get; set; }
+		/// <summary>The question as asked; absent on a refusal and on answers saved before it was kept.</summary>
+		public string? Question { get; set; }
 		/// <summary>Credits charged for this answer.</summary>
 		public required int Credits { get; set; }
 		public AgentAnswerDto? Answer { get; set; }
