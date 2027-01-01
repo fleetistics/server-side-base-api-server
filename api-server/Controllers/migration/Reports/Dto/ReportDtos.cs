@@ -42,11 +42,21 @@ namespace api_server.Reports
 	public class ReportFigureDto
 	{
 		public string Label { get; set; } = default!;
-		public decimal Value { get; set; }
+		/// <summary>Null for an average or a maximum without lines.</summary>
+		public decimal? Value { get; set; }
 		public string Kind { get; set; } = default!;
 		public string? Address { get; set; }
 		/// <summary>Set when the figure stands for a set of lines; the value of Filter that lists them.</summary>
 		public string? Key { get; set; }
+	}
+
+	public class ReportGroupDto
+	{
+		public string Name { get; set; } = default!;
+		public int Orders { get; set; }
+		public decimal Parts { get; set; }
+		public decimal Labor { get; set; }
+		public decimal Total { get; set; }
 	}
 
 	public class ReportNoteDto
@@ -63,6 +73,8 @@ namespace api_server.Reports
 		public List<ReportCellDto> Totals { get; set; } = [];
 		/// <summary>Over the whole report, the search aside.</summary>
 		public List<ReportFigureDto> Figures { get; set; } = [];
+		/// <summary>Maintenance expense only: by asset over the matching lines, highest total first.</summary>
+		public List<ReportGroupDto> ByAsset { get; set; } = [];
 		public List<ReportNoteDto> Notes { get; set; } = [];
 		public int Total { get; set; }
 		public int TotalMatching { get; set; }

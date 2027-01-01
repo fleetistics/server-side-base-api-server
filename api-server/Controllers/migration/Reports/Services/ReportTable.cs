@@ -20,6 +20,8 @@ namespace api_server.Reports
 		public required List<ReportLine> Lines { get; init; }
 		public List<ReportFigureDto> Figures { get; init; } = [];
 		public List<ReportNoteDto> Notes { get; init; } = [];
+		/// <summary>The summary by group over the lines that match; only the maintenance expense report has one.</summary>
+		public Func<List<ReportColumn>, List<ReportLine>, List<ReportGroupDto>>? ByAsset { get; init; }
 
 		/// <summary>The key of a figure that counts every line.</summary>
 		public const string AllLines = "all";

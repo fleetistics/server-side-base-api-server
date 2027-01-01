@@ -106,7 +106,7 @@ namespace api_server.Reports
 			{
 				Columns = table.Columns.Select(c => new ReportColumnDto { Key = c.Key, Title = c.Title, Kind = c.Kind }).ToList(),
 				Rows = page.Select(l => new ReportRowDto { Id = l.Id, Address = l.Address, Cells = l.Values.Select(ReportTable.Cell).ToList() }).ToList(),
-				Totals = table.Totals(lines), Figures = table.Figures, Notes = table.Notes, Total = table.Lines.Count, TotalMatching = lines.Count, PageSize = PageSize,
+				Totals = table.Totals(lines), Figures = table.Figures, ByAsset = table.ByAsset?.Invoke(table.Columns, lines) ?? [], Notes = table.Notes, Total = table.Lines.Count, TotalMatching = lines.Count, PageSize = PageSize,
 				From = period == Period.None ? null : frame.From, To = period == Period.None ? null : frame.To, AsOf = time.GetUtcNow().UtcDateTime, TimeZoneId = frame.Zone.Id,
 			});
 		}
