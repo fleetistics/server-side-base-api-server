@@ -12,6 +12,7 @@ using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using System.Globalization;
+using System.Text;
 
 namespace api_server.BillingManagement
 {
@@ -22,6 +23,9 @@ namespace api_server.BillingManagement
 
 		/// <summary>One page of the seller's invoices with the KPI summary of the whole book, or of the job invoices with <c>JobsOnly</c>.</summary>
 		Task<InvoiceListDto> ListAsync(int companyId, InvoiceListQuery query, CancellationToken cancellationToken);
+
+		/// <summary>Every invoice the list's query matches, in its order, as a CSV file; no paging.</summary>
+		Task<(byte[] Content, string FileName)> ExportAsync(int companyId, InvoiceListQuery query, CancellationToken cancellationToken);
 
 		/// <summary>InvoiceNotFound on failure (also another seller's invoice).</summary>
 		Task<InvoiceResult<InvoiceDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
@@ -124,71 +128,11 @@ namespace api_server.BillingManagement
 			var pageSize = query.PageSize;
 			// Query 1: the zone.
 			var today = await TodayAsync(companyId, cancellationToken);
-			var orders = mRepository.GetQueryable<BillingDocument>(o => o.DocumentTypeId == BillingDocumentType.Order).AsNoTracking();
-			var jobs = mRepository.GetQueryable<Job>(j => j.CompanyId == companyId).AsNoTracking();
-			var rows =
-				from d in Invoices(companyId).Where(d => !query.JobsOnly || d.ContextId == BillingDocumentContext.Job).AsNoTracking()
-				join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
-				join o0 in orders on d.SourceOrderId equals (int?)o0.Id into os
-				from o in os.DefaultIfEmpty()
-				join j0 in jobs on (d.ContextId == BillingDocumentContext.Job ? d.SourceId : null) equals (int?)j0.Id into js
-				from j in js.DefaultIfEmpty()
-				join si0 in mRepository.GetQueryable<SalesDocumentInfo>().AsNoTracking() on d.Id equals si0.DocumentId into sis
-				from si in sis.DefaultIfEmpty()
-				join sq0 in Documents().AsNoTracking() on si.QuoteId equals (int?)sq0.Id into sqs
-				from sq in sqs.DefaultIfEmpty()
-				select new ListRow
-				{
-					Id = d.Id, Number = d.Number, StatusId = d.StatusId, BuyerCompanyId = d.BuyerCompanyId, BuyerName = d.BuyerName ?? c.Name, SourceOrderId = d.SourceOrderId, SourceOrderNumber = o == null ? null : o.Number,
-					BilledMonth = d.BilledMonth, JobId = j == null ? null : (int?)j.Id, JobNumber = j == null ? null : (int?)j.Number, IsSales = d.ContextId == BillingDocumentContext.Sales, QuoteNumber = sq == null ? null : sq.Number, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount, IsArchived = d.IsArchived,
-				};
-			if (!query.Archived) rows = rows.Where(r => !r.IsArchived);
-			if (query.Kind == InvoiceRules.KindOneTime) rows = rows.Where(r => r.BilledMonth == null);
-			else if (query.Kind == InvoiceRules.KindMonthly) rows = rows.Where(r => r.BilledMonth != null);
-			if (query.BuyerCompanyId != null) rows = rows.Where(r => r.BuyerCompanyId == query.BuyerCompanyId);
-			if (query.Month is { } month && month.Year is >= 2000 and <= 2100)
-			{
-				var from = DocumentRules.FirstOfMonth(month);
-				var before = from.AddMonths(1);
-				rows = rows.Where(r => r.IssueDate >= from && r.IssueDate < before);
-			}
-			var term = InvoiceRules.Normalize(query.Search)?.ToLowerInvariant();
-			if (term != null) rows = rows.Where(r => r.Number.ToLower().Contains(term) || r.BuyerName.ToLower().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLower().Contains(term))
-				|| (r.JobNumber != null && ("job-" + r.JobNumber.ToString()).Contains(term)) || (r.QuoteNumber != null && r.QuoteNumber.ToLower().Contains(term)));
-			// The rows of every filter but the status: what the status tiles are counted over.
-			var anyStatus = rows;
-			var issued = BillingDocumentStatus.Issued;
+			var anyStatus = Rows(companyId, query);
 			// The payments of the "paid this month" figure (dated in the seller's current month); the filter "paid-month" lists the invoices they are on.
-			var monthStart = DocumentRules.FirstOfMonth(today);
-			var monthEnd = monthStart.AddMonths(1);
-			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
-			if (query.JobsOnly)
-			{
-				var jobInvoices = JobBilling.Invoices(mRepository, companyId).Select(d => d.Id);
-				payments = payments.Where(p => jobInvoices.Contains(p.InvoiceId));
-			}
-			rows = (query.Status ?? InvoiceRules.FilterAll) switch
-			{
-				"draft" => rows.Where(r => r.StatusId == BillingDocumentStatus.Draft),
-				"unpaid" => rows.Where(r => r.StatusId == issued && r.PaidAmount + r.WrittenOffAmount < r.Total),
-				"open" => rows.Where(r => r.StatusId == issued && r.PaidAmount == 0 && r.DueDate >= today),
-				"partial" => rows.Where(r => r.StatusId == issued && r.PaidAmount > 0 && r.PaidAmount + r.WrittenOffAmount < r.Total && r.DueDate >= today),
-				"past-due" => rows.Where(r => r.StatusId == issued && r.PaidAmount + r.WrittenOffAmount < r.Total && r.DueDate < today),
-				"paid" => rows.Where(r => r.StatusId == issued && r.PaidAmount + r.WrittenOffAmount >= r.Total),
-				"void" => rows.Where(r => r.StatusId == BillingDocumentStatus.Void),
-				"closed" => rows.Where(r => r.StatusId == BillingDocumentStatus.Closed),
-				InvoiceRules.FilterPaidMonth => rows.Where(r => payments.Any(p => p.InvoiceId == r.Id)),
-				_ => rows,
-			};
-			var desc = query.Descending;
-			var ordered = (query.Sort ?? InvoiceRules.SortDate) switch
-			{
-				InvoiceRules.SortDue => desc ? rows.OrderByDescending(r => r.DueDate) : rows.OrderBy(r => r.DueDate),
-				InvoiceRules.SortAmount => desc ? rows.OrderByDescending(r => r.Total) : rows.OrderBy(r => r.Total),
-				InvoiceRules.SortCustomer => desc ? rows.OrderByDescending(r => r.BuyerName) : rows.OrderBy(r => r.BuyerName),
-				_ => desc ? rows.OrderByDescending(r => r.IssueDate) : rows.OrderBy(r => r.IssueDate),
-			};
-			ordered = desc ? ordered.ThenByDescending(r => r.Id) : ordered.ThenBy(r => r.Id);
+			var payments = PaidThisMonth(companyId, query.JobsOnly, today);
+			var rows = WithStatus(anyStatus, query.Status, today, payments);
+			var ordered = Ordered(rows, query);
 
 			// Query 2: how many match, with the figures of the matching rows (item 16: count, billed, outstanding, past due in one aggregate). Query 3: the page.
 			var filtered = await FiguresAsync(rows, today, cancellationToken);
@@ -230,6 +174,104 @@ namespace api_server.BillingManagement
 				BeforeStatus = beforeStatus,
 			};
 		}
+
+		/// <summary>The rows of every filter of the list but the status: what the status tiles are counted over. The list and its export share this, the status filter and the sort.</summary>
+		private IQueryable<ListRow> Rows(int companyId, InvoiceListQuery query)
+		{
+			var orders = mRepository.GetQueryable<BillingDocument>(o => o.DocumentTypeId == BillingDocumentType.Order).AsNoTracking();
+			var jobs = mRepository.GetQueryable<Job>(j => j.CompanyId == companyId).AsNoTracking();
+			var rows =
+				from d in Invoices(companyId).Where(d => !query.JobsOnly || d.ContextId == BillingDocumentContext.Job).AsNoTracking()
+				join c in mRepository.GetQueryable<Company>().AsNoTracking() on d.BuyerCompanyId equals c.Id
+				join o0 in orders on d.SourceOrderId equals (int?)o0.Id into os
+				from o in os.DefaultIfEmpty()
+				join j0 in jobs on (d.ContextId == BillingDocumentContext.Job ? d.SourceId : null) equals (int?)j0.Id into js
+				from j in js.DefaultIfEmpty()
+				join si0 in mRepository.GetQueryable<SalesDocumentInfo>().AsNoTracking() on d.Id equals si0.DocumentId into sis
+				from si in sis.DefaultIfEmpty()
+				join sq0 in Documents().AsNoTracking() on si.QuoteId equals (int?)sq0.Id into sqs
+				from sq in sqs.DefaultIfEmpty()
+				select new ListRow
+				{
+					Id = d.Id, Number = d.Number, StatusId = d.StatusId, BuyerCompanyId = d.BuyerCompanyId, BuyerName = d.BuyerName ?? c.Name, SourceOrderId = d.SourceOrderId, SourceOrderNumber = o == null ? null : o.Number,
+					BilledMonth = d.BilledMonth, JobId = j == null ? null : (int?)j.Id, JobNumber = j == null ? null : (int?)j.Number, IsSales = d.ContextId == BillingDocumentContext.Sales, QuoteNumber = sq == null ? null : sq.Number, IssueDate = d.IssueDate, DueDate = d.DueDate, Total = d.Total, PaidAmount = d.PaidAmount, WrittenOffAmount = d.WrittenOffAmount, IsArchived = d.IsArchived,
+				};
+			if (!query.Archived) rows = rows.Where(r => !r.IsArchived);
+			if (query.Kind == InvoiceRules.KindOneTime) rows = rows.Where(r => r.BilledMonth == null);
+			else if (query.Kind == InvoiceRules.KindMonthly) rows = rows.Where(r => r.BilledMonth != null);
+			if (query.BuyerCompanyId != null) rows = rows.Where(r => r.BuyerCompanyId == query.BuyerCompanyId);
+			if (query.Month is { } month && month.Year is >= 2000 and <= 2100)
+			{
+				var from = DocumentRules.FirstOfMonth(month);
+				var before = from.AddMonths(1);
+				rows = rows.Where(r => r.IssueDate >= from && r.IssueDate < before);
+			}
+			var term = InvoiceRules.Normalize(query.Search)?.ToLowerInvariant();
+			if (term != null) rows = rows.Where(r => r.Number.ToLower().Contains(term) || r.BuyerName.ToLower().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLower().Contains(term))
+				|| (r.JobNumber != null && ("job-" + r.JobNumber.ToString()).Contains(term)) || (r.QuoteNumber != null && r.QuoteNumber.ToLower().Contains(term)));
+			return rows;
+		}
+
+		private static IQueryable<ListRow> WithStatus(IQueryable<ListRow> rows, string? status, DateOnly today, IQueryable<BillingPayment> payments)
+		{
+			var issued = BillingDocumentStatus.Issued;
+			return (status ?? InvoiceRules.FilterAll) switch
+			{
+				"draft" => rows.Where(r => r.StatusId == BillingDocumentStatus.Draft),
+				"unpaid" => rows.Where(r => r.StatusId == issued && r.PaidAmount + r.WrittenOffAmount < r.Total),
+				"open" => rows.Where(r => r.StatusId == issued && r.PaidAmount == 0 && r.DueDate >= today),
+				"partial" => rows.Where(r => r.StatusId == issued && r.PaidAmount > 0 && r.PaidAmount + r.WrittenOffAmount < r.Total && r.DueDate >= today),
+				"past-due" => rows.Where(r => r.StatusId == issued && r.PaidAmount + r.WrittenOffAmount < r.Total && r.DueDate < today),
+				"paid" => rows.Where(r => r.StatusId == issued && r.PaidAmount + r.WrittenOffAmount >= r.Total),
+				"void" => rows.Where(r => r.StatusId == BillingDocumentStatus.Void),
+				"closed" => rows.Where(r => r.StatusId == BillingDocumentStatus.Closed),
+				InvoiceRules.FilterPaidMonth => rows.Where(r => payments.Any(p => p.InvoiceId == r.Id)),
+				_ => rows,
+			};
+		}
+
+		private static IQueryable<ListRow> Ordered(IQueryable<ListRow> rows, InvoiceListQuery query)
+		{
+			var desc = query.Descending;
+			var ordered = (query.Sort ?? InvoiceRules.SortDate) switch
+			{
+				InvoiceRules.SortDue => desc ? rows.OrderByDescending(r => r.DueDate) : rows.OrderBy(r => r.DueDate),
+				InvoiceRules.SortAmount => desc ? rows.OrderByDescending(r => r.Total) : rows.OrderBy(r => r.Total),
+				InvoiceRules.SortCustomer => desc ? rows.OrderByDescending(r => r.BuyerName) : rows.OrderBy(r => r.BuyerName),
+				_ => desc ? rows.OrderByDescending(r => r.IssueDate) : rows.OrderBy(r => r.IssueDate),
+			};
+			ordered = desc ? ordered.ThenByDescending(r => r.Id) : ordered.ThenBy(r => r.Id);
+			return ordered;
+		}
+
+		/// <summary>The payments of the current month (no account credit): the "paid this month" figure and filter.</summary>
+		private IQueryable<BillingPayment> PaidThisMonth(int companyId, bool jobsOnly, DateOnly today)
+		{
+			var monthStart = DocumentRules.FirstOfMonth(today);
+			var monthEnd = monthStart.AddMonths(1);
+			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
+			if (jobsOnly)
+			{
+				var jobInvoices = JobBilling.Invoices(mRepository, companyId).Select(d => d.Id);
+				payments = payments.Where(p => jobInvoices.Contains(p.InvoiceId));
+			}
+			return payments;
+		}
+
+		public async Task<(byte[] Content, string FileName)> ExportAsync(int companyId, InvoiceListQuery query, CancellationToken cancellationToken)
+		{
+			var today = await TodayAsync(companyId, cancellationToken);
+			var found = await Ordered(WithStatus(Rows(companyId, query), query.Status, today, PaidThisMonth(companyId, query.JobsOnly, today)), query).ToListAsync(cancellationToken);
+			var csv = new StringBuilder("Invoice,Order,Customer,Issued,Due,Status,Amount,Paid,Balance\r\n");
+			foreach (var r in found)
+				csv.Append(string.Join(',', PurchaseRules.CsvField(r.Number), PurchaseRules.CsvField(r.SourceOrderNumber), PurchaseRules.CsvField(r.BuyerName),
+					PurchaseRules.CsvDate(IssueDateOf(r.StatusId, r.IssueDate, r.DueDate)), PurchaseRules.CsvDate(r.DueDate), StatusLabel(DocumentRules.ShownStatus(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount, r.DueDate, today)),
+					PurchaseRules.CsvMoney(r.Total), PurchaseRules.CsvMoney(r.PaidAmount), PurchaseRules.CsvMoney(DocumentRules.BalanceOf(r.StatusId, r.Total, r.PaidAmount, r.WrittenOffAmount)))).Append("\r\n");
+			return (new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), $"invoices-{today:yyyy-MM-dd}.csv");
+		}
+
+		/// <summary>"past-due" as the table shows it: "Past due".</summary>
+		private static string StatusLabel(string shown) => shown.Length == 0 ? shown : char.ToUpperInvariant(shown[0]) + shown[1..].Replace('-', ' ');
 
 		private static async Task<InvoiceFilteredSummaryDto> FiguresAsync(IQueryable<ListRow> rows, DateOnly today, CancellationToken cancellationToken)
 		{
