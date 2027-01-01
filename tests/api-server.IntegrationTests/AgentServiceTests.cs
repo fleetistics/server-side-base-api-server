@@ -38,8 +38,19 @@ public sealed class AgentServiceTests : IAsyncLifetime
 		var options = Options.Create(new AiOptions { MaskEntities = new AiMaskingOptions { Agent = mask }, Agent = new AiAgentOptions { FreeCreditsPerMonth = freeCredits } });
 		var ledger = new AgentLedgerService(repository, options, clock);
 		var data = new AgentDataService(repository, new FuelEconomyService(repository, Options.Create(new FuelEconomyOptions())), options, clock);
-		var service = new AgentService(repository, model, ledger, data, new AiRequestLogService(repository, clock), options, clock);
+		var service = new AgentService(repository, model, ledger, data, new AiRequestLogService(repository, clock), options, clock, new NoTopics(), new NoTraining());
 		return await action(service, ledger, repository);
+	}
+
+	private sealed class NoTopics : IAgentTopicDataService
+	{
+		public Task<AgentData> AddAsync(AgentData data, int userId, int companyId, IReadOnlyCollection<short> topics, CancellationToken cancellationToken) => Task.FromResult(data);
+	}
+
+	private sealed class NoTraining : api_server.Training.ITrainingAccess
+	{
+		public Task<api_server.Training.TrainingCaller> GetCallerAsync(int userId, int companyId, CancellationToken cancellationToken) => throw new NotSupportedException();
+		public Task<bool> IsAdminAsync(int userId, int companyId, CancellationToken cancellationToken) => Task.FromResult(false);
 	}
 
 	private Task<int> AddCompanyAsync(string name = "Agent Co") => _fixture.QueryDbAsync(async db =>
@@ -253,8 +264,8 @@ public sealed class AgentServiceTests : IAsyncLifetime
 		var other = await AddCompanyAsync("Theirs");
 		var dto = (await WithServiceAsync(new ScriptedModel(Reply), (s, _, _) => s.AskAsync(_fixture.TestUserId, company, Fleet(), default))).Value!;
 
-		var again = await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.GetRunAsync(company, dto.RunId!.Value, default));
-		var stranger = await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.GetRunAsync(other, dto.RunId!.Value, default));
+		var again = await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.GetRunAsync(_fixture.TestUserId, company, dto.RunId!.Value, default));
+		var stranger = await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.GetRunAsync(_fixture.TestUserId, other, dto.RunId!.Value, default));
 
 		again.Value!.Answer!.Summary.ShouldBe("Nothing to report yet.");
 		stranger.Outcome.ShouldBe(AgentOutcome.NotFound);
@@ -271,7 +282,7 @@ public sealed class AgentServiceTests : IAsyncLifetime
 		var company = await AddCompanyAsync();
 		var edit = new AgentSkillPutDto { Triggers = "fuel, gas", SkillMd = "# fleet\nAnswer in one sentence." };
 
-		await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(company, "fleet-savings", edit, default));
+		await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(_fixture.TestUserId, company, "fleet-savings", edit, default));
 		var model = new ScriptedModel(Reply);
 		await WithServiceAsync(model, (s, _, _) => s.AskAsync(_fixture.TestUserId, company, Fleet(), default));
 		model.LastRequest!.Messages.Last().Content!.ShouldContain("Answer in one sentence.");
@@ -292,7 +303,7 @@ public sealed class AgentServiceTests : IAsyncLifetime
 	{
 		var company = await AddCompanyAsync("A");
 		var other = await AddCompanyAsync("B");
-		await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(company, "fleet-savings", new AgentSkillPutDto { Triggers = "x", SkillMd = "mine" }, default));
+		await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(_fixture.TestUserId, company, "fleet-savings", new AgentSkillPutDto { Triggers = "x", SkillMd = "mine" }, default));
 
 		var state = await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.GetStateAsync(_fixture.TestUserId, other, true, default));
 
@@ -309,8 +320,8 @@ public sealed class AgentServiceTests : IAsyncLifetime
 		(created.BuiltIn, created.Available).ShouldBe((false, true));
 		created.Triggers.ShouldBe(["coach", "idle"]);
 		(await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.CreateSkillAsync(company, new AgentSkillPutDto { Name = "x", SkillMd = "x", TopicId = AiAgentTopic.Training }, default))).Outcome.ShouldBe(AgentOutcome.InvalidSkill);
-		(await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(company, "training-coach", new AgentSkillPutDto { SkillMd = "x" }, default))).Outcome.ShouldBe(AgentOutcome.NotAvailable);
-		(await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(company, "fleet-savings", new AgentSkillPutDto { SkillMd = new string('x', AgentSkills.MaxSkillMdLength + 1) }, default))).Outcome.ShouldBe(AgentOutcome.InvalidSkill);
+		(await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(_fixture.TestUserId, company, "training-coach", new AgentSkillPutDto { SkillMd = "x" }, default))).Outcome.ShouldBe(AgentOutcome.NotAvailable);
+		(await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.SaveSkillAsync(_fixture.TestUserId, company, "fleet-savings", new AgentSkillPutDto { SkillMd = new string('x', AgentSkills.MaxSkillMdLength + 1) }, default))).Outcome.ShouldBe(AgentOutcome.InvalidSkill);
 		(await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.DeleteSkillAsync(company, created.Key, default))).ShouldBe(AgentOutcome.Done);
 		(await WithServiceAsync(new ScriptedModel(), (s, _, _) => s.DeleteSkillAsync(company, created.Key, default))).ShouldBe(AgentOutcome.NotFound);
 	}

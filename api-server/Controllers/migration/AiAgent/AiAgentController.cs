@@ -39,7 +39,7 @@ namespace api_server.AiAgent
 		[ProducesResponseType(typeof(AgentResultDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetRun(long runId, CancellationToken cancellationToken)
 		{
-			var result = await mAgent.GetRunAsync(CompanyId, runId, cancellationToken);
+			var result = await mAgent.GetRunAsync(UserId, CompanyId, runId, cancellationToken);
 			return result.Outcome == AgentOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
 		}
 
@@ -49,7 +49,7 @@ namespace api_server.AiAgent
 		public async Task<IActionResult> PutSkill(string key, [FromBody] AgentSkillPutDto request, CancellationToken cancellationToken) =>
 			await AdministratorOnlyAsync(async () =>
 			{
-				var result = await mAgent.SaveSkillAsync(CompanyId, key, request, cancellationToken);
+				var result = await mAgent.SaveSkillAsync(UserId, CompanyId, key, request, cancellationToken);
 				return result.Outcome == AgentOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
 			}, cancellationToken);
 

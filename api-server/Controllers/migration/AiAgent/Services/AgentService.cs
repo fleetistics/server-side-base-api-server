@@ -1,5 +1,6 @@
 using System.Text.Json;
 using api_server.AiCore;
+using api_server.Training;
 using db_model.AiAssistance;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -14,8 +15,8 @@ namespace api_server.AiAgent
 	{
 		Task<AgentStateDto> GetStateAsync(int userId, int companyId, bool canAdminister, CancellationToken cancellationToken);
 		Task<AgentResult<AgentResultDto>> AskAsync(int userId, int companyId, AgentAskDto request, CancellationToken cancellationToken);
-		Task<AgentResult<AgentResultDto>> GetRunAsync(int companyId, long runId, CancellationToken cancellationToken);
-		Task<AgentResult<AgentSkillDto>> SaveSkillAsync(int companyId, string key, AgentSkillPutDto request, CancellationToken cancellationToken);
+		Task<AgentResult<AgentResultDto>> GetRunAsync(int userId, int companyId, long runId, CancellationToken cancellationToken);
+		Task<AgentResult<AgentSkillDto>> SaveSkillAsync(int userId, int companyId, string key, AgentSkillPutDto request, CancellationToken cancellationToken);
 		Task<AgentResult<AgentSkillDto>> CreateSkillAsync(int companyId, AgentSkillPutDto request, CancellationToken cancellationToken);
 		Task<AgentOutcome> DeleteSkillAsync(int companyId, string key, CancellationToken cancellationToken);
 		Task<AgentOutcome> SaveSettingsAsync(int companyId, AgentSettingsPutDto request, CancellationToken cancellationToken);
@@ -28,8 +29,10 @@ namespace api_server.AiAgent
 	public sealed class AgentService : IAgentService
 	{
 		public AgentService(IRepository repository, IChatModelClient model, IAgentLedgerService ledger, IAgentDataService data, IAiRequestLogService requestLog,
-			IOptions<AiOptions> options, TimeProvider clock)
+			IOptions<AiOptions> options, TimeProvider clock, IAgentTopicDataService topicData, ITrainingAccess training)
 		{
+			mTopicData = topicData;
+			mTraining = training;
 			mRepository = repository;
 			mModel = model;
 			mLedger = ledger;
@@ -44,16 +47,19 @@ namespace api_server.AiAgent
 		public async Task<AgentStateDto> GetStateAsync(int userId, int companyId, bool canAdminister, CancellationToken cancellationToken)
 		{
 			var balance = await mLedger.GetBalanceAsync(companyId, cancellationToken);
-			var skills = await skillsAsync(companyId, cancellationToken);
+			var trainer = await mTraining.IsAdminAsync(userId, companyId, cancellationToken);
+			var skills = await skillsAsync(companyId, trainer, cancellationToken);
 			var monthStart = new DateTime(mClock.GetUtcNow().Year, mClock.GetUtcNow().Month, 1, 0, 0, 0, DateTimeKind.Utc);
 			var done = mRepository.GetQueryable<AiAgentRun>(r => r.CompanyId == companyId && r.StatusId == AiAgentRunStatus.Done).AsNoTracking();
-			var recent = await done.OrderByDescending(r => r.Id).Take(10).ToListAsync(cancellationToken);
+			// A training answer is listed for training administrators only. (The column's collation does not allow a text search, hence the explicit one.)
+			var listed = trainer ? done : done.Where(r => !EF.Functions.Collate(r.SkillKeys, "default").Contains(AgentSkills.TrainingKey));
+			var recent = await listed.OrderByDescending(r => r.Id).Take(10).ToListAsync(cancellationToken);
 			return new AgentStateDto
 			{
 				Balance = toDto(balance),
 				QuestionsThisMonth = await done.CountAsync(r => r.CreationDate >= monthStart, cancellationToken),
 				Skills = skills.Select(toDto).ToList(),
-				Queries = AgentSkills.DefaultQueries.Select(q => new AgentQueryDto { TopicId = q.TopicId, Label = q.Label, Icon = q.Icon, Prompt = q.Prompt, Available = AgentSkills.HasData(q.TopicId) }).ToList(),
+				Queries = AgentSkills.DefaultQueries.Select(q => new AgentQueryDto { TopicId = q.TopicId, Label = q.Label, Icon = q.Icon, Prompt = q.Prompt, Available = AgentSkills.HasData(q.TopicId) && (q.TopicId != AiAgentTopic.Training || trainer) }).ToList(),
 				SavingsPrompts = AgentSkills.SavingsPrompts.ToList(),
 				Recent = recent.Select(r => new AgentRunRowDto { Id = r.Id, Label = r.Label, Mode = r.ModeId == AiAgentMode.Model ? "model" : "fallback", Credits = r.Credits, Skills = r.SkillKeys.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList(), CreationDate = unix(r.CreationDate) }).ToList(),
 				FuelPricePerGallon = await mData.FuelPriceAsync(companyId, cancellationToken),
@@ -65,7 +71,7 @@ namespace api_server.AiAgent
 		}
 
 		/// <summary>The built-in skills with the company's edits applied, then its custom skills.</summary>
-		private async Task<List<AgentSkill>> skillsAsync(int companyId, CancellationToken cancellationToken)
+		private async Task<List<AgentSkill>> skillsAsync(int companyId, bool trainer, CancellationToken cancellationToken)
 		{
 			var rows = await mRepository.GetQueryable<AiAgentSkill>(s => s.CompanyId == companyId).AsNoTracking().ToListAsync(cancellationToken);
 			var list = new List<AgentSkill>();
@@ -76,12 +82,14 @@ namespace api_server.AiAgent
 				list.Add(edit != null && b.Available ? b with { Triggers = AgentSkills.ParseTriggers(edit.Triggers), SkillMd = edit.SkillMd, Edited = true } : b);
 			}
 			foreach (var c in rows.Where(r => r.IsCustom).OrderBy(r => r.Id))
-				list.Add(new AgentSkill(c.SkillKey, c.Name, "Sparkles", c.TopicId, AgentSkills.ParseTriggers(c.Triggers), [TopicName(c.TopicId)], c.SkillMd, false, false, AgentSkills.HasData(c.TopicId)));
-			return list;
+				list.Add(new AgentSkill(c.SkillKey, c.Name, "Sparkles", c.TopicId, AgentSkills.ParseTriggers(c.Triggers), [TopicName(c.TopicId)], c.SkillMd, false, false, AgentSkills.CustomTopic(c.TopicId)));
+			// Without training administration the training topic is not offered, not routed to and not answered.
+			return trainer ? list : list.Select(s => s.TopicId == AiAgentTopic.Training ? s with { Available = false } : s).ToList();
 		}
 
-		public async Task<AgentResult<AgentSkillDto>> SaveSkillAsync(int companyId, string key, AgentSkillPutDto request, CancellationToken cancellationToken)
+		public async Task<AgentResult<AgentSkillDto>> SaveSkillAsync(int userId, int companyId, string key, AgentSkillPutDto request, CancellationToken cancellationToken)
 		{
+			var trainer = await mTraining.IsAdminAsync(userId, companyId, cancellationToken);
 			var skillMd = request.SkillMd?.Trim() ?? "";
 			if (skillMd.Length == 0 || skillMd.Length > AgentSkills.MaxSkillMdLength) return new(AgentOutcome.InvalidSkill);
 			var builtIn = AgentSkills.BuiltIn.FirstOrDefault(s => s.Key == key);
@@ -90,7 +98,7 @@ namespace api_server.AiAgent
 
 			if (builtIn != null)
 			{
-				if (!builtIn.Available) return new(AgentOutcome.NotAvailable);
+				if (!builtIn.Available || (builtIn.TopicId == AiAgentTopic.Training && !trainer)) return new(AgentOutcome.NotAvailable);
 				if (row == null) { row = new AiAgentSkill { CompanyId = companyId, SkillKey = key, IsCustom = false, Name = builtIn.Name, TopicId = builtIn.TopicId, Triggers = triggers, SkillMd = skillMd }; mRepository.Create(row); }
 				else { row.Triggers = triggers; row.SkillMd = skillMd; mRepository.Update(row); }
 			}
@@ -99,12 +107,12 @@ namespace api_server.AiAgent
 				if (row == null || !row.IsCustom) return new(AgentOutcome.NotFound);
 				var name = request.Name?.Trim();
 				if (string.IsNullOrEmpty(name)) return new(AgentOutcome.InvalidSkill);
-				if (request.TopicId is { } topic) { if (!AgentSkills.HasData(topic)) return new(AgentOutcome.InvalidSkill); row.TopicId = topic; }
+				if (request.TopicId is { } topic) { if (!AgentSkills.CustomTopic(topic)) return new(AgentOutcome.InvalidSkill); row.TopicId = topic; }
 				row.Name = name; row.Triggers = triggers; row.SkillMd = skillMd;
 				mRepository.Update(row);
 			}
 			await mRepository.SaveAsync(cancellationToken);
-			return new(AgentOutcome.Done, toDto((await skillsAsync(companyId, cancellationToken)).First(s => s.Key == key)));
+			return new(AgentOutcome.Done, toDto((await skillsAsync(companyId, trainer, cancellationToken)).First(s => s.Key == key)));
 		}
 
 		public async Task<AgentResult<AgentSkillDto>> CreateSkillAsync(int companyId, AgentSkillPutDto request, CancellationToken cancellationToken)
@@ -113,11 +121,12 @@ namespace api_server.AiAgent
 			var skillMd = request.SkillMd?.Trim() ?? "";
 			if (string.IsNullOrEmpty(name) || skillMd.Length == 0 || skillMd.Length > AgentSkills.MaxSkillMdLength) return new(AgentOutcome.InvalidSkill);
 			var topic = request.TopicId ?? AiAgentTopic.Savings;
-			if (!AgentSkills.HasData(topic)) return new(AgentOutcome.InvalidSkill);
+			if (!AgentSkills.CustomTopic(topic)) return new(AgentOutcome.InvalidSkill);
 			var key = "custom-" + Guid.NewGuid().ToString("N")[..8];
 			mRepository.Create(new AiAgentSkill { CompanyId = companyId, SkillKey = key, IsCustom = true, Name = name, TopicId = topic, Triggers = string.Join(", ", AgentSkills.ParseTriggers(request.Triggers)), SkillMd = skillMd });
 			await mRepository.SaveAsync(cancellationToken);
-			return new(AgentOutcome.Done, toDto((await skillsAsync(companyId, cancellationToken)).First(s => s.Key == key)));
+			// A custom skill never uses Training, so the caller's training access does not matter here.
+			return new(AgentOutcome.Done, toDto((await skillsAsync(companyId, false, cancellationToken)).First(s => s.Key == key)));
 		}
 
 		/// <summary>Deletes a custom skill, or resets an edited built-in one to its original text.</summary>
@@ -142,10 +151,11 @@ namespace api_server.AiAgent
 
 		// ---------------- asking ----------------
 
-		public async Task<AgentResult<AgentResultDto>> GetRunAsync(int companyId, long runId, CancellationToken cancellationToken)
+		public async Task<AgentResult<AgentResultDto>> GetRunAsync(int userId, int companyId, long runId, CancellationToken cancellationToken)
 		{
 			var run = await mRepository.GetQueryable<AiAgentRun>(r => r.Id == runId && r.CompanyId == companyId && r.StatusId == AiAgentRunStatus.Done).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (run?.AnswerJson == null) return new(AgentOutcome.NotFound);
+			if (run.SkillKeys.Contains(AgentSkills.TrainingKey) && !await mTraining.IsAdminAsync(userId, companyId, cancellationToken)) return new(AgentOutcome.NotFound);
 			var result = JsonSerializer.Deserialize<AgentResultDto>(run.AnswerJson);
 			if (result == null) return new(AgentOutcome.NotFound);
 			result.Balance = toDto(await mLedger.GetBalanceAsync(companyId, cancellationToken));
@@ -159,13 +169,13 @@ namespace api_server.AiAgent
 			if (question.Length > AiRequestLimits.Question) question = question[..AiRequestLimits.Question];
 			var started = mClock.GetTimestamp();
 
-			var all = await skillsAsync(companyId, cancellationToken);
+			var all = await skillsAsync(companyId, await mTraining.IsAdminAsync(userId, companyId, cancellationToken), cancellationToken);
 			IReadOnlyList<AgentSkill> skills;
 			string label;
 			if (request.TopicId is { } topicId)
 			{
 				if (!AgentSkills.HasData(topicId)) return new(AgentOutcome.NotAvailable);
-				var skill = all.FirstOrDefault(s => s.TopicId == topicId && s.BuiltIn);
+				var skill = all.FirstOrDefault(s => s.TopicId == topicId && s.BuiltIn && s.Available);
 				if (skill == null) return new(AgentOutcome.NotAvailable);
 				skills = [skill];
 				label = AgentSkills.DefaultQueries.FirstOrDefault(q => q.TopicId == topicId).Label ?? skill.Name;
@@ -195,16 +205,29 @@ namespace api_server.AiAgent
 
 		private async Task<AgentResultDto> answerAsync(AiAgentRun run, int userId, int companyId, string question, string label, IReadOnlyList<AgentSkill> skills, long started, CancellationToken cancellationToken)
 		{
-			var data = await mData.LoadAsync(companyId, cancellationToken);
 			var topics = skills.Select(s => s.TopicId).Distinct().ToList();
+			// Only the data of the asked topics is read. The Savings finder reads the ones that have amounts.
+			var read = topics.Contains(AiAgentTopic.Savings) ? topics.Union(SavingsTopics).ToList() : topics;
+			var needFleet = read.Contains(AiAgentTopic.Fleet);
+			var needTeam = read.Contains(AiAgentTopic.Employees);
+			var data = await mData.LoadAsync(companyId, cancellationToken, needFleet, needTeam);
+			data = await mTopicData.AddAsync(data, userId, companyId, read, cancellationToken);
 			var byTopic = new Dictionary<short, AgentFacts>();
 			foreach (var t in topics.Where(t => t != AiAgentTopic.Savings)) byTopic[t] = factsFor(t, data);
 			if (topics.Contains(AiAgentTopic.Savings))
-				foreach (var t in new[] { AiAgentTopic.Fleet, AiAgentTopic.Employees }) if (!byTopic.ContainsKey(t)) byTopic[t] = factsFor(t, data);
+				foreach (var t in SavingsTopics) if (!byTopic.ContainsKey(t)) byTopic[t] = factsFor(t, data);
 			var parts = topics.Select(t => t == AiAgentTopic.Savings ? AgentFactsCalculator.Savings(data, byTopic) : byTopic[t]).ToList();
 			var facts = AgentFactsCalculator.Merge(parts);
 
-			var masker = mOptions.MaskEntities.Agent ? buildMasker(data) : null;
+			EntityMasker? masker = null;
+			if (mOptions.MaskEntities.Agent)
+			{
+				// The typed question may name a vehicle or a colleague even when their data is not read.
+				var names = needFleet && needTeam ? default : await mData.NamesAsync(companyId, cancellationToken);
+				masker = buildMasker(data,
+					needFleet ? data.Vehicles.Select(v => (v.DeviceId, v.Name)) : names.Vehicles,
+					needTeam ? data.Members.Select(m => (m.UserId, m.Name)) : names.Members);
+			}
 			var (system, user) = AgentPrompt.Build(question, skills, facts, byTopic, data, masker);
 			var agent = mOptions.Agent;
 
@@ -268,6 +291,10 @@ namespace api_server.AiAgent
 				{
 					AiAgentTopic.Fleet => AgentFactsCalculator.Fleet(data),
 					AiAgentTopic.Employees => AgentFactsCalculator.Employees(data),
+					AiAgentTopic.Inventory => AgentFactsCalculator.Inventory(data),
+					AiAgentTopic.Jobs => AgentFactsCalculator.Jobs(data),
+					AiAgentTopic.Cases => AgentFactsCalculator.Cases(data),
+					AiAgentTopic.Training => AgentFactsCalculator.Training(data),
 					_ => new AgentFacts("This skill has no data yet.", [], [], []),
 				};
 			}
@@ -277,15 +304,26 @@ namespace api_server.AiAgent
 			}
 		}
 
-		/// <summary>Vehicles and colleagues of the asking company, by name: what the data block and the question may contain.</summary>
-		private static EntityMasker buildMasker(AgentData data) => new(
-			data.Vehicles.Select(v => new MaskEntity { Key = v.DeviceId.ToString(), Kind = MaskKind.Vehicle, Name = v.Name })
-				.Concat(data.Members.Select(m => new MaskEntity
-				{
-					Key = m.UserId.ToString(), Kind = MaskKind.Person, Name = m.Name,
-					Partials = m.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 3).ToList(),
-				})),
-			EntityMaskerOptions.Recommended);
+		/// <summary>Vehicles, colleagues, case assignees and customer or supplier companies, by name: what the data block and the question may contain.</summary>
+		private static EntityMasker buildMasker(AgentData data, IEnumerable<(int Id, string Name)> vehicles, IEnumerable<(int Id, string Name)> members)
+		{
+			static MaskEntity Person(string key, string name) => new()
+			{
+				Key = key, Kind = MaskKind.Person, Name = name,
+				Partials = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 3).ToList(),
+			};
+			var people = members.Where(m => m.Name != AgentDataService.UnnamedMember).Select(m => (Key: m.Id.ToString(), m.Name)).ToList();
+			var known = people.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+			var assignees = (data.Cases ?? []).Select(c => c.Assignee).OfType<string>().Where(n => n != AgentDataService.UnnamedMember && known.Add(n));
+			var companies = (data.Jobs?.Quotes.Select(q => q.Company) ?? []).Concat(data.Inventory?.Items.Select(i => i.Vendor) ?? [])
+				.OfType<string>().Where(n => n != "a supplier").Distinct(StringComparer.OrdinalIgnoreCase);
+			return new EntityMasker(
+				vehicles.Select(v => new MaskEntity { Key = v.Id.ToString(), Kind = MaskKind.Vehicle, Name = v.Name })
+					.Concat(people.Select(p => Person(p.Key, p.Name)))
+					.Concat(assignees.Select(n => Person("case:" + n, n)))
+					.Concat(companies.Select(n => new MaskEntity { Key = n, Kind = MaskKind.Company, Name = n })),
+				EntityMaskerOptions.Recommended);
+		}
 
 		private static bool unknownPlaceholders(EntityMasker masker, AgentModelAnswer a) =>
 			new[] { a.Summary }.Concat(a.Findings).Concat(a.Actions.SelectMany(x => new[] { x.Text, x.Impact })).Any(t => masker.UnknownPlaceholders(t).Count > 0);
@@ -306,6 +344,14 @@ namespace api_server.AiAgent
 				list.Add(new() { Label = "Team members", Count = d.Members.Count });
 				list.Add(new() { Label = "Join requests", Count = d.PendingJoinRequests });
 			}
+			if (d.Inventory is { } stock) list.Add(new() { Label = "Stock items", Count = stock.Tracked });
+			if (d.Jobs is { } jobs)
+			{
+				list.Add(new() { Label = "Jobs needing action", Count = jobs.Late.Count + jobs.ToInvoice.Count + jobs.Unscheduled.Count + jobs.Action.Count });
+				list.Add(new() { Label = "Open quotes", Count = jobs.OpenQuotes });
+			}
+			if (d.Cases is { } cases) list.Add(new() { Label = "Open support cases", Count = cases.Count });
+			if (d.Training is { } training) list.Add(new() { Label = "People in training", Count = training.People });
 			return list;
 		}
 
@@ -328,6 +374,10 @@ namespace api_server.AiAgent
 			AiAgentTopic.Jobs => "Jobs & revenue", AiAgentTopic.Cases => "Support cases", AiAgentTopic.Training => "Training", _ => "Unknown",
 		};
 
+		private static readonly short[] SavingsTopics = [AiAgentTopic.Fleet, AiAgentTopic.Employees, AiAgentTopic.Inventory, AiAgentTopic.Jobs];
+
+		private readonly IAgentTopicDataService mTopicData;
+		private readonly ITrainingAccess mTraining;
 		private readonly IRepository mRepository;
 		private readonly IChatModelClient mModel;
 		private readonly IAgentLedgerService mLedger;

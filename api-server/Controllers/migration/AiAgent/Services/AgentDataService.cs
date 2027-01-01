@@ -15,7 +15,9 @@ namespace api_server.AiAgent
 	public interface IAgentDataService
 	{
 		/// <summary>The data the calculations read, for one company only (never another company's rows).</summary>
-		Task<AgentData> LoadAsync(int companyId, CancellationToken cancellationToken);
+		Task<AgentData> LoadAsync(int companyId, CancellationToken cancellationToken, bool vehicles = true, bool team = true);
+		/// <summary>The names of vehicles and colleagues, for the masker when that data itself is not read: the typed question may name them.</summary>
+		Task<(IReadOnlyList<(int Id, string Name)> Vehicles, IReadOnlyList<(int Id, string Name)> Members)> NamesAsync(int companyId, CancellationToken cancellationToken);
 		/// <summary>The fuel price the company uses: its own setting or the default.</summary>
 		Task<decimal> FuelPriceAsync(int companyId, CancellationToken cancellationToken);
 	}
@@ -35,13 +37,21 @@ namespace api_server.AiAgent
 			await mRepository.GetQueryable<AiCompanySetting>(s => s.CompanyId == companyId).AsNoTracking().Select(s => s.FuelPricePerGallon).SingleOrDefaultAsync(cancellationToken)
 				?? mOptions.DefaultFuelPricePerGallon;
 
-		public async Task<AgentData> LoadAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<(IReadOnlyList<(int Id, string Name)> Vehicles, IReadOnlyList<(int Id, string Name)> Members)> NamesAsync(int companyId, CancellationToken cancellationToken)
+		{
+			var devices = await mRepository.GetQueryable<GpsDevice>(d => d.CompanyId == companyId && d.StatusId == GpsDeviceStatus.Active).AsNoTracking()
+				.Select(d => new { d.Id, d.Name, d.SerialNumber }).ToListAsync(cancellationToken);
+			var (members, _) = await loadTeamAsync(companyId, cancellationToken);
+			return (devices.Select(d => (d.Id, VehicleName(d.Name, d.SerialNumber))).ToList(), members.Select(m => (m.UserId, m.Name)).ToList());
+		}
+
+		public async Task<AgentData> LoadAsync(int companyId, CancellationToken cancellationToken, bool vehicles = true, bool team = true)
 		{
 			var now = mClock.GetUtcNow().UtcDateTime;
 			var price = await FuelPriceAsync(companyId, cancellationToken);
-			var vehicles = await loadVehiclesAsync(companyId, now, cancellationToken);
-			var (members, pending) = await loadTeamAsync(companyId, cancellationToken);
-			return new AgentData(now, price, mOptions.FuelPeriodDays, mOptions.InactiveAfterDays, mOptions.IdleReductionShare, vehicles, members, pending);
+			IReadOnlyList<AgentVehicle> fleet = vehicles ? await loadVehiclesAsync(companyId, now, cancellationToken) : [];
+			var (members, pending) = team ? await loadTeamAsync(companyId, cancellationToken) : ([], 0);
+			return new AgentData(now, price, mOptions.FuelPeriodDays, mOptions.InactiveAfterDays, mOptions.IdleReductionShare, fleet, members, pending);
 		}
 
 		private async Task<IReadOnlyList<AgentVehicle>> loadVehiclesAsync(int companyId, DateTime now, CancellationToken cancellationToken)
@@ -61,7 +71,7 @@ namespace api_server.AiAgent
 				states.TryGetValue(d.Id, out var state);
 				economy.TryGetValue(d.Id, out var eco);
 				var hasFuel = eco is { Coverage: not FuelEconomyCoverage.None, FuelLitres: not null };
-				return new AgentVehicle(d.Id, string.IsNullOrWhiteSpace(d.Name) ? "Vehicle " + d.SerialNumber : d.Name!.Trim(),
+				return new AgentVehicle(d.Id, VehicleName(d.Name, d.SerialNumber),
 					state != null && state.ActivityStatusId == GpsDeviceActivityStatus.Idle,
 					state != null && state.WarningFlags.HasFlag(GpsDeviceWarning.EngineFault),
 					state != null && state.WarningFlags.HasFlag(GpsDeviceWarning.LowBattery),
@@ -81,10 +91,20 @@ namespace api_server.AiAgent
 			var lastSeen = userIds.Count == 0 ? [] : await mRepository.GetQueryable<UserSession>(s => userIds.Contains(s.UserId)).AsNoTracking()
 				.GroupBy(s => s.UserId).Select(g => new { UserId = g.Key, Last = g.Max(s => s.LatestUpdate) }).ToDictionaryAsync(x => x.UserId, x => x.Last, cancellationToken);
 			var pending = await mRepository.GetQueryable<UserJoinRequest>(r => r.CompanyId == companyId && r.StatusId == UserJoinRequestStatus.RequestedByUser).AsNoTracking().CountAsync(cancellationToken);
-			var members = rows.Select(r => new AgentMember(r.Id, string.IsNullOrWhiteSpace(r.DisplayName) ? (r.FirstName + " " + r.LastName).Trim() : r.DisplayName.Trim(),
+			// A display name that holds an address is not used.
+			static string Name(string? display, string? first, string? last)
+			{
+				var name = string.IsNullOrWhiteSpace(display) ? (first + " " + last).Trim() : display.Trim();
+				return name.Length == 0 || name.Contains('@') ? UnnamedMember : name;
+			}
+			var members = rows.Select(r => new AgentMember(r.Id, Name(r.DisplayName, r.FirstName, r.LastName),
 				r.StatusId == User2CompanyStatus.Active, r.StatusId != User2CompanyStatus.Active, r.JoinedDate, lastSeen.TryGetValue(r.Id, out var l) ? l : null)).ToList();
 			return (members, pending);
 		}
+
+		public const string UnnamedMember = "a team member";
+
+		private static string VehicleName(string? name, string serial) => string.IsNullOrWhiteSpace(name) ? "Vehicle " + serial : name.Trim();
 
 		private readonly IRepository mRepository;
 		private readonly IFuelEconomyService mFuel;

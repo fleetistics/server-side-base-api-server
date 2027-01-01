@@ -9,13 +9,13 @@ namespace api_server.AiAgent
 	/// <summary>Everything model-facing in one place: the system prompt, the data context, the reply schema and reply validation (port of the handoff's prompt.ts). Bump <see cref="Version"/> when the wording changes.</summary>
 	public static class AgentPrompt
 	{
-		public const string Version = "ai-agent/1";
+		public const string Version = "ai-agent/2";
 		private const int RecordCap = 60;
 
 		public const string ReplySchema = """
 			{"type":"object","additionalProperties":false,"required":["summary","findings","actions"],"properties":{
 			"summary":{"type":"string","description":"Two sentences. Lead with the money or the risk."},
-			"findings":{"type":"array","items":{"type":"string"},"description":"One to eight lines; name the vehicle or person."},
+			"findings":{"type":"array","items":{"type":"string"},"description":"One to eight lines; name the vehicle, item or person."},
 			"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","impact"],"properties":{"text":{"type":"string"},"impact":{"type":"string"}}},"description":"One to four recommended actions."}}}
 			""";
 
@@ -25,7 +25,7 @@ namespace api_server.AiAgent
 
 			Rules:
 			- Follow the instructions in the skill(s) given in <skills>.
-			- Use only the account data in <data>. Never invent vehicles, people or amounts.
+			- Use only the account data in <data>. Never invent vehicles, items, people or amounts.
 			- <data>.facts were calculated by the portal and are correct. Reuse their numbers exactly. You may compare or rank them, but do not create new dollar amounts.
 			- Names in <data> may be placeholders such as [VEHICLE_1] or [PERSON_2]. Use the placeholders exactly as written; never guess the real name.
 			- If the data cannot answer the question, say so in the summary and suggest what to check.
@@ -48,6 +48,22 @@ namespace api_server.AiAgent
 				members = d.Members.Take(RecordCap).Select(m => new { name = m.Name, active = m.Active, suspended = m.Suspended, joined = m.JoinedUtc.ToString("yyyy-MM-dd"), lastSignIn = m.LastSeenUtc?.ToString("yyyy-MM-dd") }),
 				pendingJoinRequests = d.PendingJoinRequests,
 			},
+			db_model.AiAssistance.AiAgentTopic.Inventory => new
+			{
+				items = (d.Inventory?.Items ?? []).OrderByDescending(i => AgentFactsCalculator.SuggestedOrder(i)).ThenByDescending(i => (i.OnHand ?? 0) * i.UnitCost).Take(RecordCap)
+					.Select(i => new { name = i.Name, onHand = i.OnHand, reorderPoint = i.ReorderPoint, onOrder = i.OnOrder, suggestedOrder = AgentFactsCalculator.SuggestedOrder(i), unitCost = i.UnitCost > 0 ? i.UnitCost : (decimal?)null, supplier = i.Vendor }),
+			},
+			db_model.AiAssistance.AiAgentTopic.Jobs => new
+			{
+				late = d.Jobs?.Late, toInvoice = d.Jobs?.ToInvoice, unscheduled = d.Jobs?.Unscheduled, onHoldOrReturnVisit = d.Jobs?.Action,
+				openQuotes = d.Jobs?.Quotes.Select(q => new { number = q.Number, value = q.Total, customer = q.Company, draft = q.Draft, expired = q.Expired }),
+			},
+			db_model.AiAssistance.AiAgentTopic.Cases => new
+			{
+				openCases = (d.Cases ?? []).OrderByDescending(c => c.PriorityId).ThenBy(c => c.Number).Take(RecordCap)
+					.Select(c => new { number = c.Number, priority = AgentFactsCalculator.PriorityName(c.PriorityId), status = AgentFactsCalculator.CaseStatusName(c.StatusId), category = AgentFactsCalculator.CategoryName(c.CategoryId), assignee = c.Assignee }),
+			},
+			db_model.AiAssistance.AiAgentTopic.Training => new { courses = d.Training?.Courses.Take(RecordCap), hardestQuestions = d.Training?.Hardest },
 			_ => new { },
 		};
 

@@ -17,10 +17,17 @@ namespace api_server.AiAgent
 	/// <summary>The account data the calculations read, already limited to the asking company. No emails, phones or addresses.</summary>
 	public sealed record AgentData(
 		DateTime NowUtc, decimal FuelPricePerGallon, int FuelPeriodDays, int InactiveAfterDays, double IdleReductionShare,
-		IReadOnlyList<AgentVehicle> Vehicles, IReadOnlyList<AgentMember> Members, int PendingJoinRequests);
+		IReadOnlyList<AgentVehicle> Vehicles, IReadOnlyList<AgentMember> Members, int PendingJoinRequests)
+	{
+		// The other topics: null when not asked for.
+		public AgentInventory? Inventory { get; init; }
+		public AgentJobs? Jobs { get; init; }
+		public IReadOnlyList<AgentCase>? Cases { get; init; }
+		public AgentTraining? Training { get; init; }
+	}
 
 	/// <summary>The calculations (port of the handoff's analyses.ts, on new-gen data). Pure: no database, so they are tested without one. They are also the answer when the model fails.</summary>
-	public static class AgentFactsCalculator
+	public static partial class AgentFactsCalculator
 	{
 		public const double LitresPerGallon = 3.785411784;
 
@@ -125,9 +132,12 @@ namespace api_server.AiAgent
 			var monthly = found.Sum(f => f.Savings!.Monthly);
 			var oneTime = found.Sum(f => f.Savings!.OneTime);
 			var findings = found.Select(f => $"{f.Savings!.Label}: about {Usd(f.Savings.Monthly)} a month{(f.Savings.OneTime > 0 ? $" and {Usd(f.Savings.OneTime)} once" : "")}.").ToList();
-			if (findings.Count == 0) findings.Add("No measurable saving was found in the data available today (vehicles and team).");
-			findings.Add("Inventory, jobs, support cases and training have no data in the portal yet, so they are not part of this ranking.");
-			var actions = found.SelectMany(f => f.Actions.Take(1)).Take(4).ToList();
+			if (findings.Count == 0) findings.Add("No measurable saving was found in the data read (vehicles, team, stock and jobs).");
+			// Open quotes are growth, not a saving: shown beside the amounts, never added to them.
+			if (d.Jobs is { OpenQuotes: > 0 } jobs) findings.Insert(Math.Min(findings.Count, 3), $"Growth, not a saving: {jobs.OpenQuotes} open quote{S(jobs.OpenQuotes, "", "s")} worth {Usd(jobs.OpenValue)}.");
+			findings.Add("Support cases and training carry no amounts, so they are not part of this ranking.");
+			var actions = found.SelectMany(f => f.Actions.Take(1)).Take(3).ToList();
+			if (d.Jobs is { } open && open.ToInvoice.Count + open.OpenQuotes > 0 && byTopic.TryGetValue(db_model.AiAssistance.AiAgentTopic.Jobs, out var work)) actions.AddRange(work.Actions.Take(1));
 			if (actions.Count == 0 && fleet != null) actions.AddRange(fleet.Actions.Take(1));
 			if (actions.Count == 0) actions.Add(new("Connect more vehicles and data so savings can be measured.", null));
 			return new AgentFacts(
