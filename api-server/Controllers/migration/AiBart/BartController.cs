@@ -56,6 +56,17 @@ namespace api_server.AiBart
 		public async Task<IActionResult> GetStats(CancellationToken cancellationToken) =>
 			await StaffOnlyAsync(async () => Ok(await mBart.GetStatsAsync(cancellationToken)), cancellationToken);
 
+		/// <summary>The figures of one user of the log (staff).</summary>
+		[HttpGet("/api/bart/admin/users/{userId:int}")]
+		[ProducesResponseType(typeof(BartUserDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetUser(int userId, CancellationToken cancellationToken) =>
+			await StaffOnlyAsync(async () =>
+			{
+				var result = await mBart.GetUserAsync(CompanyId, userId, cancellationToken);
+				return result.Outcome == BartOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
+			}, cancellationToken);
+
 		/// <summary>The corrections Bart uses as verified answers.</summary>
 		[HttpGet("/api/bart/admin/training")]
 		[ProducesResponseType(typeof(List<BartLogRowDto>), StatusCodes.Status200OK)]

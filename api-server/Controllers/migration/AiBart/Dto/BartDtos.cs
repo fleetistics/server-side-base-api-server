@@ -104,6 +104,23 @@ namespace api_server.AiBart
 	{
 		public required List<BartLogRowDto> Rows { get; set; }
 		public required int Total { get; set; }
+		/// <summary>The counts of the rating filters for the same search: every entry, thumbs up, thumbs down.</summary>
+		public int AllCount { get; set; }
+		public int UpCount { get; set; }
+		public int DownCount { get; set; }
+	}
+
+	/// <summary>The figures of the user profile window of the query log.</summary>
+	public class BartUserDto
+	{
+		public int Questions { get; set; }
+		public int ThumbsDown { get; set; }
+		/// <summary>Their questions that have a correction.</summary>
+		public int Corrections { get; set; }
+		public string? LastQuestion { get; set; }
+		public DateTime? LastQuestionDate { get; set; }
+		/// <summary>The person is a member of the staff member's own company, so User Management shows them.</summary>
+		public bool InCallerCompany { get; set; }
 	}
 
 	/// <summary>The AI Query Log's headline numbers.</summary>
