@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace api_server.BillingManagement
 {
-	/// <summary>Query of Payment Issues. Stage: all (default), past-due, serious, critical, suspended. Search: account name or number. Both only narrow the items.</summary>
+	/// <summary>Query of Payment Issues. Stage: all (default), past-due, serious, critical, suspended, watch. Search: account name or number. Both only narrow the items.</summary>
 	public class PaymentIssuesQuery : IValidatableObject
 	{
 		public string? Stage { get; set; }
