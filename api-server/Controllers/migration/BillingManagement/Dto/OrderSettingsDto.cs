@@ -11,5 +11,7 @@ namespace api_server.BillingManagement
 		public required string TimeZoneId { get; set; }
 		public required List<OrderLookupItemDto> ShippingMethods { get; set; }
 		public required List<OrderLookupItemDto> PaymentTerms { get; set; }
+		/// <summary>What the company has in stock, for the products with a stock item.</summary>
+		public required List<OrderStockDto> Stock { get; set; }
 	}
 }

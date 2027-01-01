@@ -17,5 +17,14 @@ namespace api_server.BillingManagement
 		/// <summary>The one-time total: recurring lines are not in it.</summary>
 		public required decimal Total { get; set; }
 		public required decimal RecurringMonthly { get; set; }
+		/// <summary>Number of lines, and the sum of their quantities.</summary>
+		public int LineCount { get; set; }
+		public decimal Units { get; set; }
+		/// <summary>The order's invoice that is not void.</summary>
+		public string? LatestInvoiceNumber { get; set; }
+		/// <summary>A signature is stored for the source quote.</summary>
+		public bool IsSigned { get; set; }
+		/// <summary>paid, partial or unpaid, from the issued invoice; empty without one.</summary>
+		public string? Payment { get; set; }
 	}
 }

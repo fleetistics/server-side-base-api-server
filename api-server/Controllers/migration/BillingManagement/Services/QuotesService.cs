@@ -71,6 +71,9 @@ namespace api_server.BillingManagement
 							  {
 								  d.Id, d.Number, d.StatusId, d.BuyerCompanyId, CompanyName = c.Name, ContactId = u.Id, u.DisplayName, u.FirstName, u.LastName, u.UserName, u.Email,
 								  InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName, d.IssueDate, d.ExpiryDate, d.Total,
+								  LineCount = mRepository.GetQueryable<BillingDocumentLine>().Count(l => l.DocumentId == d.Id),
+								  Units = mRepository.GetQueryable<BillingDocumentLine>().Where(l => l.DocumentId == d.Id).Sum(l => (decimal?)l.Quantity),
+								  IsSigned = mRepository.GetQueryable<BillingQuoteSignature>().Any(x => x.DocumentId == d.Id),
 								  d.RecurringMonthly, d.IsCustomerRequest, OrderId = o == null ? (int?)null : o.Id, OrderNumber = o == null ? null : o.Number,
 							  }).ToListAsync(cancellationToken);
 			return rows.Select(r => new QuoteListItemDto
@@ -80,6 +83,7 @@ namespace api_server.BillingManagement
 				BuyerContactName = QuoteRules.PersonName(r.InfoFirst, r.InfoLast, r.DisplayName, r.FirstName, r.LastName, r.UserName), BuyerContactEmail = r.Email,
 				IssueDate = r.IssueDate, ExpiryDate = r.ExpiryDate!.Value, Total = r.Total,
 				RecurringMonthly = r.RecurringMonthly, IsCustomerRequest = r.IsCustomerRequest, OrderId = r.OrderId, OrderNumber = r.OrderNumber,
+				LineCount = r.LineCount, Units = r.Units ?? 0m, IsSigned = r.IsSigned,
 			}).ToList();
 		}
 
