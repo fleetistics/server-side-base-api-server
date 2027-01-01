@@ -30,7 +30,7 @@ namespace api_server.BillingManagement
 
 		/// <summary>
 		/// One page of the company's invoices, without lines, with the KPI summary of the whole book (<c>Summary</c>) and the figures of the matching rows (<c>Filtered</c>). <c>search</c>: case-insensitive contains on number, customer and order number;
-		/// <c>status</c>: all (default), draft, open, partial, past-due, paid, void, closed, unpaid (issued with a balance above 0); <c>buyerCompanyId</c>: only that buyer account; <c>archived</c> true = archived and not archived together; <c>sort</c>: date (default), due, amount, customer;
+		/// <c>status</c>: all (default), draft, open, partial, past-due, paid, void, closed, unpaid (issued with a balance above 0), paid-month (with a payment counted in PaidThisMonth); <c>buyerCompanyId</c>: only that buyer account; <c>archived</c> true = archived and not archived together; <c>sort</c>: date (default), due, amount, customer;
 		/// <c>descending</c> default true; <c>jobsOnly</c>: only invoices of jobs, summary included; <c>kind</c>: one-time or monthly; <c>page</c> from 1; <c>pageSize</c> 1..100 (default 25).
 		/// </summary>
 		[HttpGet("/api/billing/invoices")]

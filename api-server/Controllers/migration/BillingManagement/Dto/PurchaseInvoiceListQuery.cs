@@ -3,7 +3,7 @@ using db_model.BillingManagement;
 
 namespace api_server.BillingManagement
 {
-	/// <summary>Query of the buyer's invoices. Status: all (default), open, partial, past-due, paid, void, closed. Source: order, recurring, manual. Sort: date (default), due, amount, seller.</summary>
+	/// <summary>Query of the buyer's invoices. Status: all (default), open, partial, past-due, paid, void, closed, unpaid (balance above 0), paid-year (with a payment counted in PaidThisYear). Source: order, recurring, manual. Sort: date (default), due, amount, seller.</summary>
 	public class PurchaseInvoiceListQuery : IValidatableObject
 	{
 		public string? Search { get; set; }

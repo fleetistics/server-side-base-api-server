@@ -92,19 +92,29 @@ namespace api_server.BillingManagement
 			// The KPIs: every visible row, after the seller filter only.
 			var past = rows.Where(r => Shown(r, todays[r.SellerCompanyId]) == DocumentRules.ShownPastDue).ToList();
 			var paidThisYear = 0m;
+			// The invoices of the payments in that figure, for the filter "paid-year".
+			HashSet<int> paidThisYearIds = [];
 			if (rows.Count > 0)
 			{
 				// Query 3: the buyer's valid payments since January 1 of the earliest year in play.
 				var from = new DateOnly(todays.Values.Min(t => t.Year), 1, 1);
 				var payments = await mRepository.GetQueryable<BillingPayment>(p => p.BuyerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= from && (query.SellerCompanyId == null || p.SellerCompanyId == query.SellerCompanyId)).AsNoTracking()
-					.Select(p => new { p.SellerCompanyId, p.Amount, p.PaymentDate }).ToListAsync(cancellationToken);
-				paidThisYear = payments.Where(p => todays.TryGetValue(p.SellerCompanyId, out var t) && p.PaymentDate.Year == t.Year).Sum(p => p.Amount);
+					.Select(p => new { p.SellerCompanyId, p.InvoiceId, p.Amount, p.PaymentDate }).ToListAsync(cancellationToken);
+				var counted = payments.Where(p => todays.TryGetValue(p.SellerCompanyId, out var t) && p.PaymentDate.Year == t.Year).ToList();
+				paidThisYear = counted.Sum(p => p.Amount);
+				paidThisYearIds = counted.Select(p => p.InvoiceId).ToHashSet();
 			}
 			var summary = new PurchaseInvoiceSummaryDto { BalanceDue = rows.Sum(Balance), PastDueAmount = past.Sum(Balance), PastDueCount = past.Count, PaidThisYear = paidThisYear };
 
 			var filtered = rows.AsEnumerable();
 			var status = query.Status ?? PurchaseRules.FilterAll;
-			if (status != PurchaseRules.FilterAll) filtered = filtered.Where(r => Shown(r, todays[r.SellerCompanyId]) == status);
+			filtered = status switch
+			{
+				PurchaseRules.FilterAll => filtered,
+				PurchaseRules.FilterUnpaid => filtered.Where(r => Balance(r) > 0),
+				PurchaseRules.FilterPaidYear => filtered.Where(r => paidThisYearIds.Contains(r.Id)),
+				_ => filtered.Where(r => Shown(r, todays[r.SellerCompanyId]) == status),
+			};
 			if (query.Source != null) filtered = filtered.Where(r => PurchaseRules.SourceKindOf(r.SourceOrderId, r.BilledMonth) == query.Source);
 			var term = PurchaseRules.Normalize(query.Search)?.ToLowerInvariant();
 			if (term != null) filtered = filtered.Where(r => r.Number.ToLowerInvariant().Contains(term) || r.SellerName.ToLowerInvariant().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLowerInvariant().Contains(term)));

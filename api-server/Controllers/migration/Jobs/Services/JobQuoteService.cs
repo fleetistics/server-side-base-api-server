@@ -113,18 +113,23 @@ namespace api_server.Jobs
 				|| people.Contains(r.Document.BuyerContactUserId));
 		}
 
+		/// <summary>The statuses of a list filter, also the ones behind the summary's figures; null = every quote.</summary>
+		private static short[]? StatusesOf(string? status) => status switch
+		{
+			"draft" => [BillingDocumentStatus.Draft],
+			"sent" => [BillingDocumentStatus.Sent],
+			"accepted" => [BillingDocumentStatus.Accepted],
+			"declined" => [BillingDocumentStatus.Declined],
+			"open" => [BillingDocumentStatus.Draft, BillingDocumentStatus.Sent],
+			"decided" => [BillingDocumentStatus.Accepted, BillingDocumentStatus.Declined],
+			_ => null,
+		};
+
 		public async Task<JobQuotePageDto> ListAsync(int companyId, string? status, string? search, int page, CancellationToken cancellationToken)
 		{
-			short? statusId = status switch
-			{
-				"draft" => BillingDocumentStatus.Draft,
-				"sent" => BillingDocumentStatus.Sent,
-				"accepted" => BillingDocumentStatus.Accepted,
-				"declined" => BillingDocumentStatus.Declined,
-				_ => null,
-			};
+			var statusIds = StatusesOf(status);
 			var rows = Matching(Rows(companyId), search);
-			if (statusId != null) rows = rows.Where(r => r.Document.StatusId == statusId);
+			if (statusIds != null) rows = rows.Where(r => statusIds.Contains(r.Document.StatusId));
 			var found = await rows.OrderByDescending(r => r.Document.IssueDate).ThenByDescending(r => r.Document.Id).Skip((page - 1) * PageSize).Take(PageSize).ToListAsync(cancellationToken);
 			return new JobQuotePageDto
 			{
@@ -157,7 +162,8 @@ namespace api_server.Jobs
 
 		public async Task<JobQuoteSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
 		{
-			var rows = await Quotes(companyId).AsNoTracking().GroupBy(d => d.StatusId).Select(g => new { g.Key, Count = g.Count(), Value = g.Sum(d => d.Total) }).ToListAsync(cancellationToken);
+			// The list's own rows, so that a figure counts what its filter shows.
+			var rows = await Rows(companyId).GroupBy(r => r.Document.StatusId).Select(g => new { g.Key, Count = g.Count(), Value = g.Sum(r => r.Document.Total) }).ToListAsync(cancellationToken);
 			int Of(short status) => rows.FirstOrDefault(r => r.Key == status)?.Count ?? 0;
 			decimal ValueOf(short status) => rows.FirstOrDefault(r => r.Key == status)?.Value ?? 0m;
 			var accepted = Of(BillingDocumentStatus.Accepted);
@@ -169,7 +175,7 @@ namespace api_server.Jobs
 			{
 				ExpiredSent = expired,
 				All = rows.Sum(r => r.Count), Draft = Of(BillingDocumentStatus.Draft), Sent = Of(BillingDocumentStatus.Sent), Accepted = accepted,
-				Declined = Of(BillingDocumentStatus.Declined), SentValue = ValueOf(BillingDocumentStatus.Sent), AcceptedValue = ValueOf(BillingDocumentStatus.Accepted),
+				Declined = Of(BillingDocumentStatus.Declined), OpenValue = StatusesOf("open")!.Sum(ValueOf), SentValue = ValueOf(BillingDocumentStatus.Sent), AcceptedValue = ValueOf(BillingDocumentStatus.Accepted),
 				AcceptRate = decided == 0 ? 0 : (int)Math.Round(accepted * 100m / decided, MidpointRounding.AwayFromZero),
 			};
 		}

@@ -152,7 +152,21 @@ namespace api_server.BillingManagement
 				var before = from.AddMonths(1);
 				rows = rows.Where(r => r.IssueDate >= from && r.IssueDate < before);
 			}
+			var term = InvoiceRules.Normalize(query.Search)?.ToLowerInvariant();
+			if (term != null) rows = rows.Where(r => r.Number.ToLower().Contains(term) || r.BuyerName.ToLower().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLower().Contains(term))
+				|| (r.JobNumber != null && ("job-" + r.JobNumber.ToString()).Contains(term)) || (r.QuoteNumber != null && r.QuoteNumber.ToLower().Contains(term)));
+			// The rows of every filter but the status: what the status tiles are counted over.
+			var anyStatus = rows;
 			var issued = BillingDocumentStatus.Issued;
+			// The payments of the "paid this month" figure (dated in the seller's current month); the filter "paid-month" lists the invoices they are on.
+			var monthStart = DocumentRules.FirstOfMonth(today);
+			var monthEnd = monthStart.AddMonths(1);
+			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
+			if (query.JobsOnly)
+			{
+				var jobInvoices = JobBilling.Invoices(mRepository, companyId).Select(d => d.Id);
+				payments = payments.Where(p => jobInvoices.Contains(p.InvoiceId));
+			}
 			rows = (query.Status ?? InvoiceRules.FilterAll) switch
 			{
 				"draft" => rows.Where(r => r.StatusId == BillingDocumentStatus.Draft),
@@ -163,11 +177,9 @@ namespace api_server.BillingManagement
 				"paid" => rows.Where(r => r.StatusId == issued && r.PaidAmount + r.WrittenOffAmount >= r.Total),
 				"void" => rows.Where(r => r.StatusId == BillingDocumentStatus.Void),
 				"closed" => rows.Where(r => r.StatusId == BillingDocumentStatus.Closed),
+				InvoiceRules.FilterPaidMonth => rows.Where(r => payments.Any(p => p.InvoiceId == r.Id)),
 				_ => rows,
 			};
-			var term = InvoiceRules.Normalize(query.Search)?.ToLowerInvariant();
-			if (term != null) rows = rows.Where(r => r.Number.ToLower().Contains(term) || r.BuyerName.ToLower().Contains(term) || (r.SourceOrderNumber != null && r.SourceOrderNumber.ToLower().Contains(term))
-				|| (r.JobNumber != null && ("job-" + r.JobNumber.ToString()).Contains(term)) || (r.QuoteNumber != null && r.QuoteNumber.ToLower().Contains(term)));
 			var desc = query.Descending;
 			var ordered = (query.Sort ?? InvoiceRules.SortDate) switch
 			{
@@ -179,14 +191,9 @@ namespace api_server.BillingManagement
 			ordered = desc ? ordered.ThenByDescending(r => r.Id) : ordered.ThenBy(r => r.Id);
 
 			// Query 2: how many match, with the figures of the matching rows (item 16: count, billed, outstanding, past due in one aggregate). Query 3: the page.
-			var filtered = await rows.GroupBy(r => 1).Select(g => new
-			{
-				Count = g.Count(),
-				Billed = g.Sum(r => r.StatusId == issued || r.StatusId == BillingDocumentStatus.Closed ? r.Total : 0m),
-				Outstanding = g.Sum(r => r.StatusId == issued ? r.Total - r.PaidAmount - r.WrittenOffAmount : 0m),
-				PastDue = g.Sum(r => r.StatusId == issued && r.DueDate < today ? r.Total - r.PaidAmount - r.WrittenOffAmount : 0m),
-			}).FirstOrDefaultAsync(cancellationToken);
-			var total = filtered?.Count ?? 0;
+			var filtered = await FiguresAsync(rows, today, cancellationToken);
+			var total = filtered.Invoices;
+			var beforeStatus = (query.Status ?? InvoiceRules.FilterAll) == InvoiceRules.FilterAll ? filtered : await FiguresAsync(anyStatus, today, cancellationToken);
 			var found = total == 0 ? [] : await ordered.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
 
 			// Query 4: the KPI figures, one aggregate over the open invoices.
@@ -200,15 +207,7 @@ namespace api_server.BillingManagement
 				PastAmount = g.Sum(d => d.DueDate < today ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
 			}).FirstOrDefaultAsync(cancellationToken);
 
-			// Query 5: paid this month (payments dated in the seller's current month).
-			var monthStart = DocumentRules.FirstOfMonth(today);
-			var monthEnd = monthStart.AddMonths(1);
-			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
-			if (query.JobsOnly)
-			{
-				var jobInvoices = JobBilling.Invoices(mRepository, companyId).Select(d => d.Id);
-				payments = payments.Where(p => jobInvoices.Contains(p.InvoiceId));
-			}
+			// Query 5: paid this month.
 			var paid = await payments
 				.GroupBy(p => 1).Select(g => new { Amount = g.Sum(p => p.Amount), Count = g.Count() }).FirstOrDefaultAsync(cancellationToken);
 
@@ -227,8 +226,22 @@ namespace api_server.BillingManagement
 					TotalOutstanding = open?.Outstanding ?? 0m, OpenCount = open?.Count ?? 0, PastDueCount = open?.PastCount ?? 0, PastDueAmount = open?.PastAmount ?? 0m,
 					PaidThisMonthAmount = paid?.Amount ?? 0m, PaidThisMonthCount = paid?.Count ?? 0,
 				},
-				Filtered = new InvoiceFilteredSummaryDto { Invoices = total, Billed = filtered?.Billed ?? 0m, Outstanding = filtered?.Outstanding ?? 0m, PastDue = filtered?.PastDue ?? 0m },
+				Filtered = filtered,
+				BeforeStatus = beforeStatus,
 			};
+		}
+
+		private static async Task<InvoiceFilteredSummaryDto> FiguresAsync(IQueryable<ListRow> rows, DateOnly today, CancellationToken cancellationToken)
+		{
+			var issued = BillingDocumentStatus.Issued;
+			var found = await rows.GroupBy(r => 1).Select(g => new
+			{
+				Count = g.Count(),
+				Billed = g.Sum(r => r.StatusId == issued || r.StatusId == BillingDocumentStatus.Closed ? r.Total : 0m),
+				Outstanding = g.Sum(r => r.StatusId == issued ? r.Total - r.PaidAmount - r.WrittenOffAmount : 0m),
+				PastDue = g.Sum(r => r.StatusId == issued && r.DueDate < today ? r.Total - r.PaidAmount - r.WrittenOffAmount : 0m),
+			}).FirstOrDefaultAsync(cancellationToken);
+			return new InvoiceFilteredSummaryDto { Invoices = found?.Count ?? 0, Billed = found?.Billed ?? 0m, Outstanding = found?.Outstanding ?? 0m, PastDue = found?.PastDue ?? 0m };
 		}
 
 		private static string SourceKindOf(int? sourceOrderId, DateOnly? billedMonth, int? jobId, bool isSales) =>

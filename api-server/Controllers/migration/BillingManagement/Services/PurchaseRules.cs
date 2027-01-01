@@ -13,7 +13,11 @@ namespace api_server.BillingManagement
 	public static class PurchaseRules
 	{
 		public const string FilterAll = "all";
-		public static readonly string[] InvoiceStatuses = [FilterAll, "open", "partial", "past-due", "paid", "void", "closed"];
+		/// <summary>Invoices with a balance above 0.</summary>
+		public const string FilterUnpaid = "unpaid";
+		/// <summary>Invoices with a payment counted in "paid this year".</summary>
+		public const string FilterPaidYear = "paid-year";
+		public static readonly string[] InvoiceStatuses = [FilterAll, "open", "partial", "past-due", "paid", "void", "closed", FilterUnpaid, FilterPaidYear];
 		public static readonly string[] InvoiceSources = ["order", "recurring", "manual"];
 		public static readonly string[] InvoiceSorts = ["date", "due", "amount", "seller"];
 		public static readonly string[] ChargeStatuses = [FilterAll, "active", "stopped"];
@@ -53,7 +57,7 @@ namespace api_server.BillingManagement
 		public static IEnumerable<ValidationResult> Check(PurchaseInvoiceListQuery q)
 		{
 			if (q.Search != null && q.Search.Trim().Length > InvoiceLimits.Search) yield return new ValidationResult($"Search must be at most {InvoiceLimits.Search} characters.", ["Search"]);
-			if (q.Status != null && !InvoiceStatuses.Contains(q.Status)) yield return new ValidationResult("Status must be all, open, partial, past-due, paid, void or closed.", ["Status"]);
+			if (q.Status != null && !InvoiceStatuses.Contains(q.Status)) yield return new ValidationResult("Status must be all, open, partial, past-due, paid, void, closed, unpaid or paid-year.", ["Status"]);
 			if (q.Source != null && !InvoiceSources.Contains(q.Source)) yield return new ValidationResult("Source must be order, recurring or manual.", ["Source"]);
 			if (q.Sort != null && !InvoiceSorts.Contains(q.Sort)) yield return new ValidationResult("Sort must be date, due, amount or seller.", ["Sort"]);
 			if (q.Page < 1) yield return new ValidationResult("Page must be 1 or more.", ["Page"]);

@@ -24,7 +24,7 @@ namespace api_server.Jobs
 	public class JobPaymentPageDto
 	{
 		public required List<JobPaymentRowDto> Items { get; set; }
-		/// <summary>Rows matching the method and the search.</summary>
+		/// <summary>Rows matching the filters and the search.</summary>
 		public required int TotalMatching { get; set; }
 		/// <summary>All rows of the company, void ones included.</summary>
 		public required int All { get; set; }
@@ -41,6 +41,7 @@ namespace api_server.Jobs
 		public required int MonthCount { get; set; }
 		public required decimal Average { get; set; }
 		/// <summary>The method with the largest amount; empty without payments.</summary>
+		public short? TopMethodId { get; set; }
 		public string? TopMethodName { get; set; }
 		public required decimal TopMethodAmount { get; set; }
 	}

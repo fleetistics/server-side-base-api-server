@@ -9,6 +9,8 @@ namespace api_server.BillingManagement
 		public required InvoiceSummaryDto Summary { get; set; }
 		/// <summary>Figures over the rows matching every filter, before paging (item 16). <c>Summary</c> stays the whole book.</summary>
 		public required InvoiceFilteredSummaryDto Filtered { get; set; }
+		/// <summary>The figures of the rows matching every filter but the status.</summary>
+		public required InvoiceFilteredSummaryDto BeforeStatus { get; set; }
 		public required DateOnly Today { get; set; }
 	}
 }

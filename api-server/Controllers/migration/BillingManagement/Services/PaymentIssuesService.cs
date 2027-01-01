@@ -61,7 +61,7 @@ namespace api_server.BillingManagement
 			{
 				Today = today,
 				Items = rows.OrderByDescending(r => r.OldestDaysPastDue).ThenBy(r => r.AccountName, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.BuyerCompanyId).ToList(),
-				Summary = new PaymentIssuesSummaryDto { OpenIssues = all.Count, PastDueTotal = all.Sum(r => r.PastDueAmount), Critical = all.Count(r => r.OldestDaysPastDue >= 61), SuspendedWithBalance = all.Count(r => r.IsSuspended) },
+				Summary = new PaymentIssuesSummaryDto { OpenIssues = all.Count, PastDueTotal = all.Sum(r => r.PastDueAmount), Critical = all.Count(r => r.Stage == PurchaseRules.StageCritical), SuspendedWithBalance = all.Count(r => r.IsSuspended) },
 			};
 		}
 
