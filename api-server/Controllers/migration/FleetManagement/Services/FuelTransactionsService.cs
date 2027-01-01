@@ -30,6 +30,8 @@ namespace api_server.FleetManagement
 	{
 		Task<FuelTransactionPageDto> ListAsync(int companyId, FuelTransactionQuery query, int page, int pageSize, CancellationToken cancellationToken);
 		Task<FuelTransactionExportDto> ExportAsync(int companyId, FuelTransactionQuery query, CancellationToken cancellationToken);
+		/// <summary>The card spending of the days, by the rules of the list; optionally only of the assets of one branch, or without one.</summary>
+		Task<FuelSpendSummaryDto> SummaryAsync(int companyId, DateOnly from, DateOnly to, bool onlyNoBranch, int? branchId, CancellationToken cancellationToken);
 		Task<FuelTransactionResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
 		/// <summary>Changes the disposition, and the asset of a transaction whose asset the import did not find.</summary>
 		Task<FuelTransactionResult> PatchAsync(int companyId, int userId, int id, FuelTransactionPatchDto request, CancellationToken cancellationToken);
@@ -212,6 +214,51 @@ namespace api_server.FleetManagement
 			var found = await Sort(Matching(companyId, query, zone), query.Sort, query.Descending, zone.Id).ToListAsync(cancellationToken);
 			return new FuelTransactionExportDto { Items = found.Select(r => Fill(new FuelTransactionRowDto(), r, zone)).ToList() };
 		}
+
+		public async Task<FuelSpendSummaryDto> SummaryAsync(int companyId, DateOnly from, DateOnly to, bool onlyNoBranch, int? branchId, CancellationToken cancellationToken)
+		{
+			var zone = await ZoneAsync(companyId, cancellationToken);
+			var rows = Matching(companyId, new FuelTransactionQuery(from, to, null, null, null, false), zone);
+			var assets = mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId);
+			if (onlyNoBranch) rows = rows.Where(r => !assets.Any(a => a.Id == r.Transaction.CompanyAssetId && a.OrgUnitId != null));
+			else if (branchId != null) rows = rows.Where(r => assets.Any(a => a.Id == r.Transaction.CompanyAssetId && a.OrgUnitId == branchId));
+			var found = await rows.Select(r => new
+			{
+				r.Transaction.PurchaseDate, r.Transaction.DriverName, r.Transaction.DispositionId, r.Transaction.FuelLitres, r.Transaction.FuelAmount, r.Transaction.DefAmount, r.Transaction.NonFuelAmount,
+			}).ToListAsync(cancellationToken);
+
+			var spent = found.Select(t => new
+			{
+				Day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(t.PurchaseDate, DateTimeKind.Utc), zone)),
+				Driver = string.IsNullOrWhiteSpace(t.DriverName) ? "No driver" : t.DriverName.Trim(),
+				t.DispositionId,
+				Amount = t.FuelAmount + t.DefAmount + t.NonFuelAmount,
+			}).ToList();
+			var weeks = Enumerable.Range(0, (to.DayNumber - from.DayNumber) / 7 + 1).Select(i => new FuelSpendWeekDto { From = from.AddDays(7 * i) }).ToList();
+			foreach (var t in spent) weeks[(t.Day.DayNumber - from.DayNumber) / 7].Amount += t.Amount;
+			var drivers = spent.GroupBy(t => t.Driver, StringComparer.OrdinalIgnoreCase).Select(g => new FuelSpendDriverDto { Name = g.Key, Transactions = g.Count(), Amount = g.Sum(t => t.Amount) })
+				.OrderByDescending(d => d.Amount).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+			if (drivers.Count > TopDrivers)
+			{
+				var rest = drivers.Skip(TopDrivers).ToList();
+				drivers = [.. drivers.Take(TopDrivers), new FuelSpendDriverDto { Name = "Others", Transactions = rest.Sum(d => d.Transactions), Amount = rest.Sum(d => d.Amount) }];
+			}
+			return new FuelSpendSummaryDto
+			{
+				From = from, To = to, Transactions = found.Count,
+				FuelAmount = found.Sum(t => t.FuelAmount), DefAmount = found.Sum(t => t.DefAmount), NonFuelAmount = found.Sum(t => t.NonFuelAmount), TotalAmount = spent.Sum(t => t.Amount),
+				FillUps = found.Count(t => t.FuelLitres > 0), FillUpLitres = found.Where(t => t.FuelLitres > 0).Sum(t => t.FuelLitres ?? 0),
+				FraudAmount = spent.Where(t => t.DispositionId == FuelDisposition.Fraud).Sum(t => t.Amount),
+				Weeks = weeks,
+				Dispositions = Enumerable.Range(FuelDisposition.Pending, FuelDisposition.Max).Select(id => (short)id).Select(id => new FuelSpendDispositionDto
+				{
+					DispositionId = id, Transactions = spent.Count(t => t.DispositionId == id), Amount = spent.Where(t => t.DispositionId == id).Sum(t => t.Amount),
+				}).ToList(),
+				Drivers = drivers,
+			};
+		}
+
+		private const int TopDrivers = 10;
 
 		public async Task<FuelTransactionResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
 		{

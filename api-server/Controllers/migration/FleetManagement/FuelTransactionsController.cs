@@ -40,6 +40,22 @@ namespace api_server.FleetManagement
 			return Ok(await mTransactions.ExportAsync(CompanyId, new FuelTransactionQuery(from, to, dispositionId, search, sort, descending), cancellationToken));
 		}
 
+		/// <summary>The card spending of the days from and to (both required, at most 366), optionally of one branch ("none" = assets without one).</summary>
+		[HttpGet("/api/fleet/fuel-transactions/summary")]
+		[ProducesResponseType(typeof(FuelSpendSummaryDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		public async Task<IActionResult> GetFuelSpendSummary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? branch, CancellationToken cancellationToken)
+		{
+			IActionResult Invalid(string field, string message) => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the marked fields.", new Dictionary<string, string[]> { [field] = [message] });
+			// Far enough for any record, and no date arithmetic overflows.
+			DateOnly first = new(2000, 1, 1), last = new(2100, 12, 31);
+			if (from is not { } start || start < first || start > last) return Invalid("From", "Enter a date from 2000 to 2100.");
+			if (to is not { } end || end < start || end > last) return Invalid("To", "Enter a date from the first day to 2100.");
+			if (end.DayNumber - start.DayNumber >= 366) return Invalid("To", "Choose at most 366 days.");
+			if (!FleetFuelService.TryParseBranch(branch, out var onlyNoBranch, out var branchId)) return Invalid("Branch", "The branch is not valid.");
+			return Ok(await mTransactions.SummaryAsync(CompanyId, start, end, onlyNoBranch, branchId, cancellationToken));
+		}
+
 		[HttpGet("/api/fleet/fuel-transactions/{id:int}")]
 		[ProducesResponseType(typeof(FuelTransactionDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

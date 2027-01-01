@@ -162,7 +162,8 @@ namespace api_server.FleetManagement
 			return FleetFuelResult.Ok(dto);
 		}
 
-		private static bool TryParseBranch(string? branch, out bool onlyNoBranch, out int? branchId)
+		/// <summary>The `branch` parameter of the fuel pages: empty for all, "none" for assets without a branch, or a unit id.</summary>
+		internal static bool TryParseBranch(string? branch, out bool onlyNoBranch, out int? branchId)
 		{
 			onlyNoBranch = false;
 			branchId = null;
