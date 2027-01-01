@@ -18,15 +18,15 @@ namespace api_server.FleetManagement
 			mOrders = orders;
 		}
 
-		/// <summary>One page of orders. Due: risk (not completed or archived, due today or earlier). Sort: number (default, newest first), asset, title, priority, assignee, source, due, status, completed.</summary>
+		/// <summary>One page of orders. Due: risk (not completed or archived, due today or earlier). AssetId: the orders of one asset; the answer then also counts the open ones. Sort: number (default, newest first), open (open first), asset, title, priority, assignee, source, due, status, completed.</summary>
 		[HttpGet("/api/fleet/work-orders")]
 		[ProducesResponseType(typeof(WorkOrderPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetWorkOrders([FromQuery] string? search, [FromQuery] short? statusId, [FromQuery] string? sort, [FromQuery] bool descending,
-			[FromQuery] short? priorityId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default, [FromQuery] string? due = null)
+			[FromQuery] short? priorityId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default, [FromQuery] string? due = null, [FromQuery] int? assetId = null)
 		{
 			if (due is not (null or WorkOrderRules.DueRisk)) return UnknownDue();
 			var size = Math.Clamp(pageSize, 1, WorkOrderLimits.PageSize);
-			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due), Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due, assetId), Math.Max(page, 1), size, cancellationToken));
 		}
 
 		/// <summary>The count of every status.</summary>

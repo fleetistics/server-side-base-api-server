@@ -31,6 +31,12 @@ namespace api_server.Reports
 		public async Task<IActionResult> ExportReport([FromRoute] string report, [FromQuery] ReportQuery query, CancellationToken cancellationToken) =>
 			Answer(await reports.ExportAsync(CompanyId, report, query, cancellationToken), csv => File(csv, "text/csv; charset=utf-8", $"{report}.csv"));
 
+		[HttpGet("/api/reports/cost-of-ownership/monthly")]
+		[ProducesResponseType(typeof(TcoReportDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		public async Task<IActionResult> GetCostOfOwnership([FromQuery] TcoQuery query, CancellationToken cancellationToken) =>
+			Answer(await reports.CostOfOwnershipAsync(CompanyId, query, cancellationToken), Ok);
+
 		private IActionResult Answer<T>(ReportResult<T> result, Func<T, IActionResult> done) => result.Outcome switch
 		{
 			ReportOutcome.Done => done(result.Value!),

@@ -22,6 +22,14 @@ namespace api_server.Jobs
 		public async Task<IActionResult> UpdateJob([FromRoute] int id, [FromBody] UpdateJobDto body, CancellationToken cancellationToken) =>
 			Respond(await jobs.UpdateAsync(CompanyId, UserId, id, body, cancellationToken));
 
+		/// <summary>Puts an asset on the job. Refused for a sold asset and one in the shop or out of service.</summary>
+		[HttpPut(Route + "/asset")]
+		[ProducesResponseType(typeof(JobDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> SetJobAsset([FromRoute] int id, [FromBody] SetJobAssetDto body, CancellationToken cancellationToken) =>
+			Respond(await jobs.SetAssetAsync(CompanyId, UserId, id, body, cancellationToken));
+
 		[HttpPost(Route + "/step")]
 		[ProducesResponseType(typeof(JobDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]

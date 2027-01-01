@@ -61,6 +61,13 @@ namespace api_server.Jobs
 		public required bool HasMore { get; set; }
 	}
 
+	public class AssetJobListDto
+	{
+		/// <summary>At most ten.</summary>
+		public required List<OpenJobDto> Items { get; set; }
+		public required int Total { get; set; }
+	}
+
 	public class SaveJobTaskDto
 	{
 		public int JobId { get; set; }

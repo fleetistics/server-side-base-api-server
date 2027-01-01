@@ -12,6 +12,8 @@ namespace api_server.Assets
 	public class AssetPatchDto : IValidatableObject
 	{
 		public Optional<string> AssetCode { get; set; }
+		/// <summary>The fleet group; null takes the asset out of its group.</summary>
+		public Optional<int?> FleetGroupId { get; set; }
 		public Optional<short> AssetTypeId { get; set; }
 		public Optional<short> StatusId { get; set; }
 		public Optional<short> OwnershipId { get; set; }
@@ -92,6 +94,7 @@ namespace api_server.Assets
 		{
 			var r = new List<ValidationResult>();
 			if (AssetCode.IsSet) AssetRules.Code(r, AssetCode.Value);
+			if (FleetGroupId.IsSet) AssetRules.IntRange(r, "FleetGroupId", FleetGroupId.Value, 1, int.MaxValue);
 			if (AssetTypeId.IsSet) AssetRules.IntRange(r, "AssetTypeId", AssetTypeId.Value, AssetType.MinId, AssetType.MaxId);
 			if (StatusId.IsSet) AssetRules.IntRange(r, "StatusId", StatusId.Value, AssetStatus.MinId, AssetStatus.MaxId);
 			if (OwnershipId.IsSet) AssetRules.IntRange(r, "OwnershipId", OwnershipId.Value, AssetOwnership.MinId, AssetOwnership.MaxId);

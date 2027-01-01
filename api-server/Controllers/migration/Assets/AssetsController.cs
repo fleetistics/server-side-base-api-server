@@ -1,4 +1,5 @@
 using api_server.Controllers.Base;
+using api_server.Idempotency;
 using Microsoft.AspNetCore.Mvc;
 
 namespace api_server.Assets
@@ -7,7 +8,7 @@ namespace api_server.Assets
 	/// The asset registry (Fleet ▸ Administration) of the caller's company. Any member of the company may read and write; every query is scoped to the CompanyId of the token, and who
 	/// sees the page is decided by the menu rights. There is no delete: an asset leaves through the status Sold.
 	/// Errors: 404 <c>AssetNotFound</c>; 400 <c>ValidationFailed</c> (fields in errors), <c>GpsDeviceNotFound</c> (errors.GpsDeviceId), <c>OrgUnitNotFound</c> / <c>OrgUnitNotBranch</c> /
-	/// <c>OrgUnitInactive</c> (errors.OrgUnitId), <c>UserNotMember</c> (errors.DriverUserId), <c>WarrantyNotFound</c> (errors["Warranties[i].Id"]: a warranty id that is not one of this asset's, any id on create); warranty field errors are <c>ValidationFailed</c> keyed <c>Warranties[i].Field</c>; 409 <c>AssetCodeTaken</c> (errors.AssetCode), <c>GpsDeviceTaken</c> (errors.GpsDeviceId), <c>AssetChanged</c>, <c>AssetOnLoan</c> (errors.OrgUnitId: an asset on loan keeps its branch until the loan is returned).
+	/// <c>OrgUnitInactive</c> (errors.OrgUnitId), <c>FleetGroupNotFound</c> (errors.FleetGroupId), <c>UserNotMember</c> (errors.DriverUserId), <c>WarrantyNotFound</c> (errors["Warranties[i].Id"]: a warranty id that is not one of this asset's, any id on create); warranty field errors are <c>ValidationFailed</c> keyed <c>Warranties[i].Field</c>; 409 <c>AssetCodeTaken</c> (errors.AssetCode), <c>GpsDeviceTaken</c> (errors.GpsDeviceId), <c>AssetChanged</c>, <c>AssetOnLoan</c> (errors.OrgUnitId: an asset on loan keeps its branch until the loan is returned).
 	/// </summary>
 	public class AssetsController : AuthAPIController
 	{
@@ -57,6 +58,19 @@ namespace api_server.Assets
 			return result.Outcome == AssetOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Message, result.Field);
 		}
 
+		/// <summary>Adds the good rows of a CSV file and names the others. Needs an Idempotency-Key.</summary>
+		[HttpPost("/api/assets/import")]
+		[Idempotent]
+		[RequestSizeLimit(2 * 1024 * 1024)]
+		[ProducesResponseType(typeof(AssetImportResultDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> ImportAssets([FromBody] AssetImportDto body, CancellationToken cancellationToken)
+		{
+			var result = await mAssets.ImportAsync(CompanyId, body, cancellationToken);
+			return result.Outcome == AssetOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Message, result.Field);
+		}
+
 		private ObjectResult Failure(AssetOutcome outcome, string? message, string? field = null)
 		{
 			ObjectResult Field(int status, string field, string text) =>
@@ -71,6 +85,7 @@ namespace api_server.Assets
 				AssetOutcome.OrgUnitNotFound => Field(StatusCodes.Status400BadRequest, "OrgUnitId", "That branch does not exist."),
 				AssetOutcome.OrgUnitNotBranch => Field(StatusCodes.Status400BadRequest, "OrgUnitId", "Choose a branch, not a division or region."),
 				AssetOutcome.OrgUnitInactive => Field(StatusCodes.Status400BadRequest, "OrgUnitId", "That branch is inactive."),
+				AssetOutcome.FleetGroupNotFound => Field(StatusCodes.Status400BadRequest, "FleetGroupId", "That group does not exist."),
 				AssetOutcome.WarrantyNotFound => FailFields(StatusCodes.Status400BadRequest, "WarrantyNotFound", message ?? "That warranty is not one of this asset's warranties.",
 					new Dictionary<string, string[]> { [field ?? "Warranties"] = [message ?? "That warranty is not one of this asset's warranties."] }),
 				AssetOutcome.UserNotMember => Field(StatusCodes.Status400BadRequest, "DriverUserId", "The driver must be an active member of your company."),

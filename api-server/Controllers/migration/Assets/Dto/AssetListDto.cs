@@ -18,6 +18,9 @@ namespace api_server.Assets
 		public decimal? AcquisitionCost { get; set; }
 		public int? OrgUnitId { get; set; }
 		public string? OrgUnitName { get; set; }
+		/// <summary>The fleet group the asset is in; an asset is in at most one.</summary>
+		public int? FleetGroupId { get; set; }
+		public string? FleetGroupName { get; set; }
 		public int? GpsDeviceId { get; set; }
 		/// <summary>The device's name, or its serial when it has none; null when the asset has no device (or it is no longer one of the caller's company).</summary>
 		public string? GpsDeviceName { get; set; }

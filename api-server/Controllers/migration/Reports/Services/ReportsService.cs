@@ -3,6 +3,8 @@ using api_server.CompanySettings;
 using api_server.FleetManagement;
 using api_server.Inventory;
 using api_server.Kiosk;
+using Microsoft.Extensions.Options;
+using api_server.Controllers.Fleet.Services;
 using exs.Database.Commons.Interfaces;
 
 namespace api_server.Reports
@@ -17,6 +19,8 @@ namespace api_server.Reports
 		Task<ReportResult<ReportTableDto>> TableAsync(int companyId, string report, ReportQuery query, bool all, CancellationToken cancellationToken);
 		/// <summary>The whole filter as CSV, at most 10,000 rows.</summary>
 		Task<ReportResult<byte[]>> ExportAsync(int companyId, string report, ReportQuery query, CancellationToken cancellationToken);
+		/// <summary>Total Cost of Ownership by Month: every asset with a column per month, unpaged.</summary>
+		Task<ReportResult<TcoReportDto>> CostOfOwnershipAsync(int companyId, TcoQuery query, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -24,7 +28,7 @@ namespace api_server.Reports
 	/// Days and months are the company's; a period includes its last day.
 	/// </summary>
 	public sealed partial class ReportsService(IRepository repository, ICompanySettingsService settings, IWorkOrdersService workOrders, IMaintenanceService maintenance, IStockService stock,
-		IKioskRecordsService kiosk, TimeProvider time) : IReportsService
+		IKioskRecordsService kiosk, TimeProvider time, IOptions<FuelEconomyOptions> fuelOptions) : IReportsService
 	{
 		public const int PageSize = 50;
 		private const int PrintMaxRows = 2_000;
@@ -46,7 +50,6 @@ namespace api_server.Reports
 			["out-of-service"] = (Period.None, OutOfServiceAsync),
 			["maintenance-status"] = (Period.None, MaintenanceStatusAsync),
 			["maintenance-expense"] = (Period.Month, MaintenanceExpenseAsync),
-			["cost-of-ownership"] = (Period.Year, CostOfOwnershipAsync),
 			["ar-aging"] = (Period.None, ReceivableAgingAsync),
 			["job-completion"] = (Period.Month, JobCompletionAsync),
 			["current-inventory"] = (Period.None, CurrentInventoryAsync),
@@ -59,25 +62,32 @@ namespace api_server.Reports
 		private async Task<ReportResult<Built>> BuildAsync(int companyId, string report, ReportQuery query, CancellationToken cancellationToken)
 		{
 			if (!Reports.TryGetValue(report, out var definition)) return new(ReportOutcome.ReportNotFound);
-			if (query.Search?.Trim().Length > SearchMax) return Invalid<Built>("Search", $"Search for at most {SearchMax} characters.");
+			var framed = await FrameAsync(companyId, definition.Period, query.Search, query.From, query.To, cancellationToken);
+			if (framed.Outcome != ReportOutcome.Done) return new(framed.Outcome, Errors: framed.Errors);
+			return new(ReportOutcome.Done, new Built(framed.Value!, definition.Period, await definition.Build(framed.Value!, cancellationToken)));
+		}
+
+		/// <summary>The company's zone and today, and the days asked for, checked: at most 12 months.</summary>
+		private async Task<ReportResult<Frame>> FrameAsync(int companyId, Period period, string? search, DateOnly? fromDay, DateOnly? toDay, CancellationToken cancellationToken)
+		{
+			if (search?.Trim().Length > SearchMax) return Invalid<Frame>("Search", $"Search for at most {SearchMax} characters.");
 			var zone = AuditLogRules.ZoneOf(await settings.GetTimeZoneIdAsync(companyId, cancellationToken));
 			var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
 
 			DateOnly from = today, to = today;
-			if (definition.Period != Period.None)
+			if (period != Period.None)
 			{
 				// Far enough for any record, and no date arithmetic overflows.
 				DateOnly first = new(2000, 1, 1), last = new(2100, 12, 31);
-				if (query.From is { } f && (f < first || f > last)) return Invalid<Built>("From", "Enter a date from 2000 to 2100.");
-				if (query.To is { } t && (t < first || t > last)) return Invalid<Built>("To", "Enter a date from 2000 to 2100.");
-				to = query.To ?? today;
+				if (fromDay is { } f && (f < first || f > last)) return Invalid<Frame>("From", "Enter a date from 2000 to 2100.");
+				if (toDay is { } t && (t < first || t > last)) return Invalid<Frame>("To", "Enter a date from 2000 to 2100.");
+				to = toDay ?? today;
 				var month = new DateOnly(to.Year, to.Month, 1);
-				from = query.From ?? (definition.Period == Period.Year ? month.AddMonths(-11) : month);
-				if (from > to) return Invalid<Built>("From", "The first day is after the last.");
-				if (to >= from.AddMonths(12)) return Invalid<Built>("To", "Choose at most 12 months.");
+				from = fromDay ?? (period == Period.Year ? month.AddMonths(-11) : month);
+				if (from > to) return Invalid<Frame>("From", "The first day is after the last.");
+				if (to >= from.AddMonths(12)) return Invalid<Frame>("To", "Choose at most 12 months.");
 			}
-			var frame = new Frame(companyId, zone, today, from, to);
-			return new(ReportOutcome.Done, new Built(frame, definition.Period, await definition.Build(frame, cancellationToken)));
+			return new(ReportOutcome.Done, new Frame(companyId, zone, today, from, to));
 		}
 
 		private static ReportResult<T> Invalid<T>(string field, string message) => new(ReportOutcome.Invalid, Errors: new() { [field] = [message] });
@@ -96,7 +106,7 @@ namespace api_server.Reports
 			{
 				Columns = table.Columns.Select(c => new ReportColumnDto { Key = c.Key, Title = c.Title, Kind = c.Kind }).ToList(),
 				Rows = page.Select(l => new ReportRowDto { Id = l.Id, Address = l.Address, Cells = l.Values.Select(ReportTable.Cell).ToList() }).ToList(),
-				Totals = table.Totals(lines), Figures = table.Figures, Months = table.Months, Notes = table.Notes, Total = table.Lines.Count, TotalMatching = lines.Count, PageSize = PageSize,
+				Totals = table.Totals(lines), Figures = table.Figures, ByAsset = table.ByAsset?.Invoke(table.Columns, lines) ?? [], Notes = table.Notes, Total = table.Lines.Count, TotalMatching = lines.Count, PageSize = PageSize,
 				From = period == Period.None ? null : frame.From, To = period == Period.None ? null : frame.To, AsOf = time.GetUtcNow().UtcDateTime, TimeZoneId = frame.Zone.Id,
 			});
 		}

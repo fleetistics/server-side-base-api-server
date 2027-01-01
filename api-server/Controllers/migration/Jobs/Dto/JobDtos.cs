@@ -220,6 +220,12 @@ namespace api_server.Jobs
 		public bool CanEdit { get; set; }
 	}
 
+	public sealed class SetJobAssetDto
+	{
+		public int Version { get; set; }
+		public int AssetId { get; set; }
+	}
+
 	public sealed class UpdateJobDto
 	{
 		public int Version { get; set; }

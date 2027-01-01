@@ -16,6 +16,9 @@
 		public int? OrgUnitId { get; set; }
 		/// <summary>The branch's name; present while the unit exists (also when it is inactive).</summary>
 		public string? OrgUnitName { get; set; }
+		/// <summary>The fleet group the asset is in; an asset is in at most one.</summary>
+		public int? FleetGroupId { get; set; }
+		public string? FleetGroupName { get; set; }
 		public int? GpsDeviceId { get; set; }
 		/// <summary>The device's name, or its serial when it has none. Null when the device is no longer a device of the caller's company.</summary>
 		public string? GpsDeviceName { get; set; }

@@ -27,6 +27,8 @@ namespace api_server.FleetManagement
 	{
 		public required List<WorkOrderRowDto> Items { get; set; }
 		public int TotalMatching { get; set; }
+		/// <summary>With the asset filter: the matching orders that are neither completed nor archived.</summary>
+		public int? OpenMatching { get; set; }
 	}
 
 	public class WorkOrderExportDto
