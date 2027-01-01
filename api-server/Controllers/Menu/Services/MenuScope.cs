@@ -1,5 +1,7 @@
+using api_server.Controllers.Roles.Services;
 using db_model.AppStructure;
 using db_model.Companies;
+using db_model.Permissions;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,8 +18,9 @@ namespace api_server.Controllers.Menu.Services
 
 	/// <summary>
 	/// The menu a company works with: its own copy when it has one (it customised the standard menu), otherwise the standard menu
-	/// (application_menu with OwnerCompanyId null). Access rights are stored per item; the default rights of the system roles point at
-	/// items of the standard menu, so for a copy they are followed through <see cref="ApplicationMenuItem.SourceItemId"/>.
+	/// (application_menu with OwnerCompanyId null). Access rights are stored per page for an item that opens one and per item otherwise
+	/// (<see cref="RoleRights"/>); the default rights on items point at items of the standard menu, so for a copy they are followed through
+	/// <see cref="ApplicationMenuItem.SourceItemId"/>.
 	/// </summary>
 	public sealed class MenuScope
 	{
@@ -53,8 +56,32 @@ namespace api_server.Controllers.Menu.Services
 		/// <summary>The ids of <see cref="VisibleItems"/>.</summary>
 		public List<int> ItemIds => VisibleItems.Select(i => i.Id).OrderBy(i => i).ToList();
 
-		/// <summary>The ids rights rows may point at in this scope: the visible items themselves and, for a copy, the standard items they were copied from.</summary>
-		public List<int> RightsItemIds => VisibleItems.Select(i => i.Id).Concat(VisibleItems.Where(i => i.SourceItemId != null).Select(i => i.SourceItemId!.Value)).Distinct().ToList();
+		/// <summary>The stored rights that can apply to the visible items: the defaults and, for a company, its own; of one role when it is given.</summary>
+		public Task<RoleRights> LoadRightsAsync(IRepository repository, int? companyId, int? roleId, CancellationToken cancellationToken) =>
+			LoadRightsAsync(repository, VisibleItems, companyId, roleId, cancellationToken);
+
+		/// <summary>
+		/// The stored rights that can apply to these items (not tracked): of the pages they open, and of the items without a page themselves and,
+		/// for a copy, the standard items without a page they were copied from.
+		/// </summary>
+		public static async Task<RoleRights> LoadRightsAsync(IRepository repository, IReadOnlyCollection<ApplicationMenuItem> items, int? companyId, int? roleId, CancellationToken cancellationToken)
+		{
+			var withoutPage = items.Where(i => i.ApplicationPageId == null).ToList();
+			var sourceIds = withoutPage.Where(i => i.SourceItemId != null).Select(i => i.SourceItemId!.Value).Distinct().ToList();
+			if (sourceIds.Count > 0)
+			{
+				sourceIds = await repository.GetQueryable<ApplicationMenuItem>(i => sourceIds.Contains(i.Id) && i.ApplicationPageId == null)
+					.AsNoTracking().Select(i => i.Id).ToListAsync(cancellationToken);
+			}
+			var itemIds = withoutPage.Select(i => i.Id).Concat(sourceIds).Distinct().ToList();
+			var pageIds = items.Where(i => i.ApplicationPageId != null).Select(i => i.ApplicationPageId!.Value).Distinct().ToList();
+
+			var itemRows = await repository.GetQueryable<Role2MenuItem>(g => itemIds.Contains(g.ApplicationMenuItemId) && (roleId == null || g.PermissionRoleId == roleId) && (g.CompanyId == null || g.CompanyId == companyId))
+				.AsNoTracking().ToListAsync(cancellationToken);
+			var pageRows = await repository.GetQueryable<PermissionRole2ApplicationPage>(g => pageIds.Contains(g.ApplicationPageId) && (roleId == null || g.PermissionRoleId == roleId) && (g.CompanyId == null || g.CompanyId == companyId))
+				.AsNoTracking().ToListAsync(cancellationToken);
+			return new RoleRights(itemRows, pageRows);
+		}
 
 		/// <summary>
 		/// The company menu when it has one of its own, otherwise the standard menu; null when there is no standard menu either. For a company,
@@ -87,22 +114,40 @@ namespace api_server.Controllers.Menu.Services
 		public static Task<ApplicationMenu?> LoadTemplateMenuAsync(IRepository repository, CancellationToken cancellationToken) =>
 			repository.GetQueryable<ApplicationMenu>(m => m.OwnerCompanyId == null).AsNoTracking().OrderBy(m => m.Id).FirstOrDefaultAsync(cancellationToken);
 
+		/// <summary>What one role may do with the visible items, see <see cref="EffectiveOn"/>.</summary>
+		public List<Role2MenuItem> Effective(RoleRights roleRights, int? companyId) => EffectiveOn(VisibleItems, IsCopy, roleRights, companyId);
+
 		/// <summary>
-		/// The rows that apply to a role for a company (see RoleMenuPermissionRules.Effective), pointing at items of this menu: the company's
-		/// own rows when it has any, otherwise the defaults, translated to the copy's items when this is a copy. Defaults for an item the
-		/// copy no longer has are dropped.
+		/// What one role may do with the items of a menu, as one row per item that has rights (not entities to save: an item with a page
+		/// shows the rights of the page). The company's own rows when it has any for the role, in either table: they replace the defaults as a
+		/// whole. Otherwise the defaults; those on items are translated to the copy's items when the menu is a copy.
 		/// </summary>
-		public List<Role2MenuItem> Effective(IEnumerable<Role2MenuItem> rows, int? companyId)
+		public static List<Role2MenuItem> EffectiveOn(IReadOnlyCollection<ApplicationMenuItem> items, bool isCopy, RoleRights roleRights, int? companyId)
 		{
-			var list = rows.ToList();
-			if (companyId is int company)
+			var isOwn = companyId is int company && roleRights.HasCompanyRows(company);
+			var rows = roleRights.OfCompany(isOwn ? companyId : null);
+
+			var withoutPage = items.Where(i => i.ApplicationPageId == null).ToList();
+			var itemIds = withoutPage.Select(i => i.Id).ToHashSet();
+			var itemRows = isCopy && !isOwn ? TranslateDefaults(rows.Items, withoutPage) : rows.Items;
+			var result = itemRows.Where(r => itemIds.Contains(r.ApplicationMenuItemId)).ToList();
+
+			var byPage = rows.Pages.ToDictionary(r => r.ApplicationPageId);
+			foreach (var item in items)
 			{
-				var own = list.Where(r => r.CompanyId == company).ToList();
-				if (own.Count > 0) return Excluded.Count == 0 ? own : own.Where(r => !Excluded.Contains(r.ApplicationMenuItemId)).ToList();
+				if (item.ApplicationPageId is not int pageId || !byPage.TryGetValue(pageId, out var row)) continue;
+				result.Add(new Role2MenuItem
+				{
+					PermissionRoleId = row.PermissionRoleId,
+					CompanyId = row.CompanyId,
+					ApplicationMenuItemId = item.Id,
+					CanView = row.CanView,
+					CanCreate = row.CanCreate,
+					CanEdit = row.CanEdit,
+					CanDelete = row.CanDelete,
+				});
 			}
-			var defaults = list.Where(r => r.CompanyId == null).ToList();
-			var effective = IsCopy ? TranslateDefaults(defaults, Items) : defaults;
-			return Excluded.Count == 0 ? effective : effective.Where(r => !Excluded.Contains(r.ApplicationMenuItemId)).ToList();
+			return result;
 		}
 
 		/// <summary>Default rows (which point at standard items) as rows on the copy's items; rows for items the copy does not have are left out.</summary>

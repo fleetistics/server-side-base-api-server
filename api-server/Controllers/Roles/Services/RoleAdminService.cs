@@ -3,6 +3,7 @@ using api_server.Controllers.Menu.Services;
 using api_server.Controllers.Roles.Dto;
 using db_model.AppStructure;
 using db_model.Companies;
+using db_model.Permissions;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -83,22 +84,11 @@ namespace api_server.Controllers.Roles.Services
 				if (request.CopyFromRoleId is int from)
 				{
 					var scope = await MenuScope.LoadAsync(mRepository, companyId, cancellationToken);
-					var menuItemIds = scope?.RightsItemIds ?? [];
 					// What the source gives the company today (its override when it has one, else the defaults) becomes the new role's own rows.
-					var sourceRows = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == from && menuItemIds.Contains(g.ApplicationMenuItemId) && (g.CompanyId == null || g.CompanyId == companyId))
-						.AsNoTracking().ToListAsync(cancellationToken);
-					foreach (var right in scope == null ? [] : scope.Effective(sourceRows, companyId))
+					if (scope != null)
 					{
-						mRepository.Create(new Role2MenuItem
-						{
-							PermissionRoleId = role.Id,
-							CompanyId = companyId,
-							ApplicationMenuItemId = right.ApplicationMenuItemId,
-							CanView = right.CanView,
-							CanCreate = right.CanCreate,
-							CanEdit = right.CanEdit,
-							CanDelete = right.CanDelete,
-						});
+						var rights = await scope.LoadRightsAsync(mRepository, companyId, from, cancellationToken);
+						RoleRights.CreateRows(mRepository, role.Id, companyId, scope.VisibleItems, scope.Effective(rights, companyId));
 					}
 					await mRepository.SaveAsync(cancellationToken);
 				}
@@ -142,6 +132,7 @@ namespace api_server.Controllers.Roles.Services
 
 			var rights = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId).ToListAsync(cancellationToken);
 			mRepository.DeleteAll(rights);
+			mRepository.DeleteAll(await mRepository.GetQueryable<PermissionRole2ApplicationPage>(g => g.PermissionRoleId == roleId).ToListAsync(cancellationToken));
 			mRepository.Delete(role);
 			await mRepository.SaveAsync(cancellationToken);
 			return RoleAdminOutcome.Done;

@@ -1,6 +1,9 @@
 using api_server.Controllers.Menu.Services;
 using api_server.Controllers.MenuEditor.Dto;
+using api_server.Controllers.Roles.Services;
 using db_model.AppStructure;
+using db_model.Companies;
+using db_model.Permissions;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -155,6 +158,11 @@ namespace api_server.Controllers.MenuEditor.Services
 			// the company brings them back; they go with their parent when the company deletes it.
 			requested = [.. requested, .. CarriedExcluded(scope.Items, scope.Excluded, requested)];
 
+			// The items and rights as they were, for the items that get another page (or lose theirs) below.
+			var itemsBefore = scope.Items.ToDictionary(i => i.Id);
+			var pagesBefore = scope.Items.Where(i => i.ApplicationPageId != null).Select(i => i.ApplicationPageId!.Value).ToHashSet();
+			var rightsBefore = await MenuScope.LoadRightsAsync(mRepository, scope.Items, companyId, roleId: null, cancellationToken);
+
 			ApplicationMenu menu;
 			List<ApplicationMenuItem> existing;
 			if (fork)
@@ -185,7 +193,6 @@ namespace api_server.Controllers.MenuEditor.Services
 				foreach (var item in existing.Where(e => kept.Contains(e.Id))) byRequestId[item.Id] = item;
 			}
 
-			var created = new List<(MenuEditItemDto Request, ApplicationMenuItem Item)>();
 			foreach (var request in requested)
 			{
 				if (!byRequestId.TryGetValue(request.Id, out var item))
@@ -193,7 +200,6 @@ namespace api_server.Controllers.MenuEditor.Services
 					item = new ApplicationMenuItem { MenuId = menu.Id, SourceItemId = fork && request.Id > 0 ? request.Id : null, Title = request.Title.Trim() };
 					mRepository.Create(item);
 					byRequestId[request.Id] = item;
-					created.Add((request, item));
 				}
 				item.Description = MenuEditRules.Clean(request.Description);
 				item.Icon = MenuEditRules.Clean(request.Icon);
@@ -229,10 +235,32 @@ namespace api_server.Controllers.MenuEditor.Services
 				await mRepository.SaveAsync(cancellationToken);
 			}
 
+			// The rights of new items and of items whose page changed. The others keep theirs: they are the page's, or the item's own.
 			var menuItems = byRequestId.Values.ToList();
-			foreach (var (request, item) in MenuEditRules.ParentsFirst(created.Select(c => c.Request).ToList()).Select(r => (r, byRequestId[r.Id])))
+			var isCopy = fork || scope.IsCopy;
+			foreach (var request in MenuEditRules.ParentsFirst(requested))
 			{
-				if (request.ParentId is int parentRequestId) await GrantViewLikeParentAsync(companyId, menuItems, byRequestId[parentRequestId], item, cancellationToken);
+				var item = byRequestId[request.Id];
+				var before = itemsBefore.GetValueOrDefault(request.Id);
+				if (before != null && before.ApplicationPageId == item.ApplicationPageId) continue;
+				// A page that was in the menu already has the rights somebody gave it there.
+				if (item.ApplicationPageId is int pageId && pagesBefore.Contains(pageId)) continue;
+
+				if (before == null)
+				{
+					if (request.ParentId is int parentRequestId) await GrantAsync(companyId, menuItems, isCopy, item, (effective, _) => ViewLike(effective, byRequestId[parentRequestId].Id), cancellationToken);
+				}
+				else if (companyId == null)
+				{
+					await CarryRightsAsync(before, item, cancellationToken);
+				}
+				else
+				{
+					// Rows the item had before it opened a page would count again.
+					if (item.ApplicationPageId == null) await DeleteItemRowsAsync(item.Id, cancellationToken);
+					var had = rightsBefore.RoleIds.ToDictionary(r => r, r => MenuScope.EffectiveOn(scope.Items, scope.IsCopy, rightsBefore.ForRole(r), companyId).SingleOrDefault(g => g.ApplicationMenuItemId == before.Id));
+					await GrantAsync(companyId, menuItems, isCopy, item, (_, role) => had.GetValueOrDefault(role), cancellationToken);
+				}
 			}
 		}
 
@@ -272,55 +300,67 @@ namespace api_server.Controllers.MenuEditor.Services
 			}).ToList();
 		}
 
+		private static Role2MenuItem? ViewLike(IReadOnlyDictionary<int, Role2MenuItem> effective, int parentId) =>
+			effective.TryGetValue(parentId, out var parent) && parent.CanView == true ? new Role2MenuItem { CanView = true } : null;
+
 		/// <summary>
-		/// A new item is seen by the roles that see its parent. In the standard menu that is one more default row. In a company's menu a role
-		/// with rights of its own gets one more row; a role that only uses the defaults gets its defaults written out as its own rights first
-		/// (an override lists every item), which is the price of a company-only item that no default can name.
+		/// Gives the roles rights on an item that is new or whose page changed: a new item is seen by the roles that see its parent, a changed
+		/// one keeps what it had. A page that already has rights keeps those instead. In the standard menu that is one more default row. In a
+		/// company's menu a role with rights of its own gets one more row; a role that only uses the defaults gets its defaults written out as
+		/// its own rights first (an override lists everything), which is the price of a company-only right that no default can name.
 		/// </summary>
-		private async Task GrantViewLikeParentAsync(int? companyId, List<ApplicationMenuItem> menuItems, ApplicationMenuItem parent, ApplicationMenuItem item, CancellationToken cancellationToken)
+		private async Task GrantAsync(int? companyId, List<ApplicationMenuItem> menuItems, bool isCopy, ApplicationMenuItem item,
+			Func<IReadOnlyDictionary<int, Role2MenuItem>, int, Role2MenuItem?> wantedFor, CancellationToken cancellationToken)
 		{
-			var rightsIds = menuItems.Select(i => i.Id).Concat(menuItems.Where(i => i.SourceItemId != null).Select(i => i.SourceItemId!.Value)).Distinct().ToList();
-			var rows = await mRepository.GetQueryable<Role2MenuItem>(g => rightsIds.Contains(g.ApplicationMenuItemId) && (g.CompanyId == null || g.CompanyId == companyId)).ToListAsync(cancellationToken);
+			var rights = await MenuScope.LoadRightsAsync(mRepository, menuItems, companyId, roleId: null, cancellationToken);
+			var pageHasDefaults = item.ApplicationPageId != null && rights.Pages.Any(r => r.ApplicationPageId == item.ApplicationPageId && r.CompanyId == null);
 
-			foreach (var roleRows in rows.GroupBy(r => r.PermissionRoleId))
+			foreach (var role in await ExistingRolesAsync(rights.RoleIds, cancellationToken))
 			{
-				var role = roleRows.Key;
-				if (companyId is not int company)
-				{
-					if (roleRows.Any(r => r.CompanyId == null && r.ApplicationMenuItemId == parent.Id && r.CanView == true))
-					{
-						mRepository.Create(new Role2MenuItem { PermissionRoleId = role, CompanyId = null, ApplicationMenuItemId = item.Id, CanView = true });
-					}
-					continue;
-				}
+				var roleRights = rights.ForRole(role);
+				var isOwn = companyId is int company && roleRights.HasCompanyRows(company);
+				if (isOwn ? item.ApplicationPageId != null && roleRights.Pages.Any(r => r.ApplicationPageId == item.ApplicationPageId && r.CompanyId == companyId) : pageHasDefaults) continue;
 
-				var own = roleRows.Where(r => r.CompanyId == company).ToList();
-				if (own.Count > 0)
-				{
-					if (!own.Any(r => r.ApplicationMenuItemId == parent.Id && r.CanView == true)) continue;
-					var row = own.FirstOrDefault(r => r.ApplicationMenuItemId == item.Id);
-					if (row != null) row.CanView = true;
-					else mRepository.Create(new Role2MenuItem { PermissionRoleId = role, CompanyId = company, ApplicationMenuItemId = item.Id, CanView = true });
-					continue;
-				}
+				var effective = MenuScope.EffectiveOn(menuItems, isCopy, roleRights, companyId).ToDictionary(r => r.ApplicationMenuItemId);
+				var wanted = wantedFor(effective, role);
+				if (wanted?.CanView != true) continue;
 
-				var defaults = MenuScope.TranslateDefaults(roleRows.Where(r => r.CompanyId == null), menuItems).ToDictionary(r => r.ApplicationMenuItemId);
-				if (!defaults.TryGetValue(parent.Id, out var parentGrant) || parentGrant.CanView != true) continue;
-				foreach (var menuItem in menuItems)
-				{
-					defaults.TryGetValue(menuItem.Id, out var grant);
-					mRepository.Create(new Role2MenuItem
-					{
-						PermissionRoleId = role,
-						CompanyId = company,
-						ApplicationMenuItemId = menuItem.Id,
-						CanView = menuItem.Id == item.Id || grant?.CanView == true,
-						CanCreate = grant?.CanCreate == true,
-						CanEdit = grant?.CanEdit == true,
-						CanDelete = grant?.CanDelete == true,
-					});
-				}
+				var row = new Role2MenuItem { ApplicationMenuItemId = item.Id, CanView = true, CanCreate = wanted.CanCreate, CanEdit = wanted.CanEdit, CanDelete = wanted.CanDelete };
+				List<Role2MenuItem> rows = companyId == null || isOwn
+					? [row]
+					: menuItems.Select(i => i.Id == item.Id ? row : effective.GetValueOrDefault(i.Id) ?? new Role2MenuItem { ApplicationMenuItemId = i.Id }).ToList();
+				RoleRights.CreateRows(mRepository, role, companyId, menuItems, rows);
 			}
+			await mRepository.SaveAsync(cancellationToken);
+		}
+
+		/// <summary>
+		/// The rights of a standard item whose page changed follow it, the defaults and those of every company: from the old page or the item
+		/// itself to the new page or the item itself. A page that already has rights keeps those instead. The old page keeps its rights too.
+		/// </summary>
+		private async Task CarryRightsAsync(ApplicationMenuItem before, ApplicationMenuItem item, CancellationToken cancellationToken)
+		{
+			if (item.ApplicationPageId is int page && await mRepository.GetQueryable<PermissionRole2ApplicationPage>(r => r.ApplicationPageId == page).AnyAsync(cancellationToken)) return;
+
+			var had = before.ApplicationPageId is int oldPage
+				? (await mRepository.GetQueryable<PermissionRole2ApplicationPage>(r => r.ApplicationPageId == oldPage).AsNoTracking().ToListAsync(cancellationToken))
+					.Select(r => new Role2MenuItem { PermissionRoleId = r.PermissionRoleId, CompanyId = r.CompanyId, ApplicationMenuItemId = item.Id, CanView = r.CanView, CanCreate = r.CanCreate, CanEdit = r.CanEdit, CanDelete = r.CanDelete }).ToList()
+				: await mRepository.GetQueryable<Role2MenuItem>(r => r.ApplicationMenuItemId == item.Id).AsNoTracking().ToListAsync(cancellationToken);
+
+			// Rows the item had before it opened a page would count again.
+			if (item.ApplicationPageId == null) await DeleteItemRowsAsync(item.Id, cancellationToken);
+			var roles = await ExistingRolesAsync(had.Select(r => r.PermissionRoleId).Distinct().ToList(), cancellationToken);
+			foreach (var row in had.Where(r => roles.Contains(r.PermissionRoleId))) RoleRights.CreateRows(mRepository, row.PermissionRoleId, row.CompanyId, [item], [row]);
+			await mRepository.SaveAsync(cancellationToken);
+		}
+
+		/// <summary>Those of the roles that still exist: Role2MenuItem has no foreign key, so it can hold rows of a deleted role, and the page table cannot.</summary>
+		private Task<List<int>> ExistingRolesAsync(IReadOnlyList<int> roleIds, CancellationToken cancellationToken) =>
+			mRepository.GetQueryable<PermissionRole>(r => roleIds.Contains(r.Id)).AsNoTracking().OrderBy(r => r.Id).Select(r => r.Id).ToListAsync(cancellationToken);
+
+		private async Task DeleteItemRowsAsync(int itemId, CancellationToken cancellationToken)
+		{
+			mRepository.DeleteAll(await mRepository.GetQueryable<Role2MenuItem>(r => r.ApplicationMenuItemId == itemId).ToListAsync(cancellationToken));
 			await mRepository.SaveAsync(cancellationToken);
 		}
 

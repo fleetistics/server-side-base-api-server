@@ -69,6 +69,7 @@ namespace api_server.Controllers.Roles.Services
 					Title = i.Title,
 					Icon = i.Icon,
 					Path = i.Path,
+					ApplicationPageId = i.ApplicationPageId,
 					CanView = grant?.CanView ?? false,
 					CanCreate = grant?.CanCreate ?? false,
 					CanEdit = grant?.CanEdit ?? false,

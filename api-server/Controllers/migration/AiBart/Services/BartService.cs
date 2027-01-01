@@ -54,7 +54,7 @@ namespace api_server.AiBart
 			var conversationId = string.IsNullOrWhiteSpace(request.ConversationId) ? "cv-" + Guid.NewGuid().ToString("N")[..16] : request.ConversationId.Trim();
 
 			var watch = Stopwatch.StartNew();
-			var screens = BartScreens.Flatten(await mMenu.GetMyMenuAsync(userId, companyId, cancellationToken));
+			var screens = BartScreens.Flatten((await mMenu.GetMyMenuAsync(userId, companyId, cancellationToken)).Items);
 			// Authored guidance, only for screens of this caller's menu (the service also withholds Portal Admin guidance from other companies).
 			var guidance = await mDocs.GetBartGuidanceAsync(companyId, screens.Where(s => s.Path != null).Select(s => s.Path!).ToList(), cancellationToken);
 			screens = screens.Select(s => s.Path != null && guidance.TryGetValue(s.Path, out var g) && (!string.IsNullOrWhiteSpace(g.Overview) || g.Steps.Count > 0) ? s with { Doc = new BartScreenDoc(g.Overview, g.Steps) } : s).ToList();

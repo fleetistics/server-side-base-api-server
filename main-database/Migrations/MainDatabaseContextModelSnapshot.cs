@@ -1265,7 +1265,9 @@ namespace main_database.Migrations
                         .HasColumnType("smallint");
 
                     b.Property<string>("CodeClassName")
-                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CodeComponentPath")
                         .HasColumnType("text");
 
                     b.Property<short>("CodeSyncState")
@@ -1310,7 +1312,10 @@ namespace main_database.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_application_page_path");
 
-                    b.ToTable("application_page", (string)null);
+                    b.ToTable("application_page", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_application_page_component_path", "\"CodeComponentPath\" IS NOT NULL OR \"AliasPageId\" IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("db_model.AppStructure.Role2MenuItem", b =>
@@ -14485,6 +14490,58 @@ namespace main_database.Migrations
                     b.ToTable("org_user2org_unit", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.Permissions.PermissionRole2ApplicationPage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ApplicationPageId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool?>("CanCreate")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("CanDelete")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("CanEdit")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("CanView")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("PermissionRoleId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationPageId");
+
+                    b.HasIndex("PermissionRoleId", "ApplicationPageId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_permission_role2application_page_default")
+                        .HasFilter("\"CompanyId\" IS NULL");
+
+                    b.HasIndex("PermissionRoleId", "ApplicationPageId", "CompanyId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_permission_role2application_page_company")
+                        .HasFilter("\"CompanyId\" IS NOT NULL");
+
+                    b.ToTable("permission_role2application_page", (string)null);
+                });
+
             modelBuilder.Entity("db_model.PortalAdminDocumentation.ApplicationPageDoc", b =>
                 {
                     b.Property<int>("ApplicationPageId")
@@ -24822,6 +24879,21 @@ namespace main_database.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Permissions.PermissionRole2ApplicationPage", b =>
+                {
+                    b.HasOne("db_model.AppStructure.ApplicationPage", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.PermissionRole", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionRoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

@@ -30,6 +30,7 @@ public sealed class CompanyRolesControllerTests : IAsyncLifetime
     private sealed record PermissionsRow(int RoleId, string RoleName, bool IsSystem, bool IsOverridden, List<ItemRow> Items);
     private sealed record UserRow(int UserId, string DisplayName, string? Email, short StatusId, int RoleId, bool IsCurrentUser);
     private sealed record MenuRow(int Id, string Title, bool CanEdit, List<MenuRow> Children);
+    private sealed record MyMenuRow(List<MenuRow> Items);
 
     private sealed record Seed(int Group, int ChildA, int ChildB);
 
@@ -118,7 +119,7 @@ public sealed class CompanyRolesControllerTests : IAsyncLifetime
     private static IEnumerable<MenuRow> Flatten(IEnumerable<MenuRow> items) => items.SelectMany(i => new[] { i }.Concat(Flatten(i.Children)));
 
     private static async Task<IReadOnlyList<string>> MenuTitlesAsync(HttpClient client) =>
-        Flatten((await client.GetFromJsonAsync<List<MenuRow>>("/api/menu"))!).Select(i => i.Title).ToList();
+        Flatten((await client.GetFromJsonAsync<MyMenuRow>("/api/menu/my"))!.Items).Select(i => i.Title).ToList();
 
     private static async Task<RoleRow> RoleSummaryAsync(HttpClient client, int roleId) =>
         (await client.GetFromJsonAsync<List<RoleRow>>(Prefix))!.Single(r => r.Id == roleId);
@@ -785,7 +786,7 @@ public sealed class CompanyRolesControllerTests : IAsyncLifetime
         await client.PutAsJsonAsync($"{Prefix}/{administrator}/menu-permissions", Put((seed.ChildB, true, false, true, false)));
 
         (await MenuTitlesAsync(client)).ShouldBe(["Jobs", "Tasks"]);
-        Flatten((await client.GetFromJsonAsync<List<MenuRow>>("/api/menu"))!).Single(i => i.Title == "Tasks").CanEdit.ShouldBeTrue();
+        Flatten((await client.GetFromJsonAsync<MyMenuRow>("/api/menu/my"))!.Items).Single(i => i.Title == "Tasks").CanEdit.ShouldBeTrue();
         (await MenuTitlesAsync(otherClient)).ShouldBe(["Jobs", "Calendar"]);
 
         await client.DeleteAsync($"{Prefix}/{administrator}/menu-permissions");

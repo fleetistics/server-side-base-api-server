@@ -5,17 +5,17 @@ using exs.Database.Commons.Interfaces;
 
 namespace api_server.CompanyModules
 {
-	/// <summary>The menu without the modules the company switched off. Super users keep the full menu.</summary>
+	/// <summary>The menu without the modules the company switched off. Super users keep the full menu. The pages stay: a switched-off module must never close a page.</summary>
 	public sealed class ModuleMenuService(MenuService menu, IRepository repository, IMapIconPortalOwner owners, ILogger<ModuleMenuService> logger) : IMenuService
 	{
-		public async Task<IReadOnlyList<MenuItemDto>> GetMyMenuAsync(int userId, int? companyId, CancellationToken cancellationToken)
+		public async Task<MyMenuDto> GetMyMenuAsync(int userId, int? companyId, CancellationToken cancellationToken)
 		{
 			var full = await menu.GetMyMenuAsync(userId, companyId, cancellationToken);
-			if (companyId is not { } company || full.Count == 0 || owners.IsPortalOwner(userId)) return full;
+			if (companyId is not { } company || full.Items.Count == 0 || owners.IsPortalOwner(userId)) return full;
 			try
 			{
 				var off = (await CompanyModuleStates.LatestAsync(repository, company, cancellationToken)).Where(e => !e.IsOn).Select(e => e.ModuleKey).ToHashSet();
-				return off.Count == 0 ? full : ModuleMenuFilter.Without(full, ModuleList.All.Where(m => off.Contains(m.Key)));
+				return off.Count == 0 ? full : new MyMenuDto { Items = [.. ModuleMenuFilter.Without(full.Items, ModuleList.All.Where(m => off.Contains(m.Key)))], Pages = full.Pages };
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 			{
@@ -24,9 +24,5 @@ namespace api_server.CompanyModules
 				return full;
 			}
 		}
-
-		/// <summary>Unchanged: a switched-off module must never close a page.</summary>
-		public Task<IReadOnlyList<string>> GetMyRestrictedPathsAsync(int userId, int? companyId, CancellationToken cancellationToken) =>
-			menu.GetMyRestrictedPathsAsync(userId, companyId, cancellationToken);
 	}
 }

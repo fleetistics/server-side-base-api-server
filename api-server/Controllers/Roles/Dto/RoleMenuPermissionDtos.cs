@@ -61,6 +61,9 @@ namespace api_server.Controllers.Roles.Dto
 		/// <summary>The portal route; null for a group that only expands.</summary>
 		public string? Path { get; set; }
 
+		/// <summary>The page the item opens. Items with the same page share its rights: the flags are the same on all of them, and a flag set on one is set on all.</summary>
+		public int? ApplicationPageId { get; set; }
+
 		public required bool CanView { get; set; }
 
 		public required bool CanCreate { get; set; }

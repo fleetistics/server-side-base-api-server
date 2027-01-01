@@ -123,7 +123,6 @@ public sealed class MenuEditorRulesTests
 
         tree.Select(t => t.Title).ShouldBe(["Home"]);
         tree[0].Path.ShouldBe("/sales");
-        MenuTreeBuilder.RoutesOf(items, pages).ShouldBe(["/sales"]);
     }
 }
 

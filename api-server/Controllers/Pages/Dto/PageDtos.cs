@@ -11,7 +11,13 @@ namespace api_server.Controllers.Pages.Dto
 		public required short ClientApplicationId { get; set; }
 
 		/// <summary>The name of the page component, derived from the path ("sales/pipeline" is SalesPipeline).</summary>
-		public required string CodeClassName { get; set; }
+		public string? CodeClassName { get; set; }
+
+		/// <summary>The page file as the client application imports it, e.g. "../pages/migration/sales/pipeline.tsx". Null for an alias.</summary>
+		public string? CodeComponentPath { get; set; }
+
+		/// <summary>For an alias: the page it opens at its own path.</summary>
+		public int? AliasPageId { get; set; }
 
 		/// <summary>1 = the file exists, 2 = it was removed from the application (the row stays while menu items use it).</summary>
 		public required short SyncState { get; set; }
@@ -35,8 +41,17 @@ namespace api_server.Controllers.Pages.Dto
 	{
 		public short ClientApplicationId { get; set; }
 
-		/// <summary>The route id of every page file in the build (see <see cref="ApplicationPageDto.Path"/>).</summary>
-		public List<string> Paths { get; set; } = [];
+		/// <summary>Every page file in the build.</summary>
+		public List<SyncPageDto> Pages { get; set; } = [];
+	}
+
+	public class SyncPageDto
+	{
+		/// <summary>See <see cref="ApplicationPageDto.Path"/>.</summary>
+		public required string Path { get; set; }
+
+		/// <summary>See <see cref="ApplicationPageDto.CodeComponentPath"/>.</summary>
+		public required string CodeComponentPath { get; set; }
 	}
 
 	public class SyncPagesResultDto
@@ -46,6 +61,9 @@ namespace api_server.Controllers.Pages.Dto
 
 		/// <summary>Pages that were marked missing and are back.</summary>
 		public required int Restored { get; set; }
+
+		/// <summary>Pages whose file moved: they keep their id, menu items and rights, and get the new path.</summary>
+		public required int Moved { get; set; }
 
 		/// <summary>Pages that are no longer in the application (marked missing, not deleted).</summary>
 		public required int NewlyMissing { get; set; }

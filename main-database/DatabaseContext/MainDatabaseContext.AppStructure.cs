@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 
 using db_model.AppStructure;
+using db_model.Companies;
+using db_model.Permissions;
 using exs.modelCommons.AppStructure;
 
 namespace mf.aiApi.mainDatabase.DatabaseContext
@@ -20,7 +22,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			});
 			modelBuilder.Entity<ApplicationPage>(entity =>
 			{
-				entity.ToTable("application_page");
+				// Every page has a file, except an alias: it opens the file of its target page.
+				entity.ToTable("application_page", t => t.HasCheckConstraint("CK_application_page_component_path", "\"CodeComponentPath\" IS NOT NULL OR \"AliasPageId\" IS NOT NULL"));
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				// A page is its file's path inside one client application.
@@ -55,6 +58,23 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					.IsUnique()
 					.HasFilter("\"CompanyId\" IS NOT NULL")
 					.HasDatabaseName("UX_role2menu_item_company");
+			});
+			modelBuilder.Entity<PermissionRole2ApplicationPage>(entity =>
+			{
+				entity.ToTable("permission_role2application_page");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasOne<PermissionRole>().WithMany().HasForeignKey(e => e.PermissionRoleId).OnDelete(DeleteBehavior.Cascade);
+				entity.HasOne<ApplicationPage>().WithMany().HasForeignKey(e => e.ApplicationPageId).OnDelete(DeleteBehavior.Cascade);
+				// The same two filtered indexes as Role2MenuItem, for the same reason.
+				entity.HasIndex(e => new { e.PermissionRoleId, e.ApplicationPageId })
+					.IsUnique()
+					.HasFilter("\"CompanyId\" IS NULL")
+					.HasDatabaseName("UX_permission_role2application_page_default");
+				entity.HasIndex(e => new { e.PermissionRoleId, e.ApplicationPageId, e.CompanyId })
+					.IsUnique()
+					.HasFilter("\"CompanyId\" IS NOT NULL")
+					.HasDatabaseName("UX_permission_role2application_page_company");
 			});
 		}
 	}

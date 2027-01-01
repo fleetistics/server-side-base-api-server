@@ -9,7 +9,7 @@ namespace api_server.Controllers.Menu.Services
 		/// <summary>
 		/// An item is in the tree when the role may view it (a <see cref="Role2MenuItem"/> row with CanView), or when something
 		/// below it is: a group without a row of its own stays as the way to reach the item below it, without any rights
-		/// (CanEdit, CanCreate and CanDelete false). A role with no row for an item does not see it. Siblings are in OrderBy order
+		/// (CanEdit, CanCreate and CanDelete false) and without a path: it does not lead to a page the role may not use. A role with no row for an item does not see it. Siblings are in OrderBy order
 		/// (items without one last), then by Id. A hidden item (<see cref="MenuItemStatus.Hidden"/>) is left out with everything below it.
 		/// An item with a page gets that page's url as its path; one without keeps its own path. With includeHidden the hidden items stay in (the full menu of a super user).
 		/// </summary>
@@ -46,7 +46,7 @@ namespace api_server.Controllers.Menu.Services
 					Title = item.Title,
 					Description = item.Description,
 					Icon = item.Icon,
-					Path = PathOf(item, pages),
+					Path = grant == null ? null : PathOf(item, pages),
 					DividerBefore = item.DividerBefore ?? false,
 					DividerAfter = item.DividerAfter ?? false,
 					CanEdit = grant?.CanEdit ?? false,
@@ -65,10 +65,6 @@ namespace api_server.Controllers.Menu.Services
 
 			return roots;
 		}
-
-		/// <summary>The routes of the items that are not hidden (and have no hidden ancestor), whoever may use them. Only paths that start with "/" count (not addresses).</summary>
-		public static List<string> RoutesOf(IReadOnlyCollection<ApplicationMenuItem> items, IReadOnlyDictionary<int, ApplicationPage>? pages = null) =>
-			VisibleItems(items).Select(i => PathOf(i, pages)).Where(p => p != null && p.StartsWith('/')).Select(p => p!).ToList();
 
 		/// <summary>The route a page is served at: "sales/pipeline" is "/sales/pipeline", "sales/index" is "/sales".</summary>
 		public static string PageUrl(string pagePath)

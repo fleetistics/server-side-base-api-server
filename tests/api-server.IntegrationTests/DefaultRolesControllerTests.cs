@@ -28,6 +28,7 @@ public sealed class DefaultRolesControllerTests : IAsyncLifetime
     private sealed record ItemRow(int Id, string Title, bool CanView, bool CanCreate, bool CanEdit, bool CanDelete, List<ItemRow> Children);
     private sealed record PermissionsRow(int RoleId, string RoleName, bool IsSystem, bool IsOverridden, List<ItemRow> Items);
     private sealed record MenuRow(int Id, string Title, bool CanEdit, List<MenuRow> Children);
+    private sealed record MyMenuRow(List<MenuRow> Items);
 
     private sealed record Seed(int Group, int ChildA, int ChildB);
 
@@ -340,16 +341,16 @@ public sealed class DefaultRolesControllerTests : IAsyncLifetime
         var seed = await SeedMenuAsync();
         var (client, _) = await CompanyTestClients.CreateAdministratorAsync(_fixture);
         var administrator = await RoleIdAsync("Administrator");
-        (await client.GetFromJsonAsync<List<MenuRow>>("/api/menu"))!.ShouldBeEmpty();
+        (await client.GetFromJsonAsync<MyMenuRow>("/api/menu/my"))!.Items.ShouldBeEmpty();
 
         (await client.PutAsJsonAsync($"{Prefix}/{administrator}/menu-permissions", Put((seed.ChildA, true, false, false, false)))).StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
-        var menu = await client.GetFromJsonAsync<List<MenuRow>>("/api/menu");
+        var menu = (await client.GetFromJsonAsync<MyMenuRow>("/api/menu/my"))!.Items;
         Flatten(menu!).Select(i => i.Title).ShouldBe(["Jobs", "Calendar"]);
 
         (await client.PutAsJsonAsync($"{Prefix}/{administrator}/menu-permissions", Put((seed.ChildB, true, false, true, false)))).StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
-        menu = await client.GetFromJsonAsync<List<MenuRow>>("/api/menu");
+        menu = (await client.GetFromJsonAsync<MyMenuRow>("/api/menu/my"))!.Items;
         Flatten(menu!).Select(i => i.Title).ShouldBe(["Jobs", "Tasks"]);
         Flatten(menu!).Single(i => i.Title == "Tasks").CanEdit.ShouldBeTrue();
     }
@@ -365,7 +366,7 @@ public sealed class DefaultRolesControllerTests : IAsyncLifetime
 
         await client.PutAsJsonAsync($"{Prefix}/{administrator}/menu-permissions", Put((seed.ChildB, true, false, false, false)));
 
-        var menu = await client.GetFromJsonAsync<List<MenuRow>>("/api/menu");
+        var menu = (await client.GetFromJsonAsync<MyMenuRow>("/api/menu/my"))!.Items;
         Flatten(menu!).Select(i => i.Title).ShouldBe(["Jobs", "Calendar"]);
     }
 }

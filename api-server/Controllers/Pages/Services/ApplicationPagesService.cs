@@ -15,6 +15,8 @@ namespace api_server.Controllers.Pages.Services
 		/// <summary>A path is empty, too long, repeated or has characters a file path of a page does not.</summary>
 		InvalidPath,
 		TooManyPaths,
+		/// <summary>The list is empty: that would mark every page missing, so it is taken for a mistake (an older client does not send it).</summary>
+		NoPages,
 		/// <summary>A title or description that is too long, or a level that does not exist.</summary>
 		InvalidFields,
 	}
@@ -23,7 +25,7 @@ namespace api_server.Controllers.Pages.Services
 	{
 		Task<IReadOnlyList<ApplicationPageDto>> ListAsync(short? clientApplicationId, CancellationToken cancellationToken);
 
-		/// <summary>Makes the pages of the application the given list: unknown paths are added, known ones that were missing are restored, known ones not in the list are marked missing.</summary>
+		/// <summary>Makes the pages of the application the given list: unknown paths are added, known ones that were missing are restored, known ones not in the list are marked missing. A page whose file moved is the same page: one that is not in the list by its path but has the route of an unknown one ("a/b" became "a/b/index") gets that path.</summary>
 		Task<(PagesOutcome Outcome, SyncPagesResultDto? Result)> SyncAsync(SyncPagesDto request, CancellationToken cancellationToken);
 
 		Task<PagesOutcome> UpdateAsync(int pageId, UpdatePageDto request, CancellationToken cancellationToken);
@@ -87,6 +89,8 @@ namespace api_server.Controllers.Pages.Services
 				Path = p.Path,
 				ClientApplicationId = p.ClientApplicationId,
 				CodeClassName = p.CodeClassName,
+				CodeComponentPath = p.CodeComponentPath,
+				AliasPageId = p.AliasPageId,
 				SyncState = p.CodeSyncState,
 				Title = p.Title,
 				Description = p.Description,
@@ -98,19 +102,30 @@ namespace api_server.Controllers.Pages.Services
 
 		public async Task<(PagesOutcome Outcome, SyncPagesResultDto? Result)> SyncAsync(SyncPagesDto request, CancellationToken cancellationToken)
 		{
-			var paths = request.Paths ?? [];
-			if (paths.Count > ApplicationPageRules.MaxPaths) return (PagesOutcome.TooManyPaths, null);
-			if (paths.Any(p => !ApplicationPageRules.IsValidPath(p)) || paths.Distinct(StringComparer.Ordinal).Count() != paths.Count) return (PagesOutcome.InvalidPath, null);
+			var pages = request.Pages ?? [];
+			if (pages.Count == 0) return (PagesOutcome.NoPages, null);
+			if (pages.Count > ApplicationPageRules.MaxPaths) return (PagesOutcome.TooManyPaths, null);
+			if (pages.Any(p => !ApplicationPageRules.IsValidPath(p.Path) || !ApplicationPageRules.IsValidPath(p.CodeComponentPath)) || pages.DistinctBy(p => p.Path, StringComparer.Ordinal).Count() != pages.Count) return (PagesOutcome.InvalidPath, null);
 
-			var wanted = paths.ToHashSet(StringComparer.Ordinal);
+			var wanted = pages.ToDictionary(p => p.Path, p => p.CodeComponentPath, StringComparer.Ordinal);
 			var known = await mRepository.GetQueryable<ApplicationPage>(p => p.ClientApplicationId == request.ClientApplicationId).ToListAsync(cancellationToken);
-			var result = new SyncPagesResultDto { Added = 0, NewlyMissing = 0, Restored = 0, Total = 0 };
+			var result = new SyncPagesResultDto { Added = 0, Moved = 0, NewlyMissing = 0, Restored = 0, Total = 0 };
 
-			foreach (var page in known)
+			var unmatched = new List<ApplicationPage>();
+			// An alias has no file: it is never missing, and a file at the same path does not replace it.
+			foreach (var alias in known.Where(p => p.AliasPageId != null)) wanted.Remove(alias.Path);
+			foreach (var page in known.Where(p => p.AliasPageId == null))
 			{
-				if (wanted.Remove(page.Path))
+				if (wanted.Remove(page.Path, out var file)) Found(page, page.Path, file);
+				else unmatched.Add(page);
+			}
+			foreach (var page in unmatched.OrderBy(p => p.CodeSyncState == PageSyncState.Missing).ThenBy(p => p.Id))
+			{
+				var route = MenuTreeBuilder.PageUrl(page.Path);
+				var movedTo = wanted.Keys.FirstOrDefault(p => MenuTreeBuilder.PageUrl(p) == route);
+				if (movedTo != null && wanted.Remove(movedTo, out var file))
 				{
-					if (page.CodeSyncState != PageSyncState.Present) { page.CodeSyncState = PageSyncState.Present; result.Restored++; }
+					Found(page, movedTo, file);
 				}
 				else if (page.CodeSyncState != PageSyncState.Missing)
 				{
@@ -118,13 +133,24 @@ namespace api_server.Controllers.Pages.Services
 					result.NewlyMissing++;
 				}
 			}
-			foreach (var path in wanted.Order(StringComparer.Ordinal))
+
+			void Found(ApplicationPage page, string path, string file)
+			{
+				if (page.CodeSyncState != PageSyncState.Present) { page.CodeSyncState = PageSyncState.Present; result.Restored++; }
+				if (page.Path == path && page.CodeComponentPath == file) return;
+				page.Path = path;
+				page.CodeComponentPath = file;
+				result.Moved++;
+			}
+
+			foreach (var (path, file) in wanted.OrderBy(p => p.Key, StringComparer.Ordinal))
 			{
 				mRepository.Create(new ApplicationPage
 				{
 					ClientApplicationId = request.ClientApplicationId,
 					Path = path,
 					CodeClassName = ApplicationPageRules.ClassName(path),
+					CodeComponentPath = file,
 					CodeSyncState = PageSyncState.Present,
 					Title = ApplicationPageRules.DefaultTitle(path),
 				});

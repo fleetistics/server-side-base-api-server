@@ -14,22 +14,14 @@ namespace api_server.Controllers.Menu
 		}
 
 		/// <summary>
-		/// The tree of menu items the caller's role may view in their current company (CompanyId claim), in display order.
-		/// An empty list, not an error, when there is no current company or the role may view nothing.
+		/// What the caller's role may use in their current company (CompanyId claim): the menu, in display order, and every page it may open.
+		/// An empty menu, not an error, when there is no current company or the role may view nothing.
+		/// Not a security measure: the data endpoints are not restricted by this.
 		/// </summary>
-		[HttpGet("/api/menu")]
-		[ProducesResponseType(typeof(IReadOnlyList<MenuItemDto>), StatusCodes.Status200OK)]
+		[HttpGet("/api/menu/my")]
+		[ProducesResponseType(typeof(MyMenuDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetMyMenu(CancellationToken cancellationToken) =>
 			Ok(await mMenu.GetMyMenuAsync(UserId, CompanyId, cancellationToken));
-
-		/// <summary>
-		/// The routes the caller's role may not use although the company's menu has an item for them. The portal does not open those pages.
-		/// A page that is in no menu item is not listed. Not a security measure: the data endpoints are not restricted by this.
-		/// </summary>
-		[HttpGet("/api/menu/restricted-paths")]
-		[ProducesResponseType(typeof(IReadOnlyList<string>), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetMyRestrictedPaths(CancellationToken cancellationToken) =>
-			Ok(await mMenu.GetMyRestrictedPathsAsync(UserId, CompanyId, cancellationToken));
 
 		private readonly IMenuService mMenu;
 	}

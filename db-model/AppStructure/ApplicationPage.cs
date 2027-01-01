@@ -5,8 +5,11 @@
 		public int Id { get; set; }
 		public required string Path { get; set; }
 		public short ClientApplicationId { get; set; }
-		public required string CodeClassName { get; set; } 
-		public short CodeSyncState { get; set; }
+		public string? CodeClassName { get; set; }
+
+        /// <summary>The page file as the portal imports it, e.g. "../pages/sales/index.tsx". Null only for an alias (AliasPageId), which opens the file of its target.</summary>
+        public string? CodeComponentPath { get; set; }
+        public short CodeSyncState { get; set; }
 
         public int? AliasPageId { get; set; }
         public string? AliasJsonParameters { get; set; }

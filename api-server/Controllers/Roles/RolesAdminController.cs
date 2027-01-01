@@ -13,7 +13,7 @@ namespace api_server.Controllers.Roles
 	/// NOTE: access is not restricted by role yet. Any signed-in user can call these endpoints, and a change applies to every
 	/// company without an override. The menu only hides the page. Deciding who may call this is still open.
 	///
-	/// Only view is enforced (it decides what GET /api/menu returns); create, edit and delete are stored and nothing else yet.
+	/// Only view is enforced (it decides what GET /api/menu/my returns); create, edit and delete are stored and nothing else yet.
 	/// </summary>
 	public class RolesAdminController : AuthAPIController
 	{

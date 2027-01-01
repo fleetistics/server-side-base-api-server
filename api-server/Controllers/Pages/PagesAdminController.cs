@@ -24,7 +24,7 @@ namespace api_server.Controllers.Pages
 		public async Task<IActionResult> List([FromQuery] short? clientApplicationId, CancellationToken cancellationToken) =>
 			Ok(await mPages.ListAsync(clientApplicationId, cancellationToken));
 
-		/// <summary>Makes the registry match the application's page files: adds new pages, restores returned ones, marks the gone ones missing.</summary>
+		/// <summary>Makes the registry match the application's page files: adds new pages, restores returned ones, gives moved ones their new path, marks the gone ones missing.</summary>
 		[HttpPost("/api/admin/pages/sync")]
 		[ProducesResponseType(typeof(SyncPagesResultDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -35,6 +35,7 @@ namespace api_server.Controllers.Pages
 			{
 				PagesOutcome.Done => Ok(result),
 				PagesOutcome.TooManyPaths => Problem(title: "Too many pages", detail: $"At most {ApplicationPageRules.MaxPaths} pages.", statusCode: StatusCodes.Status400BadRequest),
+				PagesOutcome.NoPages => Problem(title: "No pages", detail: "The list of page files is empty. Reload the portal and try again.", statusCode: StatusCodes.Status400BadRequest),
 				_ => Problem(title: "Invalid page path", detail: "A page path is empty, repeated, longer than 300 characters or has characters a file path does not.", statusCode: StatusCodes.Status400BadRequest),
 			};
 		}

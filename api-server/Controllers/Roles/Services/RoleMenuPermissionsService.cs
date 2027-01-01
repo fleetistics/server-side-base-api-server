@@ -2,6 +2,7 @@
 using api_server.Controllers.Roles.Dto;
 using db_model.AppStructure;
 using db_model.Companies;
+using db_model.Permissions;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,7 +22,8 @@ namespace api_server.Controllers.Roles.Services
 	/// <summary>
 	/// The access rights of roles on the menu, in one of two scopes. With no company id: the defaults of the system roles (Role2MenuItem
 	/// rows with CompanyId null), which every company without rows of its own uses. With a company id: what that company uses, i.e.
-	/// its own roles and its overrides of the system roles; an override replaces the defaults of that role as a whole.
+	/// its own roles and its overrides of the system roles; an override replaces the defaults of that role as a whole. The rights of an item
+	/// that opens a page are those of the page (PermissionRole2ApplicationPage, same meaning of CompanyId), see <see cref="RoleRights"/>.
 	/// </summary>
 	public interface IRoleMenuPermissionsService
 	{
@@ -60,10 +62,7 @@ namespace api_server.Controllers.Roles.Services
 
 			var scope = await MenuScope.LoadAsync(mRepository, companyId, cancellationToken);
 			var menuItemIds = scope?.ItemIds ?? [];
-			var rightsIds = scope?.RightsItemIds ?? [];
-			var grants = await mRepository.GetQueryable<Role2MenuItem>(g => rightsIds.Contains(g.ApplicationMenuItemId) && (g.CompanyId == null || g.CompanyId == companyId))
-				.AsNoTracking()
-				.ToListAsync(cancellationToken);
+			var rights = scope == null ? new RoleRights([], []) : await scope.LoadRightsAsync(mRepository, companyId, roleId: null, cancellationToken);
 			var members = await mRepository.GetQueryable<User2Company>(m => companyId == null || m.CompanyId == companyId)
 				.GroupBy(m => m.PermissionRoleId)
 				.Select(g => new { RoleId = g.Key, Count = g.Count() })
@@ -71,15 +70,15 @@ namespace api_server.Controllers.Roles.Services
 
 			return roles.Select(r =>
 			{
-				var rows = grants.Where(g => g.PermissionRoleId == r.Id).ToList();
-				var effective = scope == null ? [] : scope.Effective(rows, companyId);
+				var rows = rights.ForRole(r.Id);
+				var effective = scope?.Effective(rows, companyId) ?? [];
 				return new RoleSummaryDto
 				{
 					Id = r.Id,
 					Name = r.Name,
 					Description = r.Description,
 					IsSystem = r.CompanyId == null,
-					IsOverridden = companyId is int company && RoleMenuPermissionRules.HasCompanyRows(rows, company),
+					IsOverridden = companyId is int company && rows.HasCompanyRows(company),
 					MemberCount = members.GetValueOrDefault(r.Id),
 					TotalMenus = menuItemIds.Count,
 					ViewCount = effective.Count(g => g.CanView == true),
@@ -97,18 +96,15 @@ namespace api_server.Controllers.Roles.Services
 
 			var scope = await MenuScope.LoadAsync(mRepository, companyId, cancellationToken);
 			var items = scope?.VisibleItems ?? [];
-			var rightsIds = scope?.RightsItemIds ?? [];
-			var rows = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId && rightsIds.Contains(g.ApplicationMenuItemId) && (g.CompanyId == null || g.CompanyId == companyId))
-				.AsNoTracking()
-				.ToListAsync(cancellationToken);
-			var effective = (scope == null ? [] : scope.Effective(rows, companyId)).ToDictionary(g => g.ApplicationMenuItemId);
+			var rights = scope == null ? new RoleRights([], []) : await scope.LoadRightsAsync(mRepository, companyId, roleId, cancellationToken);
+			var effective = (scope?.Effective(rights, companyId) ?? []).ToDictionary(g => g.ApplicationMenuItemId);
 
 			return new RoleMenuPermissionsDto
 			{
 				RoleId = role.Id,
 				RoleName = role.Name,
 				IsSystem = role.CompanyId == null,
-				IsOverridden = companyId is int company && RoleMenuPermissionRules.HasCompanyRows(rows, company),
+				IsOverridden = companyId is int company && rights.HasCompanyRows(company),
 				Items = RoleMenuPermissionRules.BuildTree(items, effective),
 			};
 		}
@@ -129,8 +125,16 @@ namespace api_server.Controllers.Roles.Services
 					: RoleMenuPermissionRules.FullSet(menuItemIds, requested))
 				.ToDictionary(g => g.ApplicationMenuItemId);
 
+			// An item with a page is stored as the rights of the page, the others as rights of the item. Role2MenuItem rows of items with a page
+			// are not used any more and stay as they are.
+			var items = scope?.VisibleItems ?? [];
+			var wantedPages = RoleRights.PageGrants(items, wanted.Values).ToDictionary(p => p.PageId, p => p.Grant);
+			var pageIds = items.Where(i => i.ApplicationPageId != null).Select(i => i.ApplicationPageId!.Value).Distinct().ToList();
+			var withoutPageIds = items.Where(i => i.ApplicationPageId == null).Select(i => i.Id).ToList();
+			foreach (var item in items.Where(i => i.ApplicationPageId != null)) wanted.Remove(item.Id);
+
 			// Only this scope's rows of this menu are touched. Everything is one SaveChanges, so a role is never left half changed.
-			var existing = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId && g.CompanyId == companyId && menuItemIds.Contains(g.ApplicationMenuItemId))
+			var existing = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId && g.CompanyId == companyId && withoutPageIds.Contains(g.ApplicationMenuItemId))
 				.ToListAsync(cancellationToken);
 
 			foreach (var row in existing)
@@ -148,19 +152,25 @@ namespace api_server.Controllers.Roles.Services
 				}
 			}
 
-			foreach (var grant in wanted.Values)
+			var existingPages = await mRepository.GetQueryable<PermissionRole2ApplicationPage>(g => g.PermissionRoleId == roleId && g.CompanyId == companyId && pageIds.Contains(g.ApplicationPageId))
+				.ToListAsync(cancellationToken);
+			foreach (var row in existingPages)
 			{
-				mRepository.Create(new Role2MenuItem
+				if (wantedPages.Remove(row.ApplicationPageId, out var grant))
 				{
-					PermissionRoleId = roleId,
-					CompanyId = companyId,
-					ApplicationMenuItemId = grant.ApplicationMenuItemId,
-					CanView = grant.CanView,
-					CanCreate = grant.CanCreate,
-					CanEdit = grant.CanEdit,
-					CanDelete = grant.CanDelete,
-				});
+					row.CanView = grant.CanView;
+					row.CanCreate = grant.CanCreate;
+					row.CanEdit = grant.CanEdit;
+					row.CanDelete = grant.CanDelete;
+				}
+				else
+				{
+					mRepository.Delete(row);
+				}
 			}
+
+			foreach (var grant in wanted.Values) mRepository.Create(RoleRights.ItemRow(roleId, companyId, grant));
+			foreach (var (pageId, grant) in wantedPages) mRepository.Create(RoleRights.PageRow(roleId, companyId, pageId, grant));
 
 			await mRepository.SaveAsync(cancellationToken);
 			return SetRoleMenuPermissionsOutcome.Updated;
@@ -172,6 +182,7 @@ namespace api_server.Controllers.Roles.Services
 
 			var rows = await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId && g.CompanyId == companyId).ToListAsync(cancellationToken);
 			mRepository.DeleteAll(rows);
+			mRepository.DeleteAll(await mRepository.GetQueryable<PermissionRole2ApplicationPage>(g => g.PermissionRoleId == roleId && g.CompanyId == companyId).ToListAsync(cancellationToken));
 			await mRepository.SaveAsync(cancellationToken);
 			return SetRoleMenuPermissionsOutcome.Updated;
 		}

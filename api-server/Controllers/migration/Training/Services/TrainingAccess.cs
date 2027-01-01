@@ -45,7 +45,7 @@ namespace api_server.Training
 			await mRepository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => c.PermissionLevelId).FirstOrDefaultAsync(cancellationToken) == CompanyPermissionLevel.SiteOwner;
 
 		private async Task<bool> MenuHasDashboardAsync(int userId, int companyId, CancellationToken cancellationToken) =>
-			Contains(await mMenu.GetMyMenuAsync(userId, companyId, cancellationToken), DashboardRoute);
+			Contains((await mMenu.GetMyMenuAsync(userId, companyId, cancellationToken)).Items, DashboardRoute);
 
 		private static bool Contains(IEnumerable<MenuItemDto> nodes, string route) =>
 			nodes.Any(n => string.Equals(n.Path, route, StringComparison.OrdinalIgnoreCase) || Contains(n.Children, route));

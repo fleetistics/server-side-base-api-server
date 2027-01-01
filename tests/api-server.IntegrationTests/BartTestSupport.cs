@@ -48,8 +48,7 @@ internal static class BartTestSupport
 	{
 		private readonly IReadOnlyList<MenuItemDto> _menu;
 		public FixedMenu(IReadOnlyList<MenuItemDto> menu) => _menu = menu;
-		public Task<IReadOnlyList<MenuItemDto>> GetMyMenuAsync(int userId, int? companyId, CancellationToken cancellationToken) => Task.FromResult(_menu);
-		public Task<IReadOnlyList<string>> GetMyRestrictedPathsAsync(int userId, int? companyId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>([]);
+		public Task<MyMenuDto> GetMyMenuAsync(int userId, int? companyId, CancellationToken cancellationToken) => Task.FromResult(new MyMenuDto { Items = [.. _menu], Pages = [] });
 	}
 
 	public static string Reply(string answer, string? screen = null, string? target = null, bool help = true, bool escalate = false) =>
