@@ -103,12 +103,13 @@ namespace api_server.ContactsDashboard
 				.GroupBy(a => new { EmployeeId = a.AssignedToUserId ?? a.CreatedByUserId, a.TypeId, a.StatusId, Future = a.StartAt >= now })
 				.Select(g => new { g.Key.EmployeeId, g.Key.TypeId, g.Key.StatusId, g.Key.Future, Count = g.Count() })
 				.ToListAsync(cancellationToken);
-			var last = (await Logged(activities)
+			// Without an employee (both users deleted) there is nobody to show it for.
+			var last = await Logged(activities)
+					.Where(a => (a.AssignedToUserId ?? a.CreatedByUserId) != null)
 					.GroupBy(a => a.AssignedToUserId ?? a.CreatedByUserId)
 					.Select(g => g.OrderByDescending(a => a.StartAt).ThenByDescending(a => a.Id)
 						.Select(a => new { EmployeeId = a.AssignedToUserId ?? a.CreatedByUserId, a.Id, a.Subject, a.StartAt }).First())
-					.ToListAsync(cancellationToken))
-				.Where(a => a.EmployeeId != null).ToDictionary(a => a.EmployeeId!.Value);
+					.ToDictionaryAsync(a => a.EmployeeId!.Value, cancellationToken);
 
 			var byEmployee = groups.Where(g => g.EmployeeId != null).ToLookup(g => g.EmployeeId!.Value);
 			var rows = memberIds.Select(id =>
