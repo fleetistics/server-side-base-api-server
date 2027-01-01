@@ -1,4 +1,5 @@
 using api_server.Controllers.Base;
+using api_server.Idempotency;
 using Microsoft.AspNetCore.Mvc;
 
 namespace api_server.BillingManagement
@@ -53,6 +54,22 @@ namespace api_server.BillingManagement
 		{
 			var result = await mProducts.UpdateAsync(CompanyId, UserId, id, body, cancellationToken);
 			return result.Outcome == BillingManagementOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
+		}
+
+		/// <summary>Adds the good rows of a CSV file and names the others. Needs an Idempotency-Key. 409 SkuTaken: someone took a SKU meanwhile, nothing was saved.</summary>
+		[HttpPost("/api/billing/products/import")]
+		[Idempotent]
+		[RequestSizeLimit(2 * 1024 * 1024)]
+		[ProducesResponseType(typeof(ProductImportResultDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> ImportProducts([FromBody] ProductImportDto body, CancellationToken cancellationToken)
+		{
+			var result = await mProducts.ImportAsync(CompanyId, UserId, body, cancellationToken);
+			if (result.Outcome == BillingManagementOutcome.Done) return Ok(result.Value);
+			return result.Outcome == BillingManagementOutcome.SkuTaken
+				? Fail(StatusCodes.Status409Conflict, nameof(BillingManagementOutcome.SkuTaken), "Someone added one of these SKUs while the file was being imported. Nothing was saved; try again.")
+				: Failure(result.Outcome);
 		}
 
 		private ObjectResult Failure(BillingManagementOutcome outcome) => outcome switch

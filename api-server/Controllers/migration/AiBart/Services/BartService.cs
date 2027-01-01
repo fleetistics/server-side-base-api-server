@@ -24,6 +24,8 @@ namespace api_server.AiBart
 		// Staff (the caller has been checked by the controller).
 		Task<BartLogPageDto> GetLogAsync(string? search, string? rating, int offset, int limit, CancellationToken cancellationToken);
 		Task<BartStatsDto> GetStatsAsync(CancellationToken cancellationToken);
+		/// <summary>NotFound when the user has no entry in the log.</summary>
+		Task<BartResult<BartUserDto>> GetUserAsync(int callerCompanyId, int userId, CancellationToken cancellationToken);
 		Task<List<BartLogRowDto>> GetTrainingAsync(CancellationToken cancellationToken);
 		Task<List<BartLogRowDto>> GetConversationAsync(string conversationId, CancellationToken cancellationToken);
 		/// <summary>Sets, changes or (empty text) removes the correction on an entry.</summary>
@@ -123,8 +125,6 @@ namespace api_server.AiBart
 		public async Task<BartLogPageDto> GetLogAsync(string? search, string? rating, int offset, int limit, CancellationToken cancellationToken)
 		{
 			var query = RowsQuery();
-			if (rating == "up") query = query.Where(r => r.Entry.RatingId == AiBartRating.Up);
-			else if (rating == "down") query = query.Where(r => r.Entry.RatingId == AiBartRating.Down);
 			if (!string.IsNullOrWhiteSpace(search))
 			{
 				// LIKE wildcards in the text are escaped (with an explicit escape character: Npgsql otherwise sends ESCAPE ''): the search is for words, not patterns.
@@ -132,10 +132,16 @@ namespace api_server.AiBart
 				query = query.Where(r => EF.Functions.ILike(r.Entry.Query, like, "\\") || EF.Functions.ILike(r.Entry.Response, like, "\\") || (r.Entry.CorrectionText != null && EF.Functions.ILike(r.Entry.CorrectionText, like, "\\"))
 					|| EF.Functions.ILike(r.UserName ?? "", like, "\\") || EF.Functions.ILike(r.UserEmail ?? "", like, "\\") || EF.Functions.ILike(r.CompanyName ?? "", like, "\\"));
 			}
-			var total = await query.CountAsync(cancellationToken);
+			// The counts of the three filters come from the same search, before the rating narrows it.
+			var all = await query.CountAsync(cancellationToken);
+			var up = await query.CountAsync(r => r.Entry.RatingId == AiBartRating.Up, cancellationToken);
+			var down = await query.CountAsync(r => r.Entry.RatingId == AiBartRating.Down, cancellationToken);
+			var total = all;
+			if (rating == "up") (query, total) = (query.Where(r => r.Entry.RatingId == AiBartRating.Up), up);
+			else if (rating == "down") (query, total) = (query.Where(r => r.Entry.RatingId == AiBartRating.Down), down);
 			limit = Math.Clamp(limit, 1, 100);
 			var rows = await query.OrderByDescending(r => r.Entry.CreationDate).ThenByDescending(r => r.Entry.Id).Skip(Math.Max(0, offset)).Take(limit).ToListAsync(cancellationToken);
-			return new BartLogPageDto { Rows = await ToRowsAsync(rows, cancellationToken), Total = total };
+			return new BartLogPageDto { Rows = await ToRowsAsync(rows, cancellationToken), Total = total, AllCount = all, UpCount = up, DownCount = down };
 		}
 
 		public async Task<BartStatsDto> GetStatsAsync(CancellationToken cancellationToken)
@@ -149,6 +155,23 @@ namespace api_server.AiBart
 				Corrections = await entries().CountAsync(e => e.CorrectionText != null && e.CorrectionTrain, cancellationToken),
 				Actions = await entries().CountAsync(e => e.KindId == AiBartEntryKind.Action, cancellationToken),
 			};
+		}
+
+		public async Task<BartResult<BartUserDto>> GetUserAsync(int callerCompanyId, int userId, CancellationToken cancellationToken)
+		{
+			IQueryable<AiBartEntry> entries() => mRepository.GetQueryable<AiBartEntry>(e => e.UserId == userId).AsNoTracking();
+			if (!await entries().AnyAsync(cancellationToken)) return new(BartOutcome.NotFound);
+			var questions = entries().Where(e => e.KindId == AiBartEntryKind.Question);
+			var last = await questions.OrderByDescending(e => e.CreationDate).ThenByDescending(e => e.Id).Select(e => new { e.Query, e.CreationDate }).FirstOrDefaultAsync(cancellationToken);
+			return new(BartOutcome.Done, new BartUserDto
+			{
+				Questions = await questions.CountAsync(cancellationToken),
+				ThumbsDown = await entries().CountAsync(e => e.RatingId == AiBartRating.Down, cancellationToken),
+				Corrections = await entries().CountAsync(e => e.CorrectionText != null, cancellationToken),
+				LastQuestion = last?.Query,
+				LastQuestionDate = last?.CreationDate,
+				InCallerCompany = await mRepository.GetQueryable<User2Company>(m => m.UserId == userId && m.CompanyId == callerCompanyId).AsNoTracking().AnyAsync(cancellationToken),
+			});
 		}
 
 		public async Task<List<BartLogRowDto>> GetTrainingAsync(CancellationToken cancellationToken)

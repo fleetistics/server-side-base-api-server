@@ -1,4 +1,5 @@
-﻿using db_model.OrgStructure;
+﻿using api_server.FleetManagement;
+using db_model.OrgStructure;
 
 namespace api_server.OrgStructure
 {
@@ -16,6 +17,7 @@ namespace api_server.OrgStructure
 			Code = model.Code;
 			Location = model.Location;
 			IsActive = model.IsActive;
+			Version = WorkOrderRules.Version(model.LatestUpdate);
 		}
 
 		public int Id { get; set; }
@@ -27,6 +29,10 @@ namespace api_server.OrgStructure
 		public string? Code { get; set; }
 		public string? Location { get; set; }
 		public bool IsActive { get; set; }
+		/// <summary>Sent back with a draft save, which refuses a level someone else changed meanwhile.</summary>
+		public string Version { get; set; } = "";
+		/// <summary>The assets on this unit itself, from the same source as HasAssets. Filled by the list; 0 in an answer that did not count.</summary>
+		public int AssetCount { get; set; }
 		/// <summary>The unit holds at least one asset (step 8): it cannot be deleted and must stay a Branch. Filled by the service; false in an answer that did not look.</summary>
 		public bool HasAssets { get; set; }
 		/// <summary>The unit is named as From or To in a transfer or loan (step 7), so it cannot be deleted. Filled by the service; false in an answer that did not look.</summary>

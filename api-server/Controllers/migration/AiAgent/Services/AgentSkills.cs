@@ -4,7 +4,7 @@ namespace api_server.AiAgent
 {
 	/// <summary>
 	/// A skill: a skill.md the model follows, trigger words that route a typed question to it, and the topic whose calculation supplies the numbers.
-	/// <paramref name="Available"/> is false when the topic has no data in new-gen yet: the skill can be read but not used or edited.
+	/// <paramref name="Available"/> is false when the caller may not use the skill (Training without training administration): it can be read but not used or edited.
 	/// </summary>
 	public sealed record AgentSkill(string Key, string Name, string Icon, short TopicId, IReadOnlyList<string> Triggers, IReadOnlyList<string> Sources, string SkillMd, bool BuiltIn, bool Edited, bool Available);
 
@@ -14,8 +14,14 @@ namespace api_server.AiAgent
 		public const string SavingsKey = "savings-finder";
 		public const int MaxSkillMdLength = AiAgentLimits.SkillMd;
 
-		/// <summary>Topics whose calculation exists. The others are listed as "Not available yet".</summary>
-		public static bool HasData(short topicId) => topicId is AiAgentTopic.Savings or AiAgentTopic.Fleet or AiAgentTopic.Employees;
+		/// <summary>Topics whose calculation exists; all the built-in ones today.</summary>
+		public static bool HasData(short topicId) => topicId is AiAgentTopic.Savings or AiAgentTopic.Fleet or AiAgentTopic.Employees
+			or AiAgentTopic.Inventory or AiAgentTopic.Jobs or AiAgentTopic.Cases or AiAgentTopic.Training;
+
+		/// <summary>The topics a custom skill may use. Training is left out: its answers are for training administrators only, by the built-in skill.</summary>
+		public static bool CustomTopic(short topicId) => HasData(topicId) && topicId != AiAgentTopic.Training;
+
+		public const string TrainingKey = "training-coach";
 
 		private static string Md(string name, string description, string data, string[] whenToUse, string[] steps) =>
 			$"---\nname: {name}\ndescription: {description}\ndata: {data}\n---\n\n# {name}\n\n## When to use\n{string.Join("\n", whenToUse.Select(x => "- " + x))}\n\n## Steps\n{string.Join("\n", steps.Select((x, i) => $"{i + 1}. {x}"))}\n\n## Output\n{string.Join("\n", Output.Select(x => "- " + x))}\n";
@@ -32,10 +38,10 @@ namespace api_server.AiAgent
 		[
 			new(SavingsKey, "Savings finder", "DollarSign", AiAgentTopic.Savings,
 				["save", "saving", "savings", "cost", "costs", "cut", "money", "spend", "waste", "cheaper", "budget", "profit", "margin", "overview", "business"],
-				["Fleet & fuel", "Employees"],
-				Md("savings-finder", "Find the biggest savings and growth opportunities across the whole account.", "vehicles, fuel and the team",
+				["Fleet & fuel", "Employees", "Inventory", "Jobs & revenue"],
+				Md("savings-finder", "Find the biggest savings and growth opportunities across the whole account.", "vehicles, fuel, the team, stock, jobs and quotes",
 					["The question is about saving money, cutting costs, profit or \"where should we focus\".", "No other skill matches clearly."],
-					["Run every topic skill that has data today (fleet and team).", "Collect each one's monthly savings and one-time cash.", "Rank the opportunities by yearly value (monthly x 12 + one-time).", "Recommend the first action of the top ones, and say which areas have no data yet."]),
+					["Run the fleet, team, inventory and jobs topics.", "Collect each one's monthly savings and one-time cash.", "Rank the opportunities by yearly value (monthly x 12 + one-time).", "Show the value of open quotes separately as growth; never add it to the savings.", "Recommend the first action of the top ones."]),
 				true, false, true),
 			new("fleet-savings", "Fleet & fuel", "Truck", AiAgentTopic.Fleet,
 				["fleet", "vehicle", "vehicles", "truck", "trucks", "van", "fuel", "gas", "diesel", "idle", "idling", "engine", "battery", "mileage", "driver", "drivers", "offline"],
@@ -53,44 +59,44 @@ namespace api_server.AiAgent
 				true, false, true),
 			new("inventory-optimizer", "Inventory", "Package", AiAgentTopic.Inventory,
 				["inventory", "stock", "reorder", "order", "parts", "part", "supplies", "warehouse", "overstock", "purchase", "po", "cash"],
-				["Stock items", "Reorder points", "Suppliers"],
-				Md("inventory-optimizer", "Say what to reorder now and where cash is tied up in stock.", "stock items with on hand, reorder point, cost and supplier",
+				["Stock items", "Reorder points", "Open vendor orders"],
+				Md("inventory-optimizer", "Say what to reorder now and where cash is tied up in stock.", "stock items with on hand, reorder point, units on order, minimum order, cost and supplier",
 					["Questions about stock, reordering, purchasing or cash tied up in inventory."],
-					["List items at or below the reorder point with the suggested order and cost.", "List items out of stock.", "Find items above 3x the reorder point; cash tied = (on hand - 2x reorder point) x cost."]),
-				true, false, false),
+					["List items whose on hand plus on order is at or below the reorder point. Suggested order = up to 2x the reorder point, less on hand and on order, at least the minimum order; a cost of 0 is unknown.", "List items out of stock.", "Find items above 3x the reorder point; cash tied = (on hand - 2x reorder point) x cost."]),
+				true, false, true),
 			new("jobs-revenue", "Jobs & revenue", "ClipboardList", AiAgentTopic.Jobs,
-				["job", "jobs", "visit", "visits", "sla", "schedule", "quote", "quotes", "revenue", "sales", "grow", "growth", "customer", "customers", "invoice", "travel", "dispatch"],
-				["Jobs", "Field visits", "Job quotes"],
-				Md("jobs-revenue", "Track jobs against SLA and find revenue waiting in open quotes.", "jobs, field visits and quotes",
-					["Questions about jobs, visits, SLA, quotes, revenue or growth."],
-					["SLA met % across completed visits; list missed SLAs.", "Total travel miles and average time on site.", "List open quotes with their value; recommend follow-up.", "List paused jobs."]),
-				true, false, false),
+				["job", "jobs", "visit", "visits", "late", "schedule", "quote", "quotes", "revenue", "sales", "grow", "growth", "customer", "customers", "invoice", "dispatch"],
+				["Jobs", "Job quotes"],
+				Md("jobs-revenue", "Find the jobs that need action and the revenue waiting in open quotes.", "jobs and job quotes",
+					["Questions about jobs, visits, quotes, invoices, revenue or growth."],
+					["Count late jobs and completed jobs not yet invoiced.", "Count unscheduled jobs and jobs on hold or needing a return visit.", "List open quotes with their value, and the expired ones; recommend follow-up."]),
+				true, false, true),
 			new("support-triage", "Support cases", "Headset", AiAgentTopic.Cases,
 				["support", "case", "cases", "ticket", "tickets", "complaint", "complaints", "issue", "issues", "help", "queue", "urgent"],
 				["Support cases"],
 				Md("support-triage", "Say which support cases need action and what keeps coming up.", "support cases with status, priority, category and assignee",
 					["Questions about support cases, tickets or customer issues."],
-					["Count open cases; list urgent and high priority ones with owner.", "Rank categories by count.", "Find the person holding the most open cases.", "Count cases waiting on the customer."]),
-				true, false, false),
+					["Count open cases; list urgent and high priority ones with number, status and assignee.", "Rank categories by count.", "Find the person holding the most open cases.", "Count waiting cases."]),
+				true, false, true),
 			new("training-coach", "Training", "GraduationCap", AiAgentTopic.Training,
 				["training", "train", "course", "courses", "learn", "learning", "onboarding", "quiz", "certification", "compliance"],
 				["Training dashboard"],
 				Md("training-coach", "Show who still needs training and where learners struggle.", "training dashboard: people, pass rates, hardest questions",
 					["Questions about training, courses or onboarding."],
 					["People fully trained vs counted.", "Courses with the lowest first-try pass rate.", "The hardest questions (lowest % correct).", "Open course feedback."]),
-				true, false, false),
+				true, false, true),
 		];
 
 		/// <summary>Template for a new custom skill.</summary>
 		public const string NewSkillTemplate = "---\nname: my-skill\ndescription: What this skill finds.\ndata: which portal data it reads\n---\n\n# my-skill\n\n## When to use\n- \n\n## Steps\n1. \n\n## Output\n- Summary, four key numbers, findings, recommended actions with impact.\n";
 
-		/// <summary>The one-click questions; each runs the built-in skill of its topic. Only the topics with data are offered.</summary>
+		/// <summary>The one-click questions; each runs the built-in skill of its topic. Training is offered to training administrators only.</summary>
 		public static readonly IReadOnlyList<(short TopicId, string Label, string Icon, string Prompt)> DefaultQueries =
 		[
 			(AiAgentTopic.Fleet, "Fleet", "Truck", "Where is my fleet wasting money, and which vehicles need attention first?"),
 			(AiAgentTopic.Employees, "Employees", "Users", "Who is on my team, who is waiting to join, and who has stopped signing in?"),
 			(AiAgentTopic.Inventory, "Inventory", "Package", "What should I reorder now, and where is cash tied up in stock?"),
-			(AiAgentTopic.Jobs, "Jobs", "ClipboardList", "How are jobs tracking against SLA, and where is revenue waiting?"),
+			(AiAgentTopic.Jobs, "Jobs", "ClipboardList", "Which jobs need action, and where is revenue waiting?"),
 			(AiAgentTopic.Cases, "Support Cases", "Headset", "Which support cases need action, and what keeps coming up?"),
 			(AiAgentTopic.Training, "Training", "GraduationCap", "Who still needs training, and which courses are people struggling with?"),
 		];
@@ -102,6 +108,8 @@ namespace api_server.AiAgent
 			"How can I cut fuel and idling costs?",
 			"Which vehicles idle the most?",
 			"Which vehicles need attention first?",
+			"What should I reorder now?",
+			"Which jobs need action?",
 			"Who is waiting to join my team?",
 			"Who has stopped signing in?",
 		];
@@ -110,6 +118,10 @@ namespace api_server.AiAgent
 		{
 			AiAgentTopic.Fleet => ["Which vehicles idle the most?", "Which vehicles stopped reporting?"],
 			AiAgentTopic.Employees => ["Who has stopped signing in?", "Who is waiting to join my team?"],
+			AiAgentTopic.Inventory => ["Which items are out of stock?", "Where is cash tied up in stock?"],
+			AiAgentTopic.Jobs => ["Which jobs are not invoiced yet?", "Which quotes have expired?"],
+			AiAgentTopic.Cases => ["Which urgent support cases are open?", "What support issues keep coming up?"],
+			AiAgentTopic.Training => ["Which courses are people struggling with?", "How many people are fully trained?"],
 			_ => ["How can I cut fuel and idling costs?", "Who has stopped signing in?"],
 		};
 
