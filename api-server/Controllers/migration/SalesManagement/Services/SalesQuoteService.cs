@@ -278,6 +278,8 @@ namespace api_server.SalesManagement
 			var errors = new Dictionary<string, string[]>();
 			void Bad(string field, string message) => errors.TryAdd(field, [message]);
 
+			// No owner named: the caller, as the opportunity form does. The same on create and on edit.
+			if (d.OwnerUserId == 0) d.OwnerUserId = userId;
 			var sameCustomer = current != null && d.CompanyId == current.BuyerCompanyId;
 			var customerOk = sameCustomer || await SeesCustomerAsync(companyId, userId, d.CompanyId, cancellationToken);
 			if (!customerOk) Bad("CompanyId", "Choose a company from your contacts.");
@@ -357,8 +359,6 @@ namespace api_server.SalesManagement
 		public async Task<SalesQuoteResult<CreatedJobQuoteDto>> CreateAsync(int companyId, int userId, SaveSalesQuoteDto request, CancellationToken cancellationToken)
 		{
 			if (SalesAccess.IsClosed(companyId)) return SalesQuoteOutcome.NoCompany;
-			// No owner named: the caller, as the opportunity form does.
-			if (request.OwnerUserId == 0) request.OwnerUserId = userId;
 			var today = await TodayAsync(companyId, cancellationToken);
 			return await StockTransactions.RunAsync<SalesQuoteResult<CreatedJobQuoteDto>>(repository, async () =>
 			{
