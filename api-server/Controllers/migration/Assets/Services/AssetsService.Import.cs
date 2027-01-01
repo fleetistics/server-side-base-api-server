@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using api_server.OrgAssets;
 using db_model.Assets;
 using db_model.Companies;
 using db_model.FleetManagement;
