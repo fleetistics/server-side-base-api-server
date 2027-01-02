@@ -264,7 +264,7 @@ namespace api_server.BillingManagement
 			var page = tellBuyer ? NoticePage.BuyerOrders : NoticePage.SellerOrders;
 			var other = await PageNotices.CompanyAsync(repository, tellBuyer ? order.SellerCompanyId : order.BuyerCompanyId, cancellationToken);
 			await PageNotices.TellAsync(repository, page, tellBuyer ? order.BuyerCompanyId : order.SellerCompanyId, userId, $"Order {order.Number}: {what}",
-				[tellBuyer ? $"From {other}" : $"Customer {other}"], page.Record("open", order.Id), now, cancellationToken);
+				[tellBuyer ? $"From {other}" : $"Customer {other}"], page.Record("open", tellBuyer ? order.Id : order.SourceQuoteId!.Value), now, cancellationToken);
 		}
 
 		private void Close(BillingReturn row, DateTime now)

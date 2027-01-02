@@ -155,7 +155,7 @@ namespace api_server.BillingManagement
 				}
 				await SalesProgress.ApplyAsync(mRepository, order, await SalesProgress.ItemsAsync(mRepository, order.Id, cancellationToken), userId, now, cancellationToken);
 				await PageNotices.TellAsync(mRepository, NoticePage.SellerQuotes, doc.SellerCompanyId, userId, $"Quote {doc.Number} signed",
-					[$"Customer {await PageNotices.CompanyAsync(mRepository, companyId, cancellationToken)}", PageNotices.Total(doc.Total)], NoticePage.SellerQuotes.Record("quote", doc.Id), now, cancellationToken);
+					[$"Customer {await PageNotices.CompanyAsync(mRepository, companyId, cancellationToken)}", PageNotices.Total(doc.Total)], NoticePage.SellerQuotes.Record("open", doc.Id), now, cancellationToken);
 				// Last: the invoice number's counter row is the last lock a signing takes.
 				await mInvoices.AddSignedOrderDraftAsync(userId, order, today, now, cancellationToken);
 				return SalesOutcome.Done;

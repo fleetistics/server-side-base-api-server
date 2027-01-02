@@ -15,8 +15,11 @@ namespace api_server.Notifications
 		public static readonly NoticePage BuyerQuotes = new(NotificationEvent.PurchasedQuotes, "admin/billing/quotes", "Open quotes", "/admin/billing/quotes?view=purchased");
 		public static readonly NoticePage BuyerInvoices = new(NotificationEvent.PurchasedInvoices, "admin/billing/invoices", "Open invoices", "/admin/billing/invoices?view=purchased");
 		public static readonly NoticePage BuyerOrders = new(NotificationEvent.PurchasedOrders, "admin/billing/orders", "Open orders", "/admin/billing/orders?view=purchased");
-		public static readonly NoticePage SellerQuotes = new(NotificationEvent.CustomerQuotes, "admin/billing/quotes", "Open quotes", "/admin/billing/quotes");
-		public static readonly NoticePage SellerOrders = new(NotificationEvent.SalesOrders, "admin/billing/orders", "Open orders", "/admin/billing/orders");
+		// The seller's quotes, requests, signatures, shipments and returns are handled on Quotes & Orders, which opens a record by its quote.
+		public static readonly NoticePage SellerQuotes = new(NotificationEvent.CustomerQuotes, "portal-admin/pricing/orders", "Open Quotes & Orders", "/portal-admin/pricing/orders");
+		public static readonly NoticePage SellerOrders = new(NotificationEvent.SalesOrders, "portal-admin/pricing/orders", "Open Quotes & Orders", "/portal-admin/pricing/orders");
+		/// <summary>A Quick Order request is a draft of Admin &gt; Billing &gt; Quotes.</summary>
+		public static readonly NoticePage SellerQuickOrders = new(NotificationEvent.CustomerQuotes, "admin/billing/quotes", "Open quote", "/admin/billing/quotes");
 
 		/// <summary>The page with one record open.</summary>
 		public string Record(string key, int id) => $"{Address}{(Address.Contains('?') ? '&' : '?')}{key}={id}";
