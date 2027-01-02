@@ -405,6 +405,13 @@ namespace api_server.FleetManagement
 			// Only new assets are checked: the others were the company's when they were added.
 			if (!await AssetsExistAsync(reach, added, cancellationToken)) return new(ExpenseOutcome.AssetNotFound);
 			var assetsChanged = added.Length > 0 || removed.Length > 0;
+			if (!reach.IsAll && assetsChanged)
+			{
+				// The area's rule on the assets the save would leave: nothing is written that takes the expense out of the caller's level.
+				var left = mRepository.GetQueryable<CompanyAsset>(a => after.Contains(a.Id)).Select(a => new FleetExpenseAsset { ExpenseId = id, CompanyAssetId = a.Id });
+				var stored = mRepository.GetQueryable<FleetExpense>(x => x.Id == id && x.CompanyId == companyId);
+				if (!await ExpenseReach.Seen(mAccess, reach, stored, left).AnyAsync(cancellationToken)) return Field("AssetIds", "Choose a vehicle or person of your level, or leave this as it is.");
+			}
 			var totalChanged = e.Total != totalBefore;
 
 			var entry = mRepository.DbContext.Entry(e);

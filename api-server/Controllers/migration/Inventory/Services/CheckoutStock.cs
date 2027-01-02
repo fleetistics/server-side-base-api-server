@@ -6,7 +6,6 @@ namespace api_server.Inventory
 {
 	public static class CheckoutStock
 	{
-		/// <summary>The units of an item that are checked out and not back.</summary>
 		/// <summary>The check-outs of items and kits of the caller's level, and always those the caller holds.</summary>
 		public static IQueryable<StockCheckout> Seen(IRepository repository, api_server.OrgAccess.IOrgAccessService access, api_server.OrgAccess.OrgReach reach)
 		{
@@ -19,6 +18,7 @@ namespace api_server.Inventory
 			return checkouts.Where(c => c.PersonUserId == me || items.Contains(c.ItemId) || kits.Contains(c.AssemblyId));
 		}
 
+		/// <summary>The units of an item that are checked out and not back.</summary>
 		public static Task<long> UnitsOutAsync(IRepository repository, int companyId, int itemId, CancellationToken cancellationToken) =>
 			(from c in repository.GetQueryable<StockCheckout>(c => c.CompanyId == companyId && c.ReturnedDate == null)
 			 join p in repository.GetQueryable<StockCheckoutPart>(p => p.ItemId == itemId) on c.Id equals p.CheckoutId

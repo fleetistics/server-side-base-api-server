@@ -42,9 +42,9 @@ namespace api_server.Inventory
 		/// <summary>The not archived items per status, and those with the highest value.</summary>
 		Task<(Dictionary<short, int> Statuses, List<StockRowDto> HighestValue)> BreakdownAsync(int companyId, int userId, int top, CancellationToken cancellationToken);
 		Task<StockFleetAssetPageDto> FleetAssetsAsync(int companyId, int userId, string? search, int page, CancellationToken cancellationToken);
-		/// <summary>The company's items with these ids, archived ones included.</summary>
 		/// <summary>Whether every one of the items is of the caller's level.</summary>
 		Task<bool> SeesItemsAsync(int companyId, int userId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken);
+		/// <summary>The company's items with these ids, archived ones included.</summary>
 		Task<Dictionary<int, StockItemInfo>> ItemsAsync(int companyId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken);
 		/// <summary>The first items that can be checked out: not archived and not a service.</summary>
 		Task<List<CheckoutItemOptionDto>> CheckoutItemsAsync(int companyId, int userId, string? search, CancellationToken cancellationToken);
@@ -76,11 +76,11 @@ namespace api_server.Inventory
 			public bool HasPicture { get; set; }
 		}
 
-		/// <summary>Every item of the company; a linked one takes name, part number and description from its product.</summary>
+		/// <summary>The stored items of the caller's level.</summary>
 		private IQueryable<StockItem> Items(api_server.OrgAccess.OrgReach reach) =>
 			access.OnUnits(reach, repository.GetQueryable<StockItem>(i => i.CompanyId == reach.CompanyId), i => i.OrgUnitId).AsNoTracking();
 
-		/// <summary>Every item of the company, or with a reach only those of the caller's level.</summary>
+		/// <summary>Every item of the company, or with a reach only those of the caller's level; a linked one takes name, part number and description from its product.</summary>
 		private IQueryable<Row> Rows(int companyId, api_server.OrgAccess.OrgReach? reach = null)
 		{
 			var files = repository.GetQueryable<StockItemFile>(f => f.CompanyId == companyId && f.KindId == StockItemFileKind.Picture);

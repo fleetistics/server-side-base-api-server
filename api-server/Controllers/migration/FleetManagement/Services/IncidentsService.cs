@@ -15,6 +15,10 @@ namespace api_server.FleetManagement
 		IncidentNotFound,
 		AssetNotFound,
 		DriverNotMember,
+		/// <summary>With the new asset the caller would no longer see the incident.</summary>
+		AssetLosesView,
+		/// <summary>With the new driver the caller would no longer see the incident.</summary>
+		DriverLosesView,
 		DateInFuture,
 		/// <summary>The Version sent is not the incident's.</summary>
 		IncidentChanged,
@@ -278,6 +282,8 @@ namespace api_server.FleetManagement
 			if (WorkOrderRules.Version(i.LatestUpdate) != r.Version!.Trim()) return IncidentOutcome.IncidentChanged;
 			var statusBefore = i.StatusId;
 			var severityBefore = i.SeverityId;
+			var assetBefore = i.CompanyAssetId;
+			var driverBefore = i.DriverUserId;
 
 			if (r.IncidentDate.IsSet && r.IncidentDate.Value != i.IncidentDate)
 			{
@@ -294,6 +300,14 @@ namespace api_server.FleetManagement
 			{
 				if (r.DriverUserId.Value is { } driver && !await IsDriverAsync(reach, driver, cancellationToken)) return IncidentOutcome.DriverNotMember;
 				i.DriverUserId = r.DriverUserId.Value;
+			}
+			var assetChanged = i.CompanyAssetId != assetBefore;
+			if (!reach.IsAll && (assetChanged || i.DriverUserId != driverBefore))
+			{
+				// The area's rule on the values the save would leave: nothing is written that takes the incident out of the caller's level.
+				var after = mRepository.GetQueryable<FleetIncident>(x => x.Id == id && x.CompanyId == companyId)
+					.Select(x => new FleetIncident { CompanyAssetId = i.CompanyAssetId, DriverUserId = i.DriverUserId, CreatedByUserId = x.CreatedByUserId });
+				if (!await IncidentReach.Seen(mAccess, reach, after).AnyAsync(cancellationToken)) return assetChanged ? IncidentOutcome.AssetLosesView : IncidentOutcome.DriverLosesView;
 			}
 			if (r.TypeId.IsSet) i.TypeId = r.TypeId.Value;
 			if (r.Summary.IsSet) i.Summary = r.Summary.Value!.Trim();

@@ -18,13 +18,17 @@ namespace api_server.FleetManagement
 		}
 
 		/// <summary>An expense is seen through one of its assets; without assets through the person who logged it. The caller's own are always seen.</summary>
-		public static IQueryable<FleetExpense> Seen(IRepository repository, IOrgAccessService access, OrgReach reach, IQueryable<FleetExpense> expenses)
+		public static IQueryable<FleetExpense> Seen(IRepository repository, IOrgAccessService access, OrgReach reach, IQueryable<FleetExpense> expenses) =>
+			Seen(access, reach, expenses, repository.GetQueryable<FleetExpenseAsset>().AsNoTracking());
+
+		/// <summary>The same rule with the asset links given: a save asks it about the links it would leave.</summary>
+		public static IQueryable<FleetExpense> Seen(IOrgAccessService access, OrgReach reach, IQueryable<FleetExpense> expenses, IQueryable<FleetExpenseAsset> links)
 		{
 			if (reach.IsAll) return expenses;
 			var me = reach.UserId;
 			var persons = access.PersonIds(reach);
-			var seen = SeenLinks(repository, access, reach);
-			var links = repository.GetQueryable<FleetExpenseAsset>().AsNoTracking();
+			var vehicles = access.VehicleIds(reach);
+			var seen = links.Where(l => vehicles.Contains(l.CompanyAssetId));
 			return expenses.Where(e => e.CreatedByUserId == me || seen.Any(l => l.ExpenseId == e.Id)
 				|| (!links.Any(l => l.ExpenseId == e.Id) && persons.Contains(e.CreatedByUserId)));
 		}

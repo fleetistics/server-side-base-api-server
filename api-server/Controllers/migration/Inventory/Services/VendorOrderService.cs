@@ -45,7 +45,12 @@ namespace api_server.Inventory
 		/// <summary>The orders of the caller's level, and always those the caller asked for.</summary>
 		private IQueryable<VendorOrder> Orders(api_server.OrgAccess.OrgReach reach)
 		{
-			var orders = Orders(reach.CompanyId);
+			return Seen(reach, Orders(reach.CompanyId));
+		}
+
+		/// <summary>Orders of the reach's units, and always those the caller requested.</summary>
+		private static IQueryable<VendorOrder> Seen(api_server.OrgAccess.OrgReach reach, IQueryable<VendorOrder> orders)
+		{
 			if (reach.UnitIds is not { } units) return orders;
 			var me = reach.UserId;
 			return orders.Where(o => o.RequestedByUserId == me || (o.OrgUnitId != null && units.Contains(o.OrgUnitId.Value)));
@@ -231,7 +236,8 @@ namespace api_server.Inventory
 				else requestedByName = member.Name.Length > VendorOrderLimits.PersonName ? member.Name[..VendorOrderLimits.PersonName] : member.Name;
 			}
 			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
-			if (!reach.IsAll && !reach.SeesUnit(d.OrgUnitId)) Bad("OrgUnitId", "Choose a branch or department of your level.");
+			// The unit of an existing order that is not changed may stay.
+			if (!reach.IsAll && (current == null || d.OrgUnitId != current.OrgUnitId) && !reach.SeesUnit(d.OrgUnitId)) Bad("OrgUnitId", "Choose a branch or department of your level.");
 			// A branch that is not changed may stay, inactive or not.
 			if (d.OrgUnitId is { } unit && unit != current?.OrgUnitId && await orgAssets.CheckBranchAsync(companyId, unit, true, cancellationToken) != BranchCheck.Ok)
 				Bad("OrgUnitId", "Choose an active branch of your company.");
@@ -264,6 +270,12 @@ namespace api_server.Inventory
 					line.Amount = line.Quantity * line.UnitPrice;
 					lines.Add(line);
 				}
+			}
+			if (current != null && !reach.IsAll)
+			{
+				// The same rule on the values the save would leave: nothing is written that takes the order from the caller.
+				var after = Orders(companyId).Where(o => o.Id == current.Id).Select(o => new VendorOrder { RequestedByUserId = requestedBy, OrgUnitId = d.OrgUnitId });
+				if (!await Seen(reach, after).AnyAsync(cancellationToken)) Bad("RequestedByUserId", "Choose a person of your level, or leave this as it is.");
 			}
 			if (errors.Count > 0) return (null, new StockResult<VendorOrderDto>(StockOutcome.Invalid, Errors: errors));
 

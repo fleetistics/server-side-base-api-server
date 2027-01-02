@@ -123,6 +123,8 @@ namespace api_server.FleetManagement
 				WorkOrderOutcome.WorkOrderNotFound => Fail(StatusCodes.Status404NotFound, nameof(WorkOrderOutcome.WorkOrderNotFound), "There is no such maintenance order."),
 				WorkOrderOutcome.AssetNotFound => Field(nameof(WorkOrderOutcome.AssetNotFound), "AssetId", "That asset is not available."),
 				WorkOrderOutcome.AssetSold => Field(nameof(WorkOrderOutcome.AssetSold), "AssetId", "That asset is sold."),
+				WorkOrderOutcome.AssetLosesView => Field(nameof(WorkOrderOutcome.AssetLosesView), "AssetId", "Choose a vehicle or person of your level, or leave this as it is."),
+				WorkOrderOutcome.AssigneeLosesView => Field(nameof(WorkOrderOutcome.AssigneeLosesView), "AssigneeUserId", "Choose a vehicle or person of your level, or leave this as it is."),
 				WorkOrderOutcome.AssigneeNotMember => Field(nameof(WorkOrderOutcome.AssigneeNotMember), "AssigneeUserId", "Choose an active member of your company."),
 				WorkOrderOutcome.NoScheduledDate => Field("ValidationFailed", "ScheduledDate", "Pick a scheduled date first."),
 				WorkOrderOutcome.NoAssignee => Field("ValidationFailed", "AssigneeUserId", "Assign a technician first."),

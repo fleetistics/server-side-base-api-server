@@ -74,7 +74,10 @@ namespace api_server.Inventory
 						AND c."DueDate" - r."DaysBefore" <= {today}
 					ORDER BY c."Id" FOR UPDATE OF c, r
 					""").ToListAsync(cancellationToken);
-				var sent = await SendDueAsync(companyId, ids, today, portalUrl, cancellationToken);
+				// A person reminds about the check-outs of their level only; the worker's run above is the company's.
+				var seen = await CheckoutStock.Seen(repository, access, await access.ReachAsync(companyId, userId, cancellationToken))
+					.Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken);
+				var sent = await SendDueAsync(companyId, seen, today, portalUrl, cancellationToken);
 				return (sent, sent.Checkouts > 0);
 			}, cancellationToken);
 		}

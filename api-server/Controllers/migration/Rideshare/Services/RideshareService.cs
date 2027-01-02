@@ -144,7 +144,10 @@ namespace api_server.Rideshare
 		/// <summary>The reservation, locked until the transaction ends, after the rows of its asset and of <paramref name="otherAsset"/>.</summary>
 		/// <summary>The reservations of the vehicles the caller sees, and always those the caller drives.</summary>
 		private IQueryable<RideshareReservation> Seen(api_server.OrgAccess.OrgReach reach) =>
-			access.Records(reach, RideshareCommon.Reservations(repository, reach.CompanyId), r => (int?)r.CompanyAssetId, ownerId: r => (int?)r.DriverUserId);
+			Seen(reach, RideshareCommon.Reservations(repository, reach.CompanyId));
+
+		private IQueryable<RideshareReservation> Seen(api_server.OrgAccess.OrgReach reach, IQueryable<RideshareReservation> reservations) =>
+			access.Records(reach, reservations, r => (int?)r.CompanyAssetId, ownerId: r => (int?)r.DriverUserId);
 
 		private async Task<RideshareReservation?> LockAsync(int companyId, int userId, int id, int? otherAsset, CancellationToken cancellationToken)
 		{
@@ -296,6 +299,14 @@ namespace api_server.Rideshare
 				no ??= newDriver && !await IsDriverAsync(await access.ReachAsync(companyId, userId, cancellationToken), request.DriverUserId, cancellationToken) ? Invalid("DriverUserId", "Choose an active member of the company.") : null;
 				no ??= await OverdueAsync(companyId, request.CompanyAssetId, now, cancellationToken);
 				if (no != null) return (no, false, id);
+				var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+				if (!reach.IsAll && (newAsset || newDriver))
+				{
+					// The area's rule on the values the save would leave: nothing is written that takes the reservation out of the caller's level.
+					var after = RideshareCommon.Reservations(repository, companyId).Where(r => r.Id == id)
+						.Select(r => new RideshareReservation { CompanyAssetId = request.CompanyAssetId, DriverUserId = request.DriverUserId });
+					if (!await Seen(reach, after).AnyAsync(cancellationToken)) return (Invalid(newDriver ? "DriverUserId" : "CompanyAssetId", "Choose a vehicle or person of your level, or leave this as it is."), false, id);
+				}
 
 				(row.CompanyAssetId, row.DriverUserId, row.StartDate, row.EndDate, row.BusyFrom, row.Purpose) =
 					(request.CompanyAssetId, request.DriverUserId, start, end, start, entry!.Purpose);

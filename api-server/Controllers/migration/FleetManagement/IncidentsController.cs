@@ -158,6 +158,8 @@ namespace api_server.FleetManagement
 		{
 			IncidentOutcome.IncidentNotFound => Fail(StatusCodes.Status404NotFound, nameof(IncidentOutcome.IncidentNotFound), "There is no such incident."),
 			IncidentOutcome.AssetNotFound => Field(nameof(IncidentOutcome.AssetNotFound), "AssetId", "That asset is not available."),
+			IncidentOutcome.AssetLosesView => Field(nameof(IncidentOutcome.AssetLosesView), "AssetId", "Choose a vehicle or person of your level, or leave this as it is."),
+			IncidentOutcome.DriverLosesView => Field(nameof(IncidentOutcome.DriverLosesView), "DriverUserId", "Choose a vehicle or person of your level, or leave this as it is."),
 			IncidentOutcome.DriverNotMember => Field(nameof(IncidentOutcome.DriverNotMember), "DriverUserId", "Choose an active member of your company."),
 			IncidentOutcome.DateInFuture => Field("ValidationFailed", "IncidentDate", "The date cannot be in the future."),
 			IncidentOutcome.IncidentChanged => Fail(StatusCodes.Status409Conflict, nameof(IncidentOutcome.IncidentChanged), "Someone else changed this incident."),

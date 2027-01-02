@@ -45,6 +45,10 @@ namespace api_server.FleetManagement
 		ServiceOnOtherOrder,
 		/// <summary>The asset of an order that covers services cannot change.</summary>
 		WorkOrderHasServices,
+		/// <summary>With the new asset the caller would no longer see the order.</summary>
+		AssetLosesView,
+		/// <summary>With the new assignee the caller would no longer see the order.</summary>
+		AssigneeLosesView,
 	}
 
 	/// <summary>Detail: the text for the caller when it names a service or an order.</summary>
@@ -397,6 +401,9 @@ namespace api_server.FleetManagement
 			var told = OrderSnapshot.Of(order);
 			var services = await mRepository.GetQueryable<FleetWorkOrderService>(l => l.WorkOrderId == id).AsTracking().ToListAsync(cancellationToken);
 
+			var assetBefore = order.CompanyAssetId;
+			var assigneeBefore = order.AssigneeUserId;
+
 			if (request.AssetId.IsSet && request.AssetId.Value != order.CompanyAssetId)
 			{
 				if (services.Count > 0) return (WorkOrderOutcome.WorkOrderHasServices, null);
@@ -408,6 +415,14 @@ namespace api_server.FleetManagement
 			{
 				if (request.AssigneeUserId.Value is { } next && !await IsAssignableAsync(reach, next, cancellationToken)) return (WorkOrderOutcome.AssigneeNotMember, null);
 				order.AssigneeUserId = request.AssigneeUserId.Value;
+			}
+			var assetChanged = order.CompanyAssetId != assetBefore;
+			if (!reach.IsAll && (assetChanged || order.AssigneeUserId != assigneeBefore))
+			{
+				// The area's rule on the values the save would leave: nothing is written that takes the order out of the caller's level.
+				var after = mRepository.GetQueryable<FleetWorkOrder>(o => o.Id == id && o.CompanyId == companyId)
+					.Select(o => new FleetWorkOrder { CompanyAssetId = order.CompanyAssetId, AssigneeUserId = order.AssigneeUserId, CreatedByUserId = o.CreatedByUserId });
+				if (!await WorkOrderReach.Seen(mAccess, reach, after).AnyAsync(cancellationToken)) return (assetChanged ? WorkOrderOutcome.AssetLosesView : WorkOrderOutcome.AssigneeLosesView, null);
 			}
 			Apply(order, request);
 

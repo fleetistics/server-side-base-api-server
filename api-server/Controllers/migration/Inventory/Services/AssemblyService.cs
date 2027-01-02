@@ -105,7 +105,7 @@ namespace api_server.Inventory
 
 		private sealed record Fields(string Name, string? Code, string? Note, List<AssemblyPartWriteDto> Parts);
 
-		private async Task<(Fields Fields, Dictionary<string, string[]> Errors)> CheckAsync(int companyId, int userId, CreateAssemblyDto d, int? currentUnit, CancellationToken cancellationToken)
+		private async Task<(Fields Fields, Dictionary<string, string[]> Errors)> CheckAsync(int companyId, int userId, CreateAssemblyDto d, int? currentUnit, IReadOnlyCollection<int> kept, CancellationToken cancellationToken)
 		{
 			var errors = new Dictionary<string, string[]>();
 			void Bad(string field, string message) => errors.TryAdd(field, [message]);
@@ -129,7 +129,8 @@ namespace api_server.Inventory
 				Bad("LocationId", "Choose a location of your company.");
 			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			if (!reach.IsAll && !reach.SeesUnit(d.OrgUnitId)) Bad("OrgUnitId", "Choose a branch or department of your level.");
-			if (d.Parts is { } asked && !await stock.SeesItemsAsync(companyId, userId, asked.Select(p => p.ItemId).ToList(), cancellationToken))
+			// A part the kit has already may stay; a new one is an item of the caller's level.
+			if (d.Parts is { } asked && !await stock.SeesItemsAsync(companyId, userId, asked.Select(p => p.ItemId).Where(i => !kept.Contains(i)).ToList(), cancellationToken))
 				Bad("Parts", "Every item must be one of your stock items, not archived and not a service.");
 			// A branch that is not changed may stay, inactive or not.
 			if (d.OrgUnitId is { } unit && unit != currentUnit && await orgAssets.CheckBranchAsync(companyId, unit, true, cancellationToken) != BranchCheck.Ok)
@@ -160,7 +161,7 @@ namespace api_server.Inventory
 
 		public async Task<StockResult<CreateAssemblyResultDto>> CreateAsync(int companyId, int userId, CreateAssemblyDto request, CancellationToken cancellationToken)
 		{
-			var (fields, errors) = await CheckAsync(companyId, userId, request, null, cancellationToken);
+			var (fields, errors) = await CheckAsync(companyId, userId, request, null, [], cancellationToken);
 			if (errors.Count > 0) return new(StockOutcome.Invalid, Errors: errors);
 
 			return await StockTransactions.RunAsync<StockResult<CreateAssemblyResultDto>>(repository, async () =>
@@ -186,7 +187,7 @@ namespace api_server.Inventory
 			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var current = await Kits(reach).Where(a => a.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (current == null) return StockOutcome.AssemblyNotFound;
-			var (fields, errors) = await CheckAsync(companyId, userId, request, current.OrgUnitId, cancellationToken);
+			var (fields, errors) = await CheckAsync(companyId, userId, request, current.OrgUnitId, await repository.GetQueryable<StockAssemblyPart>(p => p.AssemblyId == id).Select(p => p.ItemId).ToListAsync(cancellationToken), cancellationToken);
 			if (errors.Count > 0) return new(StockOutcome.Invalid, Errors: errors);
 
 			var result = await StockTransactions.RunAsync<StockResult<AssemblyDto>>(repository, async () =>
