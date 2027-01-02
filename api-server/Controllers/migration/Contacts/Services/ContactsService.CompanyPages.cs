@@ -9,6 +9,8 @@ namespace api_server.Controllers.Contacts.Services
 	/// <summary>The Companies page: a server-paged table, its figures, its filter options and its export, over the companies the caller can see.</summary>
 	public interface ICompanyPagesService
 	{
+		/// <summary>The rule of <c>GetCompanyAsync</c>: the own company, or a company contact the caller sees.</summary>
+		Task<bool> CanSeeContactCompanyAsync(int ownerCompanyId, int userId, int companyId, CancellationToken cancellationToken);
 		Task<ContactResult<CompanyPageDto>> CompanyPageAsync(int ownerCompanyId, int userId, CompanyPageQuery query, CancellationToken cancellationToken);
 		Task<CompanySummaryDto> CompanySummaryAsync(int ownerCompanyId, int userId, CompanyFilterQuery query, CancellationToken cancellationToken);
 		Task<CompanyFilterOptionsDto> CompanyFilterOptionsAsync(int ownerCompanyId, int userId, CancellationToken cancellationToken);
@@ -22,6 +24,9 @@ namespace api_server.Controllers.Contacts.Services
 		private const decimal HighRevenue = 25_000_000m;
 		private static readonly int[] CompanyPageSizes = { 25, 50, 100 };
 		private static readonly string[] CompanySortKeys = { "name", "contact", "city", "vehicles", "employees", "revenue", "status" };
+
+		public Task<bool> CanSeeContactCompanyAsync(int ownerCompanyId, int userId, int companyId, CancellationToken cancellationToken) =>
+			CanSeeCompanyAsync(ownerCompanyId, userId, companyId, cancellationToken);
 
 		private sealed class CompanyListRow
 		{
