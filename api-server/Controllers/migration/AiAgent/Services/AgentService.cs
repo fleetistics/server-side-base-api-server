@@ -220,7 +220,7 @@ namespace api_server.AiAgent
 			var read = topics.Contains(AiAgentTopic.Savings) ? topics.Union(SavingsTopics).ToList() : topics;
 			var needFleet = read.Contains(AiAgentTopic.Fleet);
 			var needTeam = read.Contains(AiAgentTopic.Employees);
-			var data = await mData.LoadAsync(companyId, cancellationToken, needFleet, needTeam);
+			var data = await mData.LoadAsync(companyId, userId, cancellationToken, needFleet, needTeam);
 			data = await mTopicData.AddAsync(data, userId, companyId, read, cancellationToken);
 			var byTopic = new Dictionary<short, AgentFacts>();
 			foreach (var t in topics.Where(t => t != AiAgentTopic.Savings)) byTopic[t] = factsFor(t, data);
@@ -233,10 +233,12 @@ namespace api_server.AiAgent
 			if (mOptions.MaskEntities.Agent)
 			{
 				// The typed question may name a vehicle or a colleague even when their data is not read.
-				var names = needFleet && needTeam ? default : await mData.NamesAsync(companyId, cancellationToken);
+				// A limited person's data has not every name: the typed question is masked with all of them.
+				var whole = (await mAccess.ReachAsync(companyId, userId, cancellationToken)).IsAll;
+				var names = needFleet && needTeam && whole ? default : await mData.NamesAsync(companyId, cancellationToken);
 				masker = buildMasker(data,
-					needFleet ? data.Vehicles.Select(v => (v.DeviceId, v.Name)) : names.Vehicles,
-					needTeam ? data.Members.Select(m => (m.UserId, m.Name)) : names.Members);
+					needFleet && whole ? data.Vehicles.Select(v => (v.DeviceId, v.Name)) : names.Vehicles,
+					needTeam && whole ? data.Members.Select(m => (m.UserId, m.Name)) : names.Members);
 			}
 			var (system, user) = AgentPrompt.Build(question, skills, facts, byTopic, data, masker);
 			var agent = mOptions.Agent;

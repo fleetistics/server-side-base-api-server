@@ -14,8 +14,8 @@ namespace api_server.AiAgent
 {
 	public interface IAgentDataService
 	{
-		/// <summary>The data the calculations read, for one company only (never another company's rows).</summary>
-		Task<AgentData> LoadAsync(int companyId, CancellationToken cancellationToken, bool vehicles = true, bool team = true);
+		/// <summary>The data the calculations read, for one company only (never another company's rows) and of the caller's organization level.</summary>
+		Task<AgentData> LoadAsync(int companyId, int userId, CancellationToken cancellationToken, bool vehicles = true, bool team = true);
 		/// <summary>The names of vehicles and colleagues, for the masker when that data itself is not read: the typed question may name them.</summary>
 		Task<(IReadOnlyList<(int Id, string Name)> Vehicles, IReadOnlyList<(int Id, string Name)> Members)> NamesAsync(int companyId, CancellationToken cancellationToken);
 		/// <summary>The fuel price the company uses: its own setting or the default.</summary>
@@ -25,8 +25,10 @@ namespace api_server.AiAgent
 	/// <summary>Reads vehicles (readings from <c>FuelEconomyService</c>, activity and warnings from the map state) and the team (members, join requests, latest sign-ins).</summary>
 	public sealed class AgentDataService : IAgentDataService
 	{
-		public AgentDataService(IRepository repository, IFuelEconomyService fuel, IOptions<AiOptions> options, TimeProvider clock)
+		public AgentDataService(IRepository repository, IFuelEconomyService fuel, IOptions<AiOptions> options, TimeProvider clock,
+			api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mFuel = fuel;
 			mOptions = options.Value.Agent;
@@ -41,22 +43,30 @@ namespace api_server.AiAgent
 		{
 			var devices = await mRepository.GetQueryable<GpsDevice>(d => d.CompanyId == companyId && d.StatusId == GpsDeviceStatus.Active).AsNoTracking()
 				.Select(d => new { d.Id, d.Name, d.SerialNumber }).ToListAsync(cancellationToken);
-			var (members, _) = await loadTeamAsync(companyId, cancellationToken);
+			// Every name, whatever the caller's level: this is what is masked, never what is answered.
+			var (members, _) = await loadTeamAsync(companyId, null, cancellationToken);
 			return (devices.Select(d => (d.Id, VehicleName(d.Name, d.SerialNumber))).ToList(), members.Select(m => (m.UserId, m.Name)).ToList());
 		}
 
-		public async Task<AgentData> LoadAsync(int companyId, CancellationToken cancellationToken, bool vehicles = true, bool team = true)
+		public async Task<AgentData> LoadAsync(int companyId, int userId, CancellationToken cancellationToken, bool vehicles = true, bool team = true)
 		{
 			var now = mClock.GetUtcNow().UtcDateTime;
 			var price = await FuelPriceAsync(companyId, cancellationToken);
-			IReadOnlyList<AgentVehicle> fleet = vehicles ? await loadVehiclesAsync(companyId, now, cancellationToken) : [];
-			var (members, pending) = team ? await loadTeamAsync(companyId, cancellationToken) : ([], 0);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			IReadOnlyList<AgentVehicle> fleet = vehicles ? await loadVehiclesAsync(companyId, reach, now, cancellationToken) : [];
+			var (members, pending) = team ? await loadTeamAsync(companyId, reach, cancellationToken) : ([], 0);
 			return new AgentData(now, price, mOptions.FuelPeriodDays, mOptions.InactiveAfterDays, mOptions.IdleReductionShare, fleet, members, pending);
 		}
 
-		private async Task<IReadOnlyList<AgentVehicle>> loadVehiclesAsync(int companyId, DateTime now, CancellationToken cancellationToken)
+		private async Task<IReadOnlyList<AgentVehicle>> loadVehiclesAsync(int companyId, api_server.OrgAccess.OrgReach reach, DateTime now, CancellationToken cancellationToken)
 		{
-			var devices = await mRepository.GetQueryable<GpsDevice>(d => d.CompanyId == companyId && d.StatusId == GpsDeviceStatus.Active).AsNoTracking()
+			var active = mRepository.GetQueryable<GpsDevice>(d => d.CompanyId == companyId && d.StatusId == GpsDeviceStatus.Active);
+			if (!reach.IsAll)
+			{
+				var seen = mAccess.DeviceIds(reach);
+				active = active.Where(d => seen.Contains(d.Id));
+			}
+			var devices = await active.AsNoTracking()
 				.Select(d => new { d.Id, d.Name, d.SerialNumber }).ToListAsync(cancellationToken);
 			if (devices.Count == 0) return [];
 			var ids = devices.Select(d => d.Id).ToList();
@@ -81,16 +91,19 @@ namespace api_server.AiAgent
 			}).ToList();
 		}
 
-		private async Task<(IReadOnlyList<AgentMember>, int)> loadTeamAsync(int companyId, CancellationToken cancellationToken)
+		private async Task<(IReadOnlyList<AgentMember>, int)> loadTeamAsync(int companyId, api_server.OrgAccess.OrgReach? reach, CancellationToken cancellationToken)
 		{
+			var memberships = mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.Suspended || m.StatusId == User2CompanyStatus.SuspendedBySiteAdmin));
+			if (reach != null) memberships = mAccess.People(reach, memberships, m => (int?)m.UserId);
 			var rows = await (
-				from m in mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.Suspended || m.StatusId == User2CompanyStatus.SuspendedBySiteAdmin)).AsNoTracking()
+				from m in memberships.AsNoTracking()
 				join u in mRepository.GetQueryable<User>().AsNoTracking() on m.UserId equals u.Id
 				select new { u.Id, u.DisplayName, u.FirstName, u.LastName, m.StatusId, m.JoinedDate }).ToListAsync(cancellationToken);
 			var userIds = rows.Select(r => r.Id).ToList();
 			var lastSeen = userIds.Count == 0 ? [] : await mRepository.GetQueryable<UserSession>(s => userIds.Contains(s.UserId)).AsNoTracking()
 				.GroupBy(s => s.UserId).Select(g => new { UserId = g.Key, Last = g.Max(s => s.LatestUpdate) }).ToDictionaryAsync(x => x.UserId, x => x.Last, cancellationToken);
-			var pending = await mRepository.GetQueryable<UserJoinRequest>(r => r.CompanyId == companyId && r.StatusId == UserJoinRequestStatus.RequestedByUser).AsNoTracking().CountAsync(cancellationToken);
+			// A person asking to join has no place yet: only for those who see the whole company.
+			var pending = reach is { IsAll: false } ? 0 : await mRepository.GetQueryable<UserJoinRequest>(r => r.CompanyId == companyId && r.StatusId == UserJoinRequestStatus.RequestedByUser).AsNoTracking().CountAsync(cancellationToken);
 			// A display name that holds an address is not used.
 			static string Name(string? display, string? first, string? last)
 			{
@@ -107,6 +120,7 @@ namespace api_server.AiAgent
 		private static string VehicleName(string? name, string serial) => string.IsNullOrWhiteSpace(name) ? "Vehicle " + serial : name.Trim();
 
 		private readonly IRepository mRepository;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly IFuelEconomyService mFuel;
 		private readonly AiAgentOptions mOptions;
 		private readonly TimeProvider mClock;
