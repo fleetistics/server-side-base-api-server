@@ -79,7 +79,7 @@ namespace api_server.Controllers.Roles
 
 		/// <summary>
 		/// Deletes a role of the caller's company, with its access rights. 404 for an unknown role; 409 for a system role or one
-		/// that users still have. With moveToRoleId the users, open invitations and the join code move to that role first (400 when it is
+		/// that users still have. With moveToRoleId the users, invitations and the join code move to that role first (400 when it is
 		/// not another usable role; 409 when the caller has the deleted role or the last active Administrator would be lost).
 		/// </summary>
 		[HttpDelete("/api/company/roles/{roleId:int}")]

@@ -49,7 +49,7 @@ namespace api_server.Controllers.Roles.Services
 
 		/// <summary>
 		/// Deletes a role of the company with its access rights. Without <paramref name="moveToRoleId"/> only a role nobody has; with it every membership,
-		/// open invitation and the join code that name the role move to that role first.
+		/// invitation and the join code that name the role move to that role first.
 		/// </summary>
 		Task<RoleAdminOutcome> DeleteAsync(int companyId, int roleId, CancellationToken cancellationToken, int? moveToRoleId = null, int currentUserId = 0);
 
@@ -174,9 +174,8 @@ namespace api_server.Controllers.Roles.Services
 				if (memberships.Any(m => m.UserId == currentUserId)) return RoleAdminOutcome.CannotChangeSelf;
 				foreach (var membership in memberships) membership.PermissionRoleId = targetRoleId;
 
-				var invitations = await mRepository.GetQueryable<UserJoinInvitation>(i => i.CompanyId == companyId && i.PermissionRoleId == roleId
-						&& (i.TypeId == UserJoinInvitationType.Company || i.StatusId == UserJoinInvitationStatus.Active))
-					.ToListAsync(cancellationToken);
+				// Whatever its status: an accepted one may still wait for approval and an expired one can be renewed, and both read the role later.
+				var invitations = await mRepository.GetQueryable<UserJoinInvitation>(i => i.CompanyId == companyId && i.PermissionRoleId == roleId).ToListAsync(cancellationToken);
 				foreach (var invitation in invitations) invitation.PermissionRoleId = targetRoleId;
 				await mRepository.SaveAsync(cancellationToken);
 
