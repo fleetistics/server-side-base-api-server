@@ -19,6 +19,15 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
 			});
+			modelBuilder.Entity<CompanyEmailTemplate>(entity =>
+			{
+				entity.ToTable("company_email_template", t => t.HasCheckConstraint("CK_company_email_template_kind", $"\"KindId\" BETWEEN 1 AND {EmailTemplateKind.Max}"));
+				entity.HasKey(e => new { e.CompanyId, e.KindId });
+				entity.Property(e => e.Subject).HasMaxLength(EmailTemplateLimits.Subject);
+				entity.Property(e => e.Text).HasMaxLength(EmailTemplateLimits.Text);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.UpdatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }
