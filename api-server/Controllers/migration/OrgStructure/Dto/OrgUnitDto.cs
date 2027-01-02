@@ -16,6 +16,10 @@ namespace api_server.OrgStructure
 			Name = model.Name;
 			Code = model.Code;
 			Location = model.Location;
+			Street = model.Street;
+			City = model.City;
+			State = model.State;
+			Zip = model.Zip;
 			IsActive = model.IsActive;
 			Version = WorkOrderRules.Version(model.LatestUpdate);
 		}
@@ -28,6 +32,10 @@ namespace api_server.OrgStructure
 		public string Name { get; set; } = default!;
 		public string? Code { get; set; }
 		public string? Location { get; set; }
+		public string? Street { get; set; }
+		public string? City { get; set; }
+		public string? State { get; set; }
+		public string? Zip { get; set; }
 		public bool IsActive { get; set; }
 		/// <summary>Sent back with a draft save, which refuses a level someone else changed meanwhile.</summary>
 		public string Version { get; set; } = "";

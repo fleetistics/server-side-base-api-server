@@ -12,6 +12,10 @@ namespace api_server.OrgStructure
 		public Optional<string> Name { get; set; }
 		public Optional<string?> Code { get; set; }
 		public Optional<string?> Location { get; set; }
+		public Optional<string?> Street { get; set; }
+		public Optional<string?> City { get; set; }
+		public Optional<string?> State { get; set; }
+		public Optional<string?> Zip { get; set; }
 		public Optional<short> LevelId { get; set; }
 		public Optional<int?> ParentId { get; set; }
 		public Optional<bool> IsActive { get; set; }
@@ -21,6 +25,8 @@ namespace api_server.OrgStructure
 		{
 			if (Name is { IsSet: true, Value: null }) yield return new ValidationResult("Name cannot be empty.", ["Name"]);
 			foreach (var r in OrgUnitText.Check(Name.IsSet ? Name.Value : null, Code.IsSet ? Code.Value : null, Location.IsSet ? Location.Value : null, nameRequired: false))
+				yield return r;
+			foreach (var r in OrgUnitText.CheckAddress(Street.IsSet ? Street.Value : null, City.IsSet ? City.Value : null, State.IsSet ? State.Value : null, Zip.IsSet ? Zip.Value : null))
 				yield return r;
 			if (LevelId is { IsSet: true } && LevelId.Value is < OrgUnitLevel.Corporate or > OrgUnitLevel.Branch)
 				yield return new ValidationResult("LevelId must be between 1 and 4.", ["LevelId"]);

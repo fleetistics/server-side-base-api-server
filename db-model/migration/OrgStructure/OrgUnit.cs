@@ -28,6 +28,13 @@ namespace db_model.OrgStructure
 		/// <summary>Free text such as "City, ST".</summary>
 		public string? Location { get; set; }
 
+		/// <summary>The level's own street address. With a <see cref="City"/> saved, <see cref="Location"/> holds "City, ST".</summary>
+		public string? Street { get; set; }
+		public string? City { get; set; }
+		/// <summary>Two letters, upper-case.</summary>
+		public string? State { get; set; }
+		public string? Zip { get; set; }
+
 		/// <summary>An inactive unit stays in the tree and its children are not changed. No database default: the service always sets it.</summary>
 		public bool IsActive { get; set; } = true;
 

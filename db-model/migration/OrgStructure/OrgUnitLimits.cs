@@ -6,5 +6,9 @@ namespace db_model.OrgStructure
 		public const int Name = 100;
 		public const int Code = 20;
 		public const int Location = 150;
+		public const int Street = 150;
+		public const int City = 80;
+		public const int State = 2;
+		public const int Zip = 10;
 	}
 }
