@@ -179,6 +179,7 @@ namespace api_server.Rideshare
 			var next = open.Where(r => r.StatusId == RideshareStatus.Reserved).GroupBy(r => r.CompanyAssetId).ToDictionary(g => g.Key, g => g.First());
 			var names = await JobContacts.NamesAsync(repository, next.Values.Select(n => n.DriverUserId), cancellationToken);
 			var down = await RideshareCommon.OutOfServiceAsync(repository, companyId, cancellationToken);
+			var boxes = await RideshareCommon.KeyBoxSerialsAsync(repository, list.Select(a => a.Id).ToList(), cancellationToken);
 
 			return new RideshareAssetListDto
 			{
@@ -193,6 +194,7 @@ namespace api_server.Rideshare
 						ParkingSpace = setting?.ParkingSpace, Version = setting == null ? null : WorkOrderRules.Version(setting.LatestUpdate),
 						IsOutOfService = down.Contains(a.Id), IsOut = out_.Contains(a.Id), Reservations = counts.GetValueOrDefault(a.Id),
 						NextStart = coming?.StartDate, NextDriver = coming == null ? null : names.GetValueOrDefault(coming.DriverUserId),
+						KeyBoxSerial = boxes.GetValueOrDefault(a.Id),
 					};
 				}).ToList(),
 			};

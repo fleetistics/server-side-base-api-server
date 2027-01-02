@@ -445,6 +445,9 @@ namespace main_database.Migrations
                     b.Property<short>("SourceId")
                         .HasColumnType("smallint");
 
+                    b.Property<int?>("SupportCaseId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("TargetLabel")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -474,6 +477,8 @@ namespace main_database.Migrations
                     b.HasIndex("RatingId");
 
                     b.HasIndex("SourceId");
+
+                    b.HasIndex("SupportCaseId");
 
                     b.HasIndex("UserId");
 
@@ -1513,6 +1518,47 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.Assets.AssetState", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("asset_state", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Operational"
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Out of Service"
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "End of Life"
+                        });
+                });
+
             modelBuilder.Entity("db_model.Assets.AssetStatus", b =>
                 {
                     b.Property<short>("Id")
@@ -1945,6 +1991,14 @@ namespace main_database.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<decimal?>("MonthlyLeasePayment")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("MonthlyPayment")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
@@ -1957,6 +2011,10 @@ namespace main_database.Migrations
 
                     b.Property<double?>("PayloadKg")
                         .HasColumnType("double precision");
+
+                    b.Property<string>("PhotoFileName")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<string>("Plate")
                         .HasMaxLength(15)
@@ -1985,6 +2043,9 @@ namespace main_database.Migrations
 
                     b.Property<double?>("StartingMeters")
                         .HasColumnType("double precision");
+
+                    b.Property<short?>("StateId")
+                        .HasColumnType("smallint");
 
                     b.Property<short>("StatusId")
                         .HasColumnType("smallint");
@@ -2096,6 +2157,8 @@ namespace main_database.Migrations
                     b.HasIndex("OwnershipId");
 
                     b.HasIndex("PrimaryMeterKindId");
+
+                    b.HasIndex("StateId");
 
                     b.HasIndex("StatusId");
 
@@ -15196,6 +15259,10 @@ namespace main_database.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("City")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<string>("Code")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -15227,6 +15294,18 @@ namespace main_database.Migrations
 
                     b.Property<int?>("ParentId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<string>("Street")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Zip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
 
                     b.HasKey("Id");
 
@@ -15498,6 +15577,81 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.Rideshare.RideshareBreakdownContact", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<short>("Position")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("WhenToCall")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("rideshare_breakdown_contact", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_rideshare_breakdown_contact_Position", "\"Position\" BETWEEN 1 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.Rideshare.RideshareBreakdownHelp", b =>
+                {
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("SavedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SavedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WhatToDo")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("CompanyId");
+
+                    b.HasIndex("SavedByUserId");
+
+                    b.ToTable("rideshare_breakdown_help", (string)null);
+                });
+
             modelBuilder.Entity("db_model.Rideshare.RideshareFile", b =>
                 {
                     b.Property<int>("Id")
@@ -15658,6 +15812,104 @@ namespace main_database.Migrations
                         {
                             t.HasCheckConstraint("CK_rideshare_issue_Kind", "\"KindId\" BETWEEN 1 AND 5");
                         });
+                });
+
+            modelBuilder.Entity("db_model.Rideshare.RideshareKeyBox", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<int?>("CompanyAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("RemovedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Serial")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("SerialKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyAssetId")
+                        .IsUnique()
+                        .HasFilter("\"CompanyAssetId\" IS NOT NULL");
+
+                    b.HasIndex("CompanyId", "SerialKey")
+                        .IsUnique()
+                        .HasFilter("\"RemovedDate\" IS NULL");
+
+                    b.ToTable("rideshare_key_box", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Rideshare.RideshareKeyBoxMove", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("FromAssetId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("KeyBoxId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("ToAssetId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ByUserId");
+
+                    b.HasIndex("FromAssetId");
+
+                    b.HasIndex("KeyBoxId");
+
+                    b.HasIndex("ToAssetId");
+
+                    b.HasIndex("CompanyId", "KeyBoxId");
+
+                    b.ToTable("rideshare_key_box_move", (string)null);
                 });
 
             modelBuilder.Entity("db_model.Rideshare.RideshareNotice", b =>
@@ -22579,6 +22831,11 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("db_model.SupportCases.SupportCase", null)
+                        .WithMany()
+                        .HasForeignKey("SupportCaseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("db_model.UserManagement.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -22839,6 +23096,11 @@ namespace main_database.Migrations
                     b.HasOne("db_model.Assets.AssetMeterKind", null)
                         .WithMany()
                         .HasForeignKey("PrimaryMeterKindId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.Assets.AssetState", null)
+                        .WithMany()
+                        .HasForeignKey("StateId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("db_model.Assets.AssetStatus", null)
@@ -26141,6 +26403,30 @@ namespace main_database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("db_model.Rideshare.RideshareBreakdownContact", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Rideshare.RideshareBreakdownHelp", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("SavedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.Rideshare.RideshareFile", b =>
                 {
                     b.HasOne("db_model.Rideshare.RideshareReservation", null)
@@ -26184,6 +26470,51 @@ namespace main_database.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Rideshare.RideshareKeyBox", b =>
+                {
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyAssetId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Rideshare.RideshareKeyBoxMove", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("FromAssetId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.Rideshare.RideshareKeyBox", null)
+                        .WithMany()
+                        .HasForeignKey("KeyBoxId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Assets.CompanyAsset", null)
+                        .WithMany()
+                        .HasForeignKey("ToAssetId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("db_model.Rideshare.RideshareNotice", b =>

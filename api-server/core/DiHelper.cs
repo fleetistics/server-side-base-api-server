@@ -269,6 +269,7 @@ namespace api_server.core
 				.AddScoped<api_server.Rideshare.IRideshareFilesService, api_server.Rideshare.RideshareFilesService>()
 				.AddScoped<api_server.Rideshare.IRideshareSettingsService, api_server.Rideshare.RideshareSettingsService>()
 				.AddScoped<api_server.Rideshare.RideshareDelivery>()
+				.AddScoped<api_server.Rideshare.IRideshareKeyBoxService, api_server.Rideshare.RideshareKeyBoxService>()
 				.AddScoped<api_server.CitizenManager.ICitizenCaseService, api_server.CitizenManager.CitizenCaseService>()
 				.AddScoped<api_server.CitizenManager.ICitizenFilesService, api_server.CitizenManager.CitizenFilesService>()
 				.AddScoped<api_server.CitizenManager.ICitizenReportFormService, api_server.CitizenManager.CitizenReportFormService>()

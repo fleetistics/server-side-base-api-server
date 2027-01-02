@@ -85,6 +85,11 @@ namespace api_server.Rideshare
 		public string EndLocal { get; set; } = default!;
 		public string TimeZoneId { get; set; } = default!;
 		public string? ParkingSpace { get; set; }
+		/// <summary>The serial of the asset's key box, while reserved or out.</summary>
+		public string? KeyBoxSerial { get; set; }
+		/// <summary>The company's breakdown help, while reserved or out; empty when none is saved.</summary>
+		public string? BreakdownWhatToDo { get; set; }
+		public List<RideshareBreakdownContactDto> BreakdownContacts { get; set; } = [];
 		/// <summary>Out of service by maintenance, by the asset's own status or by the rideshare setting: it cannot be checked out.</summary>
 		public bool IsOutOfService { get; set; }
 		public string? CreatedBy { get; set; }
@@ -209,6 +214,7 @@ namespace api_server.Rideshare
 		public DateTime? NextStart { get; set; }
 		public string? NextDriver { get; set; }
 		public int Reservations { get; set; }
+		public string? KeyBoxSerial { get; set; }
 	}
 
 	public sealed class RideshareAssetListDto
