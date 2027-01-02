@@ -45,35 +45,36 @@ namespace api_server.FleetManagement
 	public interface IServiceSchedulesService
 	{
 		/// <summary>Every schedule of the company's assets that are not Sold, unordered; with an asset, only its schedules.</summary>
-		Task<List<ServiceScheduleState>> StatesAsync(int companyId, int? assetId, CancellationToken cancellationToken);
+		Task<List<ServiceScheduleState>> StatesAsync(int companyId, int? userId, int? assetId, CancellationToken cancellationToken);
 
-		Task<ServiceSchedulePageDto> ListAsync(int companyId, ServiceScheduleQuery query, int page, int pageSize, CancellationToken cancellationToken);
+		Task<ServiceSchedulePageDto> ListAsync(int companyId, int userId, ServiceScheduleQuery query, int page, int pageSize, CancellationToken cancellationToken);
 
 		/// <summary>All matching rows, never cut off.</summary>
-		Task<ServiceScheduleExportDto> ExportAsync(int companyId, ServiceScheduleQuery query, CancellationToken cancellationToken);
+		Task<ServiceScheduleExportDto> ExportAsync(int companyId, int userId, ServiceScheduleQuery query, CancellationToken cancellationToken);
 
-		Task<ServiceScheduleResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<ServiceScheduleResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 
 		/// <summary>What Generate Order offers for one pending service.</summary>
-		Task<ServiceOrderOptionsResult> OrderOptionsAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<ServiceOrderOptionsResult> OrderOptionsAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 
 		Task<ServiceScheduleResult> CreateAsync(int companyId, int userId, ServiceScheduleCreateDto request, CancellationToken cancellationToken);
 
-		Task<ServiceScheduleResult> PatchAsync(int companyId, int id, ServiceSchedulePatchDto request, CancellationToken cancellationToken);
+		Task<ServiceScheduleResult> PatchAsync(int companyId, int userId, int id, ServiceSchedulePatchDto request, CancellationToken cancellationToken);
 	}
 
 	public sealed class ServiceSchedulesService : IServiceSchedulesService
 	{
-		public ServiceSchedulesService(IRepository repository, IFleetAssetsService fleetAssets, TimeProvider time)
+		public ServiceSchedulesService(IRepository repository, IFleetAssetsService fleetAssets, api_server.OrgAccess.IOrgAccessService access, TimeProvider time)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mFleetAssets = fleetAssets;
 			mTime = time;
 		}
 
-		public async Task<List<ServiceScheduleState>> StatesAsync(int companyId, int? assetId, CancellationToken cancellationToken)
+		public async Task<List<ServiceScheduleState>> StatesAsync(int companyId, int? userId, int? assetId, CancellationToken cancellationToken)
 		{
-			var schedules = mRepository.GetQueryable<FleetServiceSchedule>(s => s.CompanyId == companyId).AsNoTracking();
+			var schedules = (await SeenAsync(companyId, userId, cancellationToken)).AsNoTracking();
 			if (assetId != null) schedules = schedules.Where(s => s.CompanyAssetId == assetId);
 			var rows = await (from s in schedules
 				join a in mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking() on s.CompanyAssetId equals a.Id
@@ -95,9 +96,9 @@ namespace api_server.FleetManagement
 			}).ToList();
 		}
 
-		public async Task<ServiceSchedulePageDto> ListAsync(int companyId, ServiceScheduleQuery query, int page, int pageSize, CancellationToken cancellationToken)
+		public async Task<ServiceSchedulePageDto> ListAsync(int companyId, int userId, ServiceScheduleQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
-			var states = await StatesAsync(companyId, null, cancellationToken);
+			var states = await StatesAsync(companyId, userId, null, cancellationToken);
 			var matching = Matching(states, query).ToList();
 			var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
 			return new ServiceSchedulePageDto
@@ -109,8 +110,8 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<ServiceScheduleExportDto> ExportAsync(int companyId, ServiceScheduleQuery query, CancellationToken cancellationToken) =>
-			new() { Items = Matching(await StatesAsync(companyId, null, cancellationToken), query).Select(ToRow).ToList() };
+		public async Task<ServiceScheduleExportDto> ExportAsync(int companyId, int userId, ServiceScheduleQuery query, CancellationToken cancellationToken) =>
+			new() { Items = Matching(await StatesAsync(companyId, userId, null, cancellationToken), query).Select(ToRow).ToList() };
 
 		private static IEnumerable<ServiceScheduleState> Matching(List<ServiceScheduleState> states, ServiceScheduleQuery query)
 		{
@@ -168,9 +169,9 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<ServiceScheduleResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<ServiceScheduleResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var s = await mRepository.GetQueryable<FleetServiceSchedule>(s => s.Id == id && s.CompanyId == companyId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+			var s = await (await SeenAsync(companyId, userId, cancellationToken)).Where(s => s.Id == id).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (s == null) return new(ServiceScheduleOutcome.ServiceScheduleNotFound);
 			var assetCode = await mRepository.GetQueryable<CompanyAsset>(a => a.Id == s.CompanyAssetId).AsNoTracking().Select(a => a.AssetCode).SingleAsync(cancellationToken);
 			var order = await (from l in mRepository.GetQueryable<FleetWorkOrderService>(l => l.ScheduleId == id && l.IsOpen).AsNoTracking()
@@ -186,12 +187,12 @@ namespace api_server.FleetManagement
 			});
 		}
 
-		public async Task<ServiceOrderOptionsResult> OrderOptionsAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<ServiceOrderOptionsResult> OrderOptionsAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var assetId = await mRepository.GetQueryable<FleetServiceSchedule>(s => s.Id == id && s.CompanyId == companyId).AsNoTracking()
+			var assetId = await (await SeenAsync(companyId, userId, cancellationToken)).Where(s => s.Id == id).AsNoTracking()
 				.Select(s => (int?)s.CompanyAssetId).SingleOrDefaultAsync(cancellationToken);
 			if (assetId == null) return new(ServiceScheduleOutcome.ServiceScheduleNotFound);
-			var states = await StatesAsync(companyId, assetId, cancellationToken);
+			var states = await StatesAsync(companyId, userId, assetId, cancellationToken);
 			// None at all: the asset is Sold.
 			var chosen = states.SingleOrDefault(s => s.Schedule.Id == id);
 			if (chosen == null) return new(ServiceScheduleOutcome.AssetSold);
@@ -223,7 +224,8 @@ namespace api_server.FleetManagement
 		public async Task<ServiceScheduleResult> CreateAsync(int companyId, int userId, ServiceScheduleCreateDto request, CancellationToken cancellationToken)
 		{
 			if (request.AssetId is not { } assetId || assetId <= 0) return Invalid("AssetId", "Choose an asset.");
-			var status = await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId).AsNoTracking()
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var status = await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId)).AsNoTracking()
 				.Select(a => (short?)a.StatusId).SingleOrDefaultAsync(cancellationToken);
 			if (status == null) return new(ServiceScheduleOutcome.AssetNotFound);
 			if (status == AssetStatus.Sold) return new(ServiceScheduleOutcome.AssetSold);
@@ -251,15 +253,15 @@ namespace api_server.FleetManagement
 				await transaction.CommitAsync(cancellationToken);
 			});
 			db.ChangeTracker.Clear();
-			return await GetAsync(companyId, schedule.Id, cancellationToken);
+			return await GetAsync(companyId, userId, schedule.Id, cancellationToken);
 		}
 
-		public async Task<ServiceScheduleResult> PatchAsync(int companyId, int id, ServiceSchedulePatchDto request, CancellationToken cancellationToken)
+		public async Task<ServiceScheduleResult> PatchAsync(int companyId, int userId, int id, ServiceSchedulePatchDto request, CancellationToken cancellationToken)
 		{
 			if (string.IsNullOrWhiteSpace(request.Version)) return Invalid("Version", "Version is required and must be the Version of the schedule as loaded.");
 			var db = mRepository.DbContext;
 			db.ChangeTracker.Clear();
-			var s = await mRepository.GetQueryable<FleetServiceSchedule>(s => s.Id == id && s.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+			var s = await (await SeenAsync(companyId, userId, cancellationToken)).Where(s => s.Id == id).AsTracking().SingleOrDefaultAsync(cancellationToken);
 			if (s == null) return new(ServiceScheduleOutcome.ServiceScheduleNotFound);
 			if (WorkOrderRules.Version(s.LatestUpdate) != request.Version.Trim()) return new(ServiceScheduleOutcome.ServiceScheduleChanged);
 
@@ -301,7 +303,7 @@ namespace api_server.FleetManagement
 				return new(ServiceScheduleOutcome.ServiceScheduleChanged);
 			}
 			db.ChangeTracker.Clear();
-			return await GetAsync(companyId, id, cancellationToken);
+			return await GetAsync(companyId, userId, id, cancellationToken);
 		}
 
 		// Everything the window edits, without IsActive.
@@ -326,5 +328,14 @@ namespace api_server.FleetManagement
 		private readonly IRepository mRepository;
 		private readonly IFleetAssetsService mFleetAssets;
 		private readonly TimeProvider mTime;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
+
+		/// <summary>The schedules of the assets the person sees. Without a person (a background check) the whole company's.</summary>
+		private async Task<IQueryable<FleetServiceSchedule>> SeenAsync(int companyId, int? userId, CancellationToken cancellationToken)
+		{
+			var rows = mRepository.GetQueryable<FleetServiceSchedule>(s => s.CompanyId == companyId);
+			if (userId is not { } user) return rows;
+			return mAccess.Records(await mAccess.ReachAsync(companyId, user, cancellationToken), rows, s => (int?)s.CompanyAssetId);
+		}
 	}
 }

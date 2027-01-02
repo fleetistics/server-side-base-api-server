@@ -24,13 +24,14 @@ namespace api_server.FleetManagement
 	{
 		/// <summary>The body is the file itself; it is read only when the incident can take one more.</summary>
 		Task<IncidentFileResult> AddAsync(int companyId, int userId, int incidentId, Stream body, long? length, string? name, CancellationToken cancellationToken);
-		Task<IncidentFileResult> OpenAsync(int companyId, int incidentId, int fileId, CancellationToken cancellationToken);
+		Task<IncidentFileResult> OpenAsync(int companyId, int userId, int incidentId, int fileId, CancellationToken cancellationToken);
 	}
 
 	public sealed class IncidentFilesService : IIncidentFilesService
 	{
-		public IncidentFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, ILogger<IncidentFilesService> logger)
+		public IncidentFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, ILogger<IncidentFilesService> logger, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mStore = store;
 			mProcessor = processor;
@@ -41,7 +42,7 @@ namespace api_server.FleetManagement
 		public async Task<IncidentFileResult> AddAsync(int companyId, int userId, int incidentId, Stream body, long? length, string? name, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(IncidentFileOutcome.FileStorageUnavailable);
-			if (!await IncidentExistsAsync(companyId, incidentId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
+			if (!await IncidentExistsAsync(companyId, userId, incidentId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
 			// Asked here before anything is read, and again under the lock, which decides.
 			if (await CountAsync(incidentId, cancellationToken) >= IncidentLimits.Files) return new(IncidentFileOutcome.TooManyFiles);
 			if (length is <= 0 or > IncidentLimits.VideoBytes) return new(IncidentFileOutcome.FileRejected);
@@ -150,10 +151,10 @@ namespace api_server.FleetManagement
 			}
 		}
 
-		public async Task<IncidentFileResult> OpenAsync(int companyId, int incidentId, int fileId, CancellationToken cancellationToken)
+		public async Task<IncidentFileResult> OpenAsync(int companyId, int userId, int incidentId, int fileId, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(IncidentFileOutcome.FileStorageUnavailable);
-			if (!await IncidentExistsAsync(companyId, incidentId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
+			if (!await IncidentExistsAsync(companyId, userId, incidentId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
 			var file = await mRepository.GetQueryable<FleetIncidentFile>(f => f.Id == fileId && f.IncidentId == incidentId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (file == null) return new(IncidentFileOutcome.FileNotFound);
 			var stream = mStore.OpenRead(file.FileName);
@@ -188,8 +189,12 @@ namespace api_server.FleetManagement
 			}
 		}
 
-		private Task<bool> IncidentExistsAsync(int companyId, int incidentId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<FleetIncident>(i => i.Id == incidentId && i.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+		private async Task<bool> IncidentExistsAsync(int companyId, int userId, int incidentId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await IncidentReach.Seen(mAccess, reach, mRepository.GetQueryable<FleetIncident>(i => i.Id == incidentId && i.CompanyId == companyId)).AsNoTracking().AnyAsync(cancellationToken);
+		}
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 
 		private Task<int> CountAsync(int incidentId, CancellationToken cancellationToken) =>
 			mRepository.GetQueryable<FleetIncidentFile>(f => f.IncidentId == incidentId).AsNoTracking().CountAsync(cancellationToken);

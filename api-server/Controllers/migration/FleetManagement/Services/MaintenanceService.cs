@@ -15,13 +15,13 @@ namespace api_server.FleetManagement
 	/// <summary>Read models of Fleet ▸ Maintenance: the dashboard figures, the asset list and the report.</summary>
 	public interface IMaintenanceService
 	{
-		Task<MaintenanceDashboardDto> DashboardAsync(int companyId, CancellationToken cancellationToken);
+		Task<MaintenanceDashboardDto> DashboardAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>Every asset that is not Sold, by code.</summary>
-		Task<MaintenanceAssetsDto> AssetsAsync(int companyId, CancellationToken cancellationToken);
+		Task<MaintenanceAssetsDto> AssetsAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>The last 30 days against the 30 before, and twelve months of repair time.</summary>
-		Task<MaintenanceReportDto> ReportAsync(int companyId, CancellationToken cancellationToken);
+		Task<MaintenanceReportDto> ReportAsync(int companyId, int userId, CancellationToken cancellationToken);
 	}
 
 	public sealed class MaintenanceService : IMaintenanceService
@@ -29,8 +29,9 @@ namespace api_server.FleetManagement
 		public const int PeriodDays = 30;
 
 		public MaintenanceService(IRepository repository, IServiceSchedulesService schedules, IFleetAssetsService fleetAssets, ICompanySettingsService settings,
-			IOptions<FuelEconomyOptions> options, TimeProvider time)
+			IOptions<FuelEconomyOptions> options, api_server.OrgAccess.IOrgAccessService access, TimeProvider time)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSchedules = schedules;
 			mFleetAssets = fleetAssets;
@@ -39,11 +40,12 @@ namespace api_server.FleetManagement
 			mTime = time;
 		}
 
-		public async Task<MaintenanceDashboardDto> DashboardAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<MaintenanceDashboardDto> DashboardAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var pending = (await mSchedules.StatesAsync(companyId, null, cancellationToken)).Where(s => s.IsPending).ToList();
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var pending = (await mSchedules.StatesAsync(companyId, userId, null, cancellationToken)).Where(s => s.IsPending).ToList();
 			var today = CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _);
-			var orders = mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking();
+			var orders = Orders(reach);
 			var periods = mRepository.GetQueryable<FleetWorkOrderOutOfService>(p => p.EndDate == null).AsNoTracking();
 			return new MaintenanceDashboardDto
 			{
@@ -54,9 +56,10 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<MaintenanceAssetsDto> AssetsAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<MaintenanceAssetsDto> AssetsAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var assets = await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking()
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var assets = await Unsold(reach)
 				.Select(a => new { a.Id, a.AssetCode, a.AssetTypeId, a.Vin, a.Year, a.Make, a.Model, a.StatusId, a.ManualOdometerMeters, a.ManualEngineSeconds, a.MeterReadingDate })
 				.ToListAsync(cancellationToken);
 			var readings = await mFleetAssets.ReadDeviceMetersAsync(companyId, new DeviceMeterScope(ExcludeSold: true), cancellationToken);
@@ -75,7 +78,7 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<MaintenanceReportDto> ReportAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<MaintenanceReportDto> ReportAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var from = now.AddDays(-PeriodDays);
@@ -87,7 +90,8 @@ namespace api_server.FleetManagement
 				return new DateOnly(day.Year, day.Month, 1);
 			}
 
-			var orders = mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking();
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var orders = Orders(reach);
 			var repairs = await orders.Where(o => o.RepairTypeId == CorrectiveRepair || o.RepairTypeId == Emergency)
 				.Select(o => new RepairOrder(o.CompanyAssetId, o.StatusId, o.CreationDate, o.CompletedDate)).ToListAsync(cancellationToken);
 			var spans = await (from p in mRepository.GetQueryable<FleetWorkOrderOutOfService>(p => p.EndDate == null || p.EndDate > previousFrom).AsNoTracking()
@@ -98,7 +102,7 @@ namespace api_server.FleetManagement
 
 			var current = Figures(repairs, spans, firstOrder, from, now, now);
 			var previous = Figures(repairs, spans, firstOrder, previousFrom, from, now);
-			await CostAsync(companyId, [(current, from, now), (previous, previousFrom, from)], cancellationToken);
+			await CostAsync(reach, [(current, from, now), (previous, previousFrom, from)], cancellationToken);
 			return new MaintenanceReportDto { Current = current, Previous = previous, Trend = MaintenanceReportMath.Trend(repairs, MonthOf(now), MonthOf) };
 		}
 
@@ -117,10 +121,11 @@ namespace api_server.FleetManagement
 
 		// Cost per distance. The distance of an asset comes from the hourly odometer readings of the device it has now, and counts only with a reading
 		// in the lookback days before the period starts and one in the lookback days before it ends.
-		private async Task CostAsync(int companyId, (MaintenanceFiguresDto Figures, DateTime From, DateTime To)[] periods, CancellationToken cancellationToken)
+		private async Task CostAsync(api_server.OrgAccess.OrgReach reach, (MaintenanceFiguresDto Figures, DateTime From, DateTime To)[] periods, CancellationToken cancellationToken)
 		{
 			var lookback = TimeSpan.FromDays(mOptions.BaselineLookbackDays);
-			var assets = mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking();
+			var companyId = reach.CompanyId;
+			var assets = Unsold(reach);
 			var total = await assets.CountAsync(cancellationToken);
 			var windows = periods.Select(p => (From: HourOf(p.From), To: HourOf(p.To))).ToArray();
 			var since = windows.Min(w => w.From) - lookback;
@@ -182,5 +187,12 @@ namespace api_server.FleetManagement
 		private readonly ICompanySettingsService mSettings;
 		private readonly FuelEconomyOptions mOptions;
 		private readonly TimeProvider mTime;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
+
+		private IQueryable<FleetWorkOrder> Orders(api_server.OrgAccess.OrgReach reach) =>
+			WorkOrderReach.Seen(mAccess, reach, mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == reach.CompanyId)).AsNoTracking();
+
+		private IQueryable<CompanyAsset> Unsold(api_server.OrgAccess.OrgReach reach) =>
+			mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == reach.CompanyId && a.StatusId != AssetStatus.Sold)).AsNoTracking();
 	}
 }

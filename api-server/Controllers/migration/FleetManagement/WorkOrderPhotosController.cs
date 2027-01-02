@@ -42,7 +42,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
 		public async Task<IActionResult> GetWorkOrderPhoto([FromRoute] int id, [FromRoute] int photoId, CancellationToken cancellationToken)
 		{
-			var result = await mPhotos.OpenAsync(CompanyId, id, photoId, cancellationToken);
+			var result = await mPhotos.OpenAsync(CompanyId, UserId, id, photoId, cancellationToken);
 			if (result.Outcome != WorkOrderPhotoOutcome.Done) return Failure(result.Outcome);
 			Response.Headers["X-Content-Type-Options"] = "nosniff";
 			Response.Headers["Cache-Control"] = "private";
@@ -56,7 +56,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
 		public async Task<IActionResult> RemoveWorkOrderPhoto([FromRoute] int id, [FromRoute] int photoId, CancellationToken cancellationToken)
 		{
-			var result = await mPhotos.RemoveAsync(CompanyId, id, photoId, cancellationToken);
+			var result = await mPhotos.RemoveAsync(CompanyId, UserId, id, photoId, cancellationToken);
 			return result.Outcome == WorkOrderPhotoOutcome.Done ? NoContent() : Failure(result.Outcome);
 		}
 

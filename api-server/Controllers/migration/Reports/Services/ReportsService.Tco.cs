@@ -144,10 +144,10 @@ namespace api_server.Reports
 			return sum;
 		}
 
-		public async Task<ReportResult<TcoReportDto>> CostOfOwnershipAsync(int companyId, TcoQuery query, CancellationToken cancellationToken)
+		public async Task<ReportResult<TcoReportDto>> CostOfOwnershipAsync(int companyId, int userId, TcoQuery query, CancellationToken cancellationToken)
 		{
 			if (query.Figure is not (null or "distance" or "engine")) return Invalid<TcoReportDto>("Figure", "This report has no such filter.");
-			var framed = await FrameAsync(companyId, Period.Year, query.Search, query.From, query.To, cancellationToken);
+			var framed = await FrameAsync(companyId, userId, Period.Year, query.Search, query.From, query.To, cancellationToken);
 			if (framed.Outcome != ReportOutcome.Done) return new(framed.Outcome, Errors: framed.Errors);
 			var frame = framed.Value!;
 			var months = new List<DateOnly>();

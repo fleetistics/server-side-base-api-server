@@ -28,7 +28,7 @@ namespace api_server.Reports
 				orderby p.StartDate, p.Id
 				select new { p.Id, p.StartDate, OrderId = o.Id, o.Number, o.Title, o.PriorityId, AssetId = a.Id, a.AssetCode, a.Year, a.Make, a.Model, Type = t.Name, Assignee = u == null ? null : u.DisplayName }).ToListAsync(cancellationToken);
 			// The dashboard's own figure.
-			var assets = (await maintenance.DashboardAsync(frame.CompanyId, cancellationToken)).AssetsOutOfService;
+			var assets = (await maintenance.DashboardAsync(frame.CompanyId, frame.UserId, cancellationToken)).AssetsOutOfService;
 			int DaysOut(DateTime since) => Math.Max(0, frame.Today.DayNumber - frame.DayOf(since).DayNumber);
 			// Per asset an outage counts from its earliest open mark, as on the technicians' Out of Service report.
 			var perAsset = open.GroupBy(r => r.AssetId).Select(g => DaysOut(g.Min(r => r.StartDate))).ToList();
@@ -55,8 +55,8 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> MaintenanceStatusAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			var orders = await workOrders.OpenAsync(frame.CompanyId, cancellationToken);
-			var summary = await workOrders.SummaryAsync(frame.CompanyId, cancellationToken);
+			var orders = await workOrders.OpenAsync(frame.CompanyId, frame.UserId, cancellationToken);
+			var summary = await workOrders.SummaryAsync(frame.CompanyId, frame.UserId, cancellationToken);
 			var monthStart = AuditLogRules.StartOfDayUtc(new DateOnly(frame.Today.Year, frame.Today.Month, 1), frame.Zone);
 			var completedThisMonth = await FleetOrderReader.Completed(repository, frame.CompanyId, monthStart, AuditLogRules.StartOfDayUtc(frame.Today.AddDays(1), frame.Zone)).CountAsync(cancellationToken);
 			var ages = orders.Select(o => frame.Today.DayNumber - frame.DayOf(o.CreationDate).DayNumber).ToList();

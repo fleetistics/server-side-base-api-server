@@ -100,8 +100,8 @@ namespace api_server.MediaViewer
 
 		private async Task<Stream?> OpenAsync(MediaViewerRowDto row, CancellationToken cancellationToken) =>
 			row.Source == MediaViewerSource.Order
-				? (await photos.OpenAsync(CompanyId, row.ParentId, row.Id, cancellationToken)).Content
-				: (await incidentFiles.OpenAsync(CompanyId, row.ParentId, row.Id, cancellationToken)).Content;
+				? (await photos.OpenAsync(CompanyId, UserId, row.ParentId, row.Id, cancellationToken)).Content
+				: (await incidentFiles.OpenAsync(CompanyId, UserId, row.ParentId, row.Id, cancellationToken)).Content;
 
 		private static bool IsSource(string? source) => source is MediaViewerSource.Order or MediaViewerSource.Incident;
 

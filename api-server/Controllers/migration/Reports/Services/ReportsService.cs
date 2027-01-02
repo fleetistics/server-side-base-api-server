@@ -16,11 +16,11 @@ namespace api_server.Reports
 	public interface IReportsService
 	{
 		/// <summary>One page of 50 rows, or with <paramref name="all"/> every matching row for print, at most 2,000.</summary>
-		Task<ReportResult<ReportTableDto>> TableAsync(int companyId, string report, ReportQuery query, bool all, CancellationToken cancellationToken);
+		Task<ReportResult<ReportTableDto>> TableAsync(int companyId, int userId, string report, ReportQuery query, bool all, CancellationToken cancellationToken);
 		/// <summary>The whole filter as CSV, at most 10,000 rows.</summary>
-		Task<ReportResult<byte[]>> ExportAsync(int companyId, string report, ReportQuery query, CancellationToken cancellationToken);
+		Task<ReportResult<byte[]>> ExportAsync(int companyId, int userId, string report, ReportQuery query, CancellationToken cancellationToken);
 		/// <summary>Total Cost of Ownership by Month: every asset with a column per month, unpaged.</summary>
-		Task<ReportResult<TcoReportDto>> CostOfOwnershipAsync(int companyId, TcoQuery query, CancellationToken cancellationToken);
+		Task<ReportResult<TcoReportDto>> CostOfOwnershipAsync(int companyId, int userId, TcoQuery query, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -38,7 +38,7 @@ namespace api_server.Reports
 		private enum Period { None, Month, Year }
 
 		/// <summary>What a report is built for: the company, its zone and today, and the days of the period.</summary>
-		private sealed record Frame(int CompanyId, TimeZoneInfo Zone, DateOnly Today, DateOnly From, DateOnly To)
+		private sealed record Frame(int CompanyId, int UserId, TimeZoneInfo Zone, DateOnly Today, DateOnly From, DateOnly To)
 		{
 			public DateTime Start => AuditLogRules.StartOfDayUtc(From, Zone);
 			public DateTime Before => AuditLogRules.StartOfDayUtc(To.AddDays(1), Zone);
@@ -59,16 +59,16 @@ namespace api_server.Reports
 
 		private sealed record Built(Frame Frame, Period Period, ReportTable Table);
 
-		private async Task<ReportResult<Built>> BuildAsync(int companyId, string report, ReportQuery query, CancellationToken cancellationToken)
+		private async Task<ReportResult<Built>> BuildAsync(int companyId, int userId, string report, ReportQuery query, CancellationToken cancellationToken)
 		{
 			if (!Reports.TryGetValue(report, out var definition)) return new(ReportOutcome.ReportNotFound);
-			var framed = await FrameAsync(companyId, definition.Period, query.Search, query.From, query.To, cancellationToken);
+			var framed = await FrameAsync(companyId, userId, definition.Period, query.Search, query.From, query.To, cancellationToken);
 			if (framed.Outcome != ReportOutcome.Done) return new(framed.Outcome, Errors: framed.Errors);
 			return new(ReportOutcome.Done, new Built(framed.Value!, definition.Period, await definition.Build(framed.Value!, cancellationToken)));
 		}
 
 		/// <summary>The company's zone and today, and the days asked for, checked: at most 12 months.</summary>
-		private async Task<ReportResult<Frame>> FrameAsync(int companyId, Period period, string? search, DateOnly? fromDay, DateOnly? toDay, CancellationToken cancellationToken)
+		private async Task<ReportResult<Frame>> FrameAsync(int companyId, int userId, Period period, string? search, DateOnly? fromDay, DateOnly? toDay, CancellationToken cancellationToken)
 		{
 			if (search?.Trim().Length > SearchMax) return Invalid<Frame>("Search", $"Search for at most {SearchMax} characters.");
 			var zone = AuditLogRules.ZoneOf(await settings.GetTimeZoneIdAsync(companyId, cancellationToken));
@@ -87,15 +87,15 @@ namespace api_server.Reports
 				if (from > to) return Invalid<Frame>("From", "The first day is after the last.");
 				if (to >= from.AddMonths(12)) return Invalid<Frame>("To", "Choose at most 12 months.");
 			}
-			return new(ReportOutcome.Done, new Frame(companyId, zone, today, from, to));
+			return new(ReportOutcome.Done, new Frame(companyId, userId, zone, today, from, to));
 		}
 
 		private static ReportResult<T> Invalid<T>(string field, string message) => new(ReportOutcome.Invalid, Errors: new() { [field] = [message] });
 
-		public async Task<ReportResult<ReportTableDto>> TableAsync(int companyId, string report, ReportQuery query, bool all, CancellationToken cancellationToken)
+		public async Task<ReportResult<ReportTableDto>> TableAsync(int companyId, int userId, string report, ReportQuery query, bool all, CancellationToken cancellationToken)
 		{
 			if (query.Page is < 1 or > 10_000) return Invalid<ReportTableDto>("Page", "Page must be between 1 and 10000.");
-			var built = await BuildAsync(companyId, report, query, cancellationToken);
+			var built = await BuildAsync(companyId, userId, report, query, cancellationToken);
 			if (built.Outcome != ReportOutcome.Done) return new(built.Outcome, Errors: built.Errors);
 			var (frame, period, table) = built.Value!;
 			if (!table.Knows(query.Filter)) return Invalid<ReportTableDto>("Filter", "This report has no such filter.");
@@ -111,9 +111,9 @@ namespace api_server.Reports
 			});
 		}
 
-		public async Task<ReportResult<byte[]>> ExportAsync(int companyId, string report, ReportQuery query, CancellationToken cancellationToken)
+		public async Task<ReportResult<byte[]>> ExportAsync(int companyId, int userId, string report, ReportQuery query, CancellationToken cancellationToken)
 		{
-			var built = await BuildAsync(companyId, report, query, cancellationToken);
+			var built = await BuildAsync(companyId, userId, report, query, cancellationToken);
 			if (built.Outcome != ReportOutcome.Done) return new(built.Outcome, Errors: built.Errors);
 			if (!built.Value!.Table.Knows(query.Filter)) return Invalid<byte[]>("Filter", "This report has no such filter.");
 			var lines = built.Value.Table.Matching(query.Search, query.Sort, query.Descending, query.Filter);

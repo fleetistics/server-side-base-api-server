@@ -34,8 +34,9 @@ namespace api_server.FleetManagement
 
 	public sealed class IncidentSharesService : IIncidentSharesService
 	{
-		public IncidentSharesService(IRepository repository, INotificationSender sender, IOptions<JoinOptions> portal, TimeProvider time, ILogger<IncidentSharesService> logger)
+		public IncidentSharesService(IRepository repository, INotificationSender sender, IOptions<JoinOptions> portal, TimeProvider time, ILogger<IncidentSharesService> logger, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSender = sender;
 			mPortal = portal.Value;
@@ -114,7 +115,8 @@ namespace api_server.FleetManagement
 
 		public async Task<IncidentShareOutcome> ShareAsync(int companyId, int userId, int incidentId, IncidentShareCreateDto request, string? portalOrigin, CancellationToken cancellationToken)
 		{
-			var incident = await mRepository.GetQueryable<FleetIncident>(i => i.Id == incidentId && i.CompanyId == companyId).AsNoTracking()
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var incident = await IncidentReach.Seen(mAccess, reach, mRepository.GetQueryable<FleetIncident>(i => i.Id == incidentId && i.CompanyId == companyId)).AsNoTracking()
 				.Select(i => new { i.Code, i.TypeId, i.SeverityId }).SingleOrDefaultAsync(cancellationToken);
 			if (incident == null) return IncidentShareOutcome.IncidentNotFound;
 
@@ -177,6 +179,7 @@ namespace api_server.FleetManagement
 		}
 
 		private readonly IRepository mRepository;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly INotificationSender mSender;
 		private readonly JoinOptions mPortal;
 		private readonly TimeProvider mTime;

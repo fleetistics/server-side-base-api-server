@@ -26,9 +26,9 @@ namespace api_server.FleetManagement
 
 	public interface IIncidentsService
 	{
-		Task<IncidentPageDto> ListAsync(int companyId, IncidentQuery query, int page, int pageSize, CancellationToken cancellationToken);
-		Task<IncidentSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
-		Task<IncidentResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<IncidentPageDto> ListAsync(int companyId, int userId, IncidentQuery query, int page, int pageSize, CancellationToken cancellationToken);
+		Task<IncidentSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<IncidentResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<IncidentResult> CreateAsync(int companyId, int userId, IncidentCreateDto request, CancellationToken cancellationToken);
 		Task<IncidentResult> PatchAsync(int companyId, int userId, int id, IncidentPatchDto request, CancellationToken cancellationToken);
 	}
@@ -37,8 +37,9 @@ namespace api_server.FleetManagement
 	public sealed class IncidentsService : IIncidentsService
 	{
 		public IncidentsService(IRepository repository, IIncidentSharesService shares, IOrgAssignmentsService assignments, ICompanySettingsService settings,
-			TimeProvider time, ILogger<IncidentsService> logger)
+			api_server.OrgAccess.IOrgAccessService access, TimeProvider time, ILogger<IncidentsService> logger)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mShares = shares;
 			mAssignments = assignments;
@@ -69,7 +70,8 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		private IQueryable<FleetIncident> Records(int companyId) => mRepository.GetQueryable<FleetIncident>(i => i.CompanyId == companyId).AsNoTracking();
+		private IQueryable<FleetIncident> Records(api_server.OrgAccess.OrgReach reach) =>
+			IncidentReach.Seen(mAccess, reach, mRepository.GetQueryable<FleetIncident>(i => i.CompanyId == reach.CompanyId)).AsNoTracking();
 
 		private IQueryable<Joined> Incidents(IQueryable<FleetIncident> incidents) =>
 			from i in incidents
@@ -79,11 +81,11 @@ namespace api_server.FleetManagement
 			from u in drivers.DefaultIfEmpty()
 			select new Joined { Incident = i, AssetCode = a == null ? null : a.AssetCode, DriverName = u == null ? null : u.DisplayName };
 
-		public async Task<IncidentPageDto> ListAsync(int companyId, IncidentQuery query, int page, int pageSize, CancellationToken cancellationToken)
+		public async Task<IncidentPageDto> ListAsync(int companyId, int userId, IncidentQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
 			await mShares.RefreshAsync(companyId, null, cancellationToken);
 
-			var records = Records(companyId);
+			var records = Records(await mAccess.ReachAsync(companyId, userId, cancellationToken));
 			if (query.Show != null) records = Shown(records, query.Show, await TodayAsync(companyId, cancellationToken));
 			var rows = Incidents(records);
 			if (query.TypeId is { } type) rows = rows.Where(r => r.Incident.TypeId == type);
@@ -149,10 +151,10 @@ namespace api_server.FleetManagement
 					.ThenByDescending(r => r.Incident.Id);
 		}
 
-		public async Task<IncidentSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<IncidentSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
-			var records = Records(companyId);
+			var records = Records(await mAccess.ReachAsync(companyId, userId, cancellationToken));
 			var types = await records.GroupBy(i => i.TypeId).Select(g => new { TypeId = g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
 			return new IncidentSummaryDto
 			{
@@ -166,10 +168,10 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<IncidentResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<IncidentResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
 			await mShares.RefreshAsync(companyId, id, cancellationToken);
-			var row = await Incidents(Records(companyId)).Where(r => r.Incident.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var row = await Incidents(Records(await mAccess.ReachAsync(companyId, userId, cancellationToken))).Where(r => r.Incident.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return new(IncidentOutcome.IncidentNotFound);
 			var i = row.Incident;
 
@@ -206,8 +208,9 @@ namespace api_server.FleetManagement
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
 			if (request.IncidentDate!.Value > today) return new(IncidentOutcome.DateInFuture);
-			if (request.AssetId is { } assetId && !await AssetExistsAsync(companyId, assetId, cancellationToken)) return new(IncidentOutcome.AssetNotFound);
-			if (request.DriverUserId is { } driver && !await mAssignments.IsActiveMemberAsync(companyId, driver, cancellationToken)) return new(IncidentOutcome.DriverNotMember);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (request.AssetId is { } assetId && !await AssetExistsAsync(reach, assetId, cancellationToken)) return new(IncidentOutcome.AssetNotFound);
+			if (request.DriverUserId is { } driver && !await IsDriverAsync(reach, driver, cancellationToken)) return new(IncidentOutcome.DriverNotMember);
 
 			var id = 0;
 			await InTransactionAsync(async () =>
@@ -249,7 +252,7 @@ namespace api_server.FleetManagement
 				return IncidentOutcome.Done;
 			}, cancellationToken);
 			mLogger.LogInformation("Incident {IncidentId} of company {CompanyId} was reported", id, companyId);
-			return await GetAsync(companyId, id, cancellationToken);
+			return await GetAsync(companyId, userId, id, cancellationToken);
 		}
 
 		public async Task<IncidentResult> PatchAsync(int companyId, int userId, int id, IncidentPatchDto request, CancellationToken cancellationToken)
@@ -264,12 +267,13 @@ namespace api_server.FleetManagement
 				mRepository.DbContext.ChangeTracker.Clear();
 				return new(IncidentOutcome.IncidentChanged);
 			}
-			return outcome == IncidentOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : new(outcome);
+			return outcome == IncidentOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : new(outcome);
 		}
 
 		private async Task<IncidentOutcome> PatchCoreAsync(int companyId, int userId, int id, IncidentPatchDto r, CancellationToken cancellationToken)
 		{
-			var i = await mRepository.GetQueryable<FleetIncident>(x => x.Id == id && x.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var i = await IncidentReach.Seen(mAccess, reach, mRepository.GetQueryable<FleetIncident>(x => x.Id == id && x.CompanyId == companyId)).AsTracking().SingleOrDefaultAsync(cancellationToken);
 			if (i == null) return IncidentOutcome.IncidentNotFound;
 			if (WorkOrderRules.Version(i.LatestUpdate) != r.Version!.Trim()) return IncidentOutcome.IncidentChanged;
 			var statusBefore = i.StatusId;
@@ -282,13 +286,13 @@ namespace api_server.FleetManagement
 			}
 			if (r.AssetId.IsSet && r.AssetId.Value != i.CompanyAssetId)
 			{
-				if (r.AssetId.Value is { } assetId && !await AssetExistsAsync(companyId, assetId, cancellationToken)) return IncidentOutcome.AssetNotFound;
+				if (r.AssetId.Value is { } assetId && !await AssetExistsAsync(reach, assetId, cancellationToken)) return IncidentOutcome.AssetNotFound;
 				i.CompanyAssetId = r.AssetId.Value;
 			}
 			// Checked only when it changes, so an old incident of someone who left stays editable.
 			if (r.DriverUserId.IsSet && r.DriverUserId.Value != i.DriverUserId)
 			{
-				if (r.DriverUserId.Value is { } driver && !await mAssignments.IsActiveMemberAsync(companyId, driver, cancellationToken)) return IncidentOutcome.DriverNotMember;
+				if (r.DriverUserId.Value is { } driver && !await IsDriverAsync(reach, driver, cancellationToken)) return IncidentOutcome.DriverNotMember;
 				i.DriverUserId = r.DriverUserId.Value;
 			}
 			if (r.TypeId.IsSet) i.TypeId = r.TypeId.Value;
@@ -357,8 +361,12 @@ namespace api_server.FleetManagement
 		}
 
 		// Any asset of the company, a sold one included: an incident may be recorded after the sale.
-		private Task<bool> AssetExistsAsync(int companyId, int assetId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<CompanyAsset>(a => a.Id == assetId && a.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+		private Task<bool> AssetExistsAsync(api_server.OrgAccess.OrgReach reach, int assetId, CancellationToken cancellationToken) =>
+			mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.Id == assetId && a.CompanyId == reach.CompanyId)).AsNoTracking().AnyAsync(cancellationToken);
+
+		/// <summary>An active member the caller's level has.</summary>
+		private async Task<bool> IsDriverAsync(api_server.OrgAccess.OrgReach reach, int userId, CancellationToken cancellationToken) =>
+			await mAssignments.IsActiveMemberAsync(reach.CompanyId, userId, cancellationToken) && await mAccess.SeesPersonAsync(reach, userId, cancellationToken);
 
 		private async Task<DateOnly> TodayAsync(int companyId, CancellationToken cancellationToken)
 		{
@@ -373,6 +381,7 @@ namespace api_server.FleetManagement
 		private readonly IRepository mRepository;
 		private readonly IIncidentSharesService mShares;
 		private readonly IOrgAssignmentsService mAssignments;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly ICompanySettingsService mSettings;
 		private readonly TimeProvider mTime;
 		private readonly ILogger<IncidentsService> mLogger;

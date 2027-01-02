@@ -9,7 +9,7 @@ namespace api_server.FleetManagement
 	public interface IFuelImportService
 	{
 		/// <summary>Reads the rows and says what an import would do. Writes nothing.</summary>
-		Task<FuelImportResultDto> CheckAsync(int companyId, FuelImportDto request, CancellationToken cancellationToken);
+		Task<FuelImportResultDto> CheckAsync(int companyId, int userId, FuelImportDto request, CancellationToken cancellationToken);
 		/// <summary>Adds the good rows. Repeats are looked for under the company's lock, so two imports of one file give one set.</summary>
 		Task<FuelImportResultDto> ImportAsync(int companyId, int userId, FuelImportDto request, CancellationToken cancellationToken);
 	}
@@ -17,8 +17,9 @@ namespace api_server.FleetManagement
 	/// <summary>Import of a fuel card provider's file. Rows and request bodies are never logged.</summary>
 	public sealed class FuelImportService : IFuelImportService
 	{
-		public FuelImportService(IRepository repository, ICompanySettingsService settings, TimeProvider time, ILogger<FuelImportService> logger)
+		public FuelImportService(IRepository repository, ICompanySettingsService settings, TimeProvider time, ILogger<FuelImportService> logger, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSettings = settings;
 			mTime = time;
@@ -33,8 +34,8 @@ namespace api_server.FleetManagement
 
 		private sealed record Plan(FuelImportResultDto Result, List<(FuelParsedRow Row, int? AssetId)> Good);
 
-		public async Task<FuelImportResultDto> CheckAsync(int companyId, FuelImportDto request, CancellationToken cancellationToken) =>
-			(await PlanAsync(companyId, request, cancellationToken)).Result;
+		public async Task<FuelImportResultDto> CheckAsync(int companyId, int userId, FuelImportDto request, CancellationToken cancellationToken) =>
+			(await PlanAsync(await mAccess.ReachAsync(companyId, userId, cancellationToken), request, cancellationToken)).Result;
 
 		public async Task<FuelImportResultDto> ImportAsync(int companyId, int userId, FuelImportDto request, CancellationToken cancellationToken)
 		{
@@ -51,7 +52,7 @@ namespace api_server.FleetManagement
 					ON CONFLICT ("CompanyId") DO UPDATE SET "LastNumber" = fleet_fuel_transaction_counter."LastNumber"
 					RETURNING "LastNumber" AS "Value"
 					""").ToListAsync(cancellationToken)).Single();
-				plan = await PlanAsync(companyId, request, cancellationToken);
+				plan = await PlanAsync(await mAccess.ReachAsync(companyId, userId, cancellationToken), request, cancellationToken);
 				if (plan.Good.Count == 0) return;
 				var now = mTime.GetUtcNow().UtcDateTime;
 				// Added as one range: one by one, 5000 rows took ten times as long.
@@ -83,8 +84,9 @@ namespace api_server.FleetManagement
 			return text.Length > CompanyAssetLimits.AssetCode ? text[..CompanyAssetLimits.AssetCode] : text;
 		}
 
-		private async Task<Plan> PlanAsync(int companyId, FuelImportDto request, CancellationToken cancellationToken)
+		private async Task<Plan> PlanAsync(api_server.OrgAccess.OrgReach reach, FuelImportDto request, CancellationToken cancellationToken)
 		{
+			var companyId = reach.CompanyId;
 			var zone = AuditLogs.AuditLogRules.ZoneOf(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken));
 			var now = mTime.GetUtcNow().UtcDateTime;
 			var gallons = request.VolumeUnit == "gal";
@@ -93,7 +95,8 @@ namespace api_server.FleetManagement
 
 			// The registry compares codes without regard to case (the column's collation).
 			var codes = readable.Where(r => r.AssetCell is { Length: <= CompanyAssetLimits.AssetCode }).Select(r => r.AssetCell!).Distinct().ToList();
-			var assets = (await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && codes.Contains(a.AssetCode)).AsNoTracking()
+			// An asset outside the caller's level is unknown to the file.
+			var assets = (await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && codes.Contains(a.AssetCode))).AsNoTracking()
 				.Select(a => new { a.Id, a.AssetCode }).ToListAsync(cancellationToken)).ToDictionary(a => a.AssetCode, a => (a.Id, a.AssetCode), StringComparer.OrdinalIgnoreCase);
 
 			var numbers = readable.Where(r => r.ProviderNumber != null).Select(r => r.ProviderNumber!).Distinct().ToList();
@@ -167,6 +170,7 @@ namespace api_server.FleetManagement
 		private readonly IRepository mRepository;
 		private readonly ICompanySettingsService mSettings;
 		private readonly TimeProvider mTime;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly ILogger<FuelImportService> mLogger;
 	}
 }

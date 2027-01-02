@@ -188,7 +188,15 @@ namespace api_server.ScheduledReports
 					await RetryAsync(repository, run, until, "File storage is not available.", cancellationToken);
 					return;
 				}
-				var report = await services.GetRequiredService<IReportCsvService>().BuildAsync(run.CompanyId, run.ReportId, run.FromDate, run.ToDate, cancellationToken);
+				// The file holds what the schedule's responsible person sees today.
+				var owner = await repository.GetQueryable<ReportSchedule>(s => s.Id == run.ScheduleId && s.CompanyId == run.CompanyId).AsNoTracking()
+					.Select(s => (int?)s.ResponsibleUserId).FirstOrDefaultAsync(cancellationToken);
+				if (owner is not { } ownerId)
+				{
+					await FailAsync(repository, run, until, "The report could not be made.", cancellationToken);
+					return;
+				}
+				var report = await services.GetRequiredService<IReportCsvService>().BuildAsync(run.CompanyId, ownerId, run.ReportId, run.FromDate, run.ToDate, cancellationToken);
 				if (report.Content.LongLength > ScheduledReportLimits.FileBytes)
 				{
 					await FailAsync(repository, run, until, "The report is larger than 50 MB.", cancellationToken);

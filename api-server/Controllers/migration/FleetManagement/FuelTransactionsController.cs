@@ -28,7 +28,7 @@ namespace api_server.FleetManagement
 		{
 			var size = Math.Clamp(pageSize, 1, db_model.FleetManagement.FuelTransactionLimits.PageSize);
 			var query = new FuelTransactionQuery(from, to, dispositionId, search, sort, descending);
-			return Ok(await mTransactions.ListAsync(CompanyId, query, Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mTransactions.ListAsync(CompanyId, UserId, query, Math.Max(page, 1), size, cancellationToken));
 		}
 
 		/// <summary>All transactions matching the same filters and sort.</summary>
@@ -37,7 +37,7 @@ namespace api_server.FleetManagement
 		public async Task<IActionResult> ExportFuelTransactions([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] short? dispositionId, [FromQuery] string? search,
 			[FromQuery] string? sort, [FromQuery] bool descending, CancellationToken cancellationToken)
 		{
-			return Ok(await mTransactions.ExportAsync(CompanyId, new FuelTransactionQuery(from, to, dispositionId, search, sort, descending), cancellationToken));
+			return Ok(await mTransactions.ExportAsync(CompanyId, UserId, new FuelTransactionQuery(from, to, dispositionId, search, sort, descending), cancellationToken));
 		}
 
 		/// <summary>The card spending of the days from and to (both required, at most 366), optionally of one branch ("none" = assets without one).</summary>
@@ -53,14 +53,14 @@ namespace api_server.FleetManagement
 			if (to is not { } end || end < start || end > last) return Invalid("To", "Enter a date from the first day to 2100.");
 			if (end.DayNumber - start.DayNumber >= 366) return Invalid("To", "Choose at most 366 days.");
 			if (!FleetFuelService.TryParseBranch(branch, out var onlyNoBranch, out var branchId)) return Invalid("Branch", "The branch is not valid.");
-			return Ok(await mTransactions.SummaryAsync(CompanyId, start, end, onlyNoBranch, branchId, cancellationToken));
+			return Ok(await mTransactions.SummaryAsync(CompanyId, UserId, start, end, onlyNoBranch, branchId, cancellationToken));
 		}
 
 		[HttpGet("/api/fleet/fuel-transactions/{id:int}")]
 		[ProducesResponseType(typeof(FuelTransactionDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetFuelTransaction([FromRoute] int id, CancellationToken cancellationToken) =>
-			Answer(await mTransactions.GetAsync(CompanyId, id, cancellationToken));
+			Answer(await mTransactions.GetAsync(CompanyId, UserId, id, cancellationToken));
 
 		[HttpPatch("/api/fleet/fuel-transactions/{id:int}")]
 		[ProducesResponseType(typeof(FuelTransactionDto), StatusCodes.Status200OK)]
@@ -76,7 +76,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(FuelImportResultDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> CheckFuelImport([FromBody] FuelImportDto body, CancellationToken cancellationToken) =>
-			Ok(await mImport.CheckAsync(CompanyId, body, cancellationToken));
+			Ok(await mImport.CheckAsync(CompanyId, UserId, body, cancellationToken));
 
 		/// <summary>Adds the good rows. Needs an Idempotency-Key.</summary>
 		[HttpPost("/api/fleet/fuel-transactions/import")]

@@ -15,27 +15,27 @@ namespace api_server.Reports
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetReport([FromRoute] string report, [FromQuery] ReportQuery query, CancellationToken cancellationToken) =>
-			Answer(await reports.TableAsync(CompanyId, report, query, false, cancellationToken), Ok);
+			Answer(await reports.TableAsync(CompanyId, UserId, report, query, false, cancellationToken), Ok);
 
 		[HttpGet(Route + "/all")]
 		[ProducesResponseType(typeof(ReportTableDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetReportRows([FromRoute] string report, [FromQuery] ReportQuery query, CancellationToken cancellationToken) =>
-			Answer(await reports.TableAsync(CompanyId, report, query, true, cancellationToken), Ok);
+			Answer(await reports.TableAsync(CompanyId, UserId, report, query, true, cancellationToken), Ok);
 
 		[HttpGet(Route + "/export")]
 		[ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> ExportReport([FromRoute] string report, [FromQuery] ReportQuery query, CancellationToken cancellationToken) =>
-			Answer(await reports.ExportAsync(CompanyId, report, query, cancellationToken), csv => File(csv, "text/csv; charset=utf-8", $"{report}.csv"));
+			Answer(await reports.ExportAsync(CompanyId, UserId, report, query, cancellationToken), csv => File(csv, "text/csv; charset=utf-8", $"{report}.csv"));
 
 		[HttpGet("/api/reports/cost-of-ownership/monthly")]
 		[ProducesResponseType(typeof(TcoReportDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> GetCostOfOwnership([FromQuery] TcoQuery query, CancellationToken cancellationToken) =>
-			Answer(await reports.CostOfOwnershipAsync(CompanyId, query, cancellationToken), Ok);
+			Answer(await reports.CostOfOwnershipAsync(CompanyId, UserId, query, cancellationToken), Ok);
 
 		private IActionResult Answer<T>(ReportResult<T> result, Func<T, IActionResult> done) => result.Outcome switch
 		{

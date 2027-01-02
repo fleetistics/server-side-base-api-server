@@ -24,14 +24,15 @@ namespace api_server.FleetManagement
 	public interface IWorkOrderPhotosService
 	{
 		Task<WorkOrderPhotoResult> AddAsync(int companyId, int userId, int orderId, IFormFile file, CancellationToken cancellationToken);
-		Task<WorkOrderPhotoResult> OpenAsync(int companyId, int orderId, int photoId, CancellationToken cancellationToken);
-		Task<WorkOrderPhotoResult> RemoveAsync(int companyId, int orderId, int photoId, CancellationToken cancellationToken);
+		Task<WorkOrderPhotoResult> OpenAsync(int companyId, int userId, int orderId, int photoId, CancellationToken cancellationToken);
+		Task<WorkOrderPhotoResult> RemoveAsync(int companyId, int userId, int orderId, int photoId, CancellationToken cancellationToken);
 	}
 
 	public sealed class WorkOrderPhotosService : IWorkOrderPhotosService
 	{
-		public WorkOrderPhotosService(IRepository repository, IWorkOrderPhotoStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, ILogger<WorkOrderPhotosService> logger)
+		public WorkOrderPhotosService(IRepository repository, IWorkOrderPhotoStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, ILogger<WorkOrderPhotosService> logger, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mStore = store;
 			mProcessor = processor;
@@ -42,7 +43,7 @@ namespace api_server.FleetManagement
 		public async Task<WorkOrderPhotoResult> AddAsync(int companyId, int userId, int orderId, IFormFile file, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(WorkOrderPhotoOutcome.PhotoStorageUnavailable);
-			if (!await OrderExistsAsync(companyId, orderId, cancellationToken)) return new(WorkOrderPhotoOutcome.WorkOrderNotFound);
+			if (!await OrderExistsAsync(companyId, userId, orderId, cancellationToken)) return new(WorkOrderPhotoOutcome.WorkOrderNotFound);
 			// Asked here to save the work, and again under the lock, which decides.
 			if (await CountAsync(orderId, cancellationToken) >= WorkOrderLimits.Photos) return new(WorkOrderPhotoOutcome.TooManyPhotos);
 			if (file.Length <= 0 || file.Length > WorkOrderLimits.PhotoBytes) return new(WorkOrderPhotoOutcome.PhotoRejected);
@@ -131,10 +132,10 @@ namespace api_server.FleetManagement
 			}
 		}
 
-		public async Task<WorkOrderPhotoResult> OpenAsync(int companyId, int orderId, int photoId, CancellationToken cancellationToken)
+		public async Task<WorkOrderPhotoResult> OpenAsync(int companyId, int userId, int orderId, int photoId, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(WorkOrderPhotoOutcome.PhotoStorageUnavailable);
-			if (!await OrderExistsAsync(companyId, orderId, cancellationToken)) return new(WorkOrderPhotoOutcome.WorkOrderNotFound);
+			if (!await OrderExistsAsync(companyId, userId, orderId, cancellationToken)) return new(WorkOrderPhotoOutcome.WorkOrderNotFound);
 			var fileName = await mRepository.GetQueryable<FleetWorkOrderPhoto>(p => p.Id == photoId && p.WorkOrderId == orderId).AsNoTracking()
 				.Select(p => p.FileName).SingleOrDefaultAsync(cancellationToken);
 			if (fileName == null) return new(WorkOrderPhotoOutcome.PhotoNotFound);
@@ -142,10 +143,10 @@ namespace api_server.FleetManagement
 			return stream == null ? new(WorkOrderPhotoOutcome.PhotoFileMissing) : new(WorkOrderPhotoOutcome.Done, Content: stream);
 		}
 
-		public async Task<WorkOrderPhotoResult> RemoveAsync(int companyId, int orderId, int photoId, CancellationToken cancellationToken)
+		public async Task<WorkOrderPhotoResult> RemoveAsync(int companyId, int userId, int orderId, int photoId, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(WorkOrderPhotoOutcome.PhotoStorageUnavailable);
-			if (!await OrderExistsAsync(companyId, orderId, cancellationToken)) return new(WorkOrderPhotoOutcome.WorkOrderNotFound);
+			if (!await OrderExistsAsync(companyId, userId, orderId, cancellationToken)) return new(WorkOrderPhotoOutcome.WorkOrderNotFound);
 			var row = await mRepository.GetQueryable<FleetWorkOrderPhoto>(p => p.Id == photoId && p.WorkOrderId == orderId).SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return new(WorkOrderPhotoOutcome.PhotoNotFound);
 			// The row first: what is left if the file cannot go is a file nobody can reach.
@@ -171,8 +172,12 @@ namespace api_server.FleetManagement
 			}
 		}
 
-		private Task<bool> OrderExistsAsync(int companyId, int orderId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<FleetWorkOrder>(o => o.Id == orderId && o.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+		private async Task<bool> OrderExistsAsync(int companyId, int userId, int orderId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await WorkOrderReach.Seen(mAccess, reach, mRepository.GetQueryable<FleetWorkOrder>(o => o.Id == orderId && o.CompanyId == companyId)).AsNoTracking().AnyAsync(cancellationToken);
+		}
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 
 		private Task<int> CountAsync(int orderId, CancellationToken cancellationToken) =>
 			mRepository.GetQueryable<FleetWorkOrderPhoto>(p => p.WorkOrderId == orderId).AsNoTracking().CountAsync(cancellationToken);
