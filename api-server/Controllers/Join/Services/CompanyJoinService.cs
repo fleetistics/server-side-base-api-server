@@ -59,7 +59,8 @@ namespace api_server.Controllers.Join.Services
 
 		Task<IReadOnlyList<JoinRequestRowDto>> ListRequestsAsync(int companyId, CancellationToken cancellationToken);
 
-		Task<JoinOutcome> ApproveAsync(int companyId, int adminUserId, int requestId, CancellationToken cancellationToken);
+		/// <summary>Without a choice the person gets the role and group of the invitation.</summary>
+		Task<JoinOutcome> ApproveAsync(int companyId, int adminUserId, int requestId, CancellationToken cancellationToken, ApproveJoinRequestDto? choice = null);
 
 		Task<JoinOutcome> DenyAsync(int companyId, int adminUserId, int requestId, CancellationToken cancellationToken);
 	}
@@ -123,7 +124,7 @@ namespace api_server.Controllers.Join.Services
 				Message = NullIfBlank(request.Message),
 				StatusId = UserJoinInvitationStatus.Active,
 				CreationDate = now,
-				ExpirationDate = now.AddDays(InviteDays()),
+				ExpirationDate = now.AddDays(request.ValidDays ?? InviteDays()),
 				LatestUpdate = now,
 			};
 			mRepository.Create(invitation);
@@ -250,7 +251,7 @@ namespace api_server.Controllers.Join.Services
 			}).ToList();
 		}
 
-		public async Task<JoinOutcome> ApproveAsync(int companyId, int adminUserId, int requestId, CancellationToken cancellationToken)
+		public async Task<JoinOutcome> ApproveAsync(int companyId, int adminUserId, int requestId, CancellationToken cancellationToken, ApproveJoinRequestDto? choice = null)
 		{
 			var request = await mRepository.GetQueryable<UserJoinRequest>(r => r.Id == requestId && r.CompanyId == companyId).SingleOrDefaultAsync(cancellationToken);
 			if (request == null) return JoinOutcome.NotFound;
@@ -258,7 +259,13 @@ namespace api_server.Controllers.Join.Services
 			if (request.UserId == adminUserId) return JoinOutcome.SelfNotAllowed;
 
 			var invitation = await mRepository.GetQueryable<UserJoinInvitation>(i => i.Id == request.UserJoinInvitationId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-			var grant = await JoinMembership.GrantAsync(mRepository, companyId, request.UserId, invitation?.PermissionRoleId, invitation?.GroupId, cancellationToken);
+			if (choice?.PermissionRoleId is int roleId && !await mRepository.GetQueryable<PermissionRole>(r => r.Id == roleId && (r.CompanyId == null || r.CompanyId == companyId)).AnyAsync(cancellationToken))
+				return JoinOutcome.RoleNotAllowed;
+			if (choice?.GroupId is int groupId && !await mRepository.GetQueryable<UserGroup>(g => g.Id == groupId && g.CompanyId == companyId).AnyAsync(cancellationToken))
+				return JoinOutcome.GroupNotAllowed;
+
+			var group = choice?.WithoutGroup == true ? null : choice?.GroupId ?? invitation?.GroupId;
+			var grant = await JoinMembership.GrantAsync(mRepository, companyId, request.UserId, choice?.PermissionRoleId ?? invitation?.PermissionRoleId, group, cancellationToken);
 			if (grant == MembershipGrant.NoRole) return JoinOutcome.NoRole;
 			if (grant == MembershipGrant.Blocked) return JoinOutcome.MemberBlocked;
 
