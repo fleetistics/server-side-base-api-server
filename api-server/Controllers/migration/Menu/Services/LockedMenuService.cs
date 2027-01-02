@@ -17,7 +17,7 @@ namespace api_server.LockedMenus
 	/// What the company's menu offers and the caller's role does not: the items the company may have (level, hidden items and switched-off modules taken
 	/// out) without those of the caller's own menu. Display only; it grants and denies nothing.
 	/// </summary>
-	public sealed class LockedMenuService(IRepository repository, IMenuService menu, IMapIconPortalOwner owners, IConfiguration configuration) : ILockedMenuService
+	public sealed class LockedMenuService(IRepository repository, IMenuService menu, IMapIconPortalOwner owners, IConfiguration configuration, IServiceAccess services) : ILockedMenuService
 	{
 		public async Task<List<LockedMenuItemDto>> ListAsync(int userId, int companyId, CancellationToken cancellationToken)
 		{
@@ -32,7 +32,7 @@ namespace api_server.LockedMenus
 			IEnumerable<MenuItemDto> offered = MenuTreeBuilder.Build(items, all, scope.Pages);
 			if (!owners.IsPortalOwner(userId))
 			{
-				var off = (await CompanyModuleStates.LatestAsync(repository, companyId, cancellationToken)).Where(e => !e.IsOn).Select(e => e.ModuleKey).ToHashSet();
+				var off = await services.HiddenAsync(companyId, cancellationToken);
 				if (off.Count > 0) offered = ModuleMenuFilter.Without(offered, ModuleList.All.Where(m => off.Contains(m.Key)));
 			}
 
