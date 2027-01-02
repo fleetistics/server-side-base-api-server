@@ -200,7 +200,9 @@ namespace api_server.Controllers.Contacts.Services
 			var link = isOwn ? null : await FindVisibleCompanyLinkAsync(ownerCompanyId, userId, companyId, cancellationToken);
 			if (!isOwn && link == null) return ContactResult<ContactCompanyDto>.NotFound();
 
-			var error = await ValidateCompanyAsync(ownerCompanyId, request, isOwn, cancellationToken);
+			// A stored account manager who has left the company stays: membership is asked only of a new choice.
+			var manager = await mRepository.GetQueryable<CompanyInfo>(i => i.CompanyId == companyId).AsNoTracking().Select(i => i.AccountManagerUserId).SingleOrDefaultAsync(cancellationToken);
+			var error = await ValidateCompanyAsync(ownerCompanyId, request, isOwn, cancellationToken, manager);
 			if (error != null) return ContactResult<ContactCompanyDto>.Invalid(error);
 			// Archived is final.
 			if (!isOwn && await mRepository.GetQueryable<Company>(c => c.Id == companyId && c.StatusId == CompanyStatus.Archived).AnyAsync(cancellationToken))
@@ -742,14 +744,14 @@ namespace api_server.Controllers.Contacts.Services
 			};
 		}
 
-		private async Task<string?> ValidateCompanyAsync(int ownerCompanyId, SaveContactCompanyDto request, bool isOwn, CancellationToken cancellationToken)
+		private async Task<string?> ValidateCompanyAsync(int ownerCompanyId, SaveContactCompanyDto request, bool isOwn, CancellationToken cancellationToken, int? storedManagerId = null)
 		{
 			if (!isOwn && string.IsNullOrWhiteSpace(request.Name)) return "Enter the company name.";
 			if (!isOwn && request.TypeId is short t && (t == CompanyType.Internal || !await mRepository.GetQueryable<CompanyType>(x => x.Id == t).AnyAsync(cancellationToken))) return "Unknown company type.";
 			if (!isOwn && request.StatusId is short s && s != CompanyStatus.Active && s != CompanyStatus.Suspended && s != CompanyStatus.Archived) return "Unknown company status.";
 			if (request.PaymentTermId is short p && !await mRepository.GetQueryable<PaymentTerm>(x => x.Id == p).AnyAsync(cancellationToken)) return "Unknown payment terms.";
 			if (request.LeadSourceId is short l && !await mRepository.GetQueryable<LeadSource>(x => x.Id == l).AnyAsync(cancellationToken)) return "Unknown lead source.";
-			if (request.AccountManagerUserId is int m && !(await MemberIdsAsync(ownerCompanyId, cancellationToken)).Contains(m)) return "The account manager must be a member of your company.";
+			if (request.AccountManagerUserId is int m && m != storedManagerId && !(await MemberIdsAsync(ownerCompanyId, cancellationToken)).Contains(m)) return "The account manager must be a member of your company.";
 			if (request.Employees is < 0 || request.FleetVehicles is < 0) return "Counts cannot be negative.";
 			if (request.AnnualRevenue is < 0) return "Annual revenue cannot be negative.";
 			if (request.Locations != null)
