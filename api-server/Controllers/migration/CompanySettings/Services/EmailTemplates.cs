@@ -83,7 +83,9 @@ namespace api_server.CompanySettings
 				"number" => Plain(number),
 				_ => m.Value,
 			});
-			return new(Plain(Filled(row.Subject)), Filled(row.Text), replyTo);
+			// A part made only of fields without a value would be blank, and the email could not be made: the standard one is used for it.
+			static string? UnlessBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+			return new(UnlessBlank(Plain(Filled(row.Subject))), UnlessBlank(Filled(row.Text)), replyTo);
 		}
 	}
 }

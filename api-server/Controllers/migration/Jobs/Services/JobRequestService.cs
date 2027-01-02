@@ -370,7 +370,8 @@ namespace api_server.Jobs
 					SiteLabel = record.SiteLabel, Street = record.Street, City = record.City, State = record.State, Zip = record.Zip, Item = record.Item,
 					Scope = JobText.Cut(JobText.Clean(scope), JobLimits.Scope), AssigneeUserId = assignee,
 					PlannedDate = kind == JobKind.CompanyTask ? request.PlannedDate : null, PlannedTime = kind == JobKind.CompanyTask ? request.PlannedTime : null,
-					DurationMinutes = await JobDefaults.VisitMinutesAsync(repository, companyId, cancellationToken), RequestId = id, CreatedByUserId = userId, CreationDate = now,
+					DurationMinutes = kind == JobKind.Customer ? await JobDefaults.VisitMinutesAsync(repository, companyId, cancellationToken) : JobLimits.DefaultMinutes,
+					RequestId = id, CreatedByUserId = userId, CreationDate = now,
 				};
 				repository.Create(job);
 				await repository.SaveAsync(cancellationToken);
