@@ -24,6 +24,12 @@ namespace api_server.CompanyModules
 			new("roadside", ["/roadside", "/roadside/events", "/roadside/log", "/roadside/settings"]),
 		];
 
+		/// <summary>The name shown to people, as on the Connections page.</summary>
+		public static string NameOf(string key) => key switch
+		{
+			"ai-agent" => "AI Agent", "citizen-manager" => "Citizen Manager", "fleet" => "Fleet Maintenance", "form-builder" => "Form Builder", "fuel-cards" => "Fuel Cards", "inventory" => "Inventory", "kiosk" => "Time Clock", "rideshare" => "Rideshare", "roadside" => "Roadside", _ => key,
+		};
+
 		public static PortalModule? Find(string key) => All.FirstOrDefault(m => m.Key == key);
 	}
 }

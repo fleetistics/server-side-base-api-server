@@ -14,7 +14,7 @@ namespace api_server.RoleGuards
 	}
 
 	/// <summary>The menu a role of the company sees, built as the own menu is. Display only; it grants and denies nothing.</summary>
-	public sealed class MenuPreviewService(IRepository repository, IMapIconPortalOwner owners) : IMenuPreviewService
+	public sealed class MenuPreviewService(IRepository repository, IMapIconPortalOwner owners, IServiceAccess services) : IMenuPreviewService
 	{
 		public async Task<MenuPreviewDto?> GetAsync(int userId, int companyId, int roleId, CancellationToken cancellationToken)
 		{
@@ -33,7 +33,7 @@ namespace api_server.RoleGuards
 			var items = MenuTreeBuilder.Build(scope.VisibleItems, grants, scope.Pages).AsEnumerable();
 			if (!owners.IsPortalOwner(userId))
 			{
-				var off = (await CompanyModuleStates.LatestAsync(repository, companyId, cancellationToken)).Where(e => !e.IsOn).Select(e => e.ModuleKey).ToHashSet();
+				var off = await services.HiddenAsync(companyId, cancellationToken);
 				if (off.Count > 0) items = ModuleMenuFilter.Without(items, ModuleList.All.Where(m => off.Contains(m.Key)));
 			}
 			preview.Items = items.ToList();

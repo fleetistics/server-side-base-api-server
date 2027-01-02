@@ -1,4 +1,5 @@
-﻿using api_server.CompanySettings;
+﻿using api_server.CompanyModules;
+using api_server.CompanySettings;
 using db_model.AccountManagement;
 using db_model.BillingManagement;
 using db_model.Companies;
@@ -252,6 +253,7 @@ namespace api_server.BillingManagement
 					order.PurchaseOrderNumber = poNumber;
 					mRepository.Create(order);
 					await mRepository.SaveAsync(cancellationToken);
+					await ServiceOrders.LinkAsync(mRepository, order, userId, now, cancellationToken);
 					orderId = order.Id;
 				}
 				await transaction.CommitAsync(cancellationToken);
@@ -316,6 +318,7 @@ namespace api_server.BillingManagement
 						claimed = false;
 						return;
 					}
+					await ServiceOrders.LinkAsync(mRepository, order, userId, now, cancellationToken);
 					await transaction.CommitAsync(cancellationToken);
 					orderId = order.Id;
 				});
@@ -348,6 +351,7 @@ namespace api_server.BillingManagement
 				});
 			}
 			await mRepository.SaveAsync(cancellationToken);
+			await ServiceOrders.LinkAsync(mRepository, order, userId, now, cancellationToken);
 			return order;
 		}
 
