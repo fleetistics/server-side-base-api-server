@@ -16,6 +16,8 @@ namespace api_server.BillingManagement
 		public string? BuyerContactName { get; set; }
 		public string? BuyerContactEmail { get; set; }
 		public required decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public required decimal Subtotal { get; set; }
 		public required decimal DiscountPercent { get; set; }
 		public required decimal DiscountAmount { get; set; }

@@ -11,6 +11,8 @@ namespace api_server.BillingManagement
 		public string? BuyerContactEmail { get; set; }
 		/// <summary>Percent copied when the order was made.</summary>
 		public required decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public required decimal Subtotal { get; set; }
 		public required decimal DiscountPercent { get; set; }
 		public required decimal DiscountAmount { get; set; }

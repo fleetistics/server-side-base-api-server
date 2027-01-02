@@ -78,8 +78,8 @@ namespace api_server.Jobs
 			await repository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && a.CompanyId == buyerCompanyId && a.TaxExempt).AsNoTracking().AnyAsync(cancellationToken);
 
 		/// <summary>The tax rate a new quote of this buyer copies.</summary>
-		private async Task<decimal> RateAsync(int companyId, int buyerCompanyId, CancellationToken cancellationToken) =>
-			await IsExemptAsync(companyId, buyerCompanyId, cancellationToken) ? 0m : (await BillingTaxReader.ReadAsync(repository, companyId, cancellationToken)).Rate;
+		private async Task<(decimal Rate, bool TaxLater)> RateAsync(int companyId, int buyerCompanyId, CancellationToken cancellationToken) =>
+			await InvoiceTaxes.QuoteRateAsync(repository, companyId, await IsExemptAsync(companyId, buyerCompanyId, cancellationToken), cancellationToken);
 
 		private sealed class Row
 		{
@@ -186,7 +186,8 @@ namespace api_server.Jobs
 			var exempt = contactUserId is int contact
 				&& (await JobContacts.FindAsync(repository, companyId, userId, contact, cancellationToken))?.CompanyId is int buyer
 				&& await IsExemptAsync(companyId, buyer, cancellationToken);
-			return new JobQuoteSettingsDto { TaxRate = exempt ? 0m : rate, IsTaxRateSet = isSet, IsExempt = exempt, Today = await TodayAsync(companyId, cancellationToken) };
+			var started = await InvoiceTaxes.StartedAsync(repository, companyId, cancellationToken);
+			return new JobQuoteSettingsDto { TaxLater = started && !exempt, TaxRate = exempt || started ? 0m : rate, IsTaxRateSet = isSet, IsExempt = exempt, Today = await TodayAsync(companyId, cancellationToken) };
 		}
 
 		public async Task<List<JobQuoteJobDto>> JobsAsync(int companyId, int userId, int contactUserId, CancellationToken cancellationToken)
@@ -251,7 +252,7 @@ namespace api_server.Jobs
 				ContactUserId = contactId, ContactName = names.GetValueOrDefault(contactId) ?? "", CompanyName = row.CompanyName, Phone = phone, Email = email,
 				JobId = row.Job?.Id, JobNumber = row.Job?.Number, JobTitle = row.Job?.Title, JobStepId = row.Job?.StepId, JobHasLines = jobHasLines,
 				RequestId = requestNumber == null ? null : row.Info.RequestId, RequestNumber = requestNumber, IssueDate = d.IssueDate, ExpiryDate = d.ExpiryDate!.Value, Today = today,
-				SellerName = seller, TaxRate = d.TaxRate, Subtotal = d.Subtotal, TaxAmount = d.TaxAmount, Total = d.Total, CustomerNotes = d.CustomerNote, InternalNotes = d.InternalNote,
+				SellerName = seller, TaxLater = d.TaxLater, TaxRate = d.TaxRate, Subtotal = d.Subtotal, TaxAmount = d.TaxAmount, Total = d.Total, CustomerNotes = d.CustomerNote, InternalNotes = d.InternalNote,
 				Lines = lines.Select(l => new JobQuoteLineDto { ProductId = l.ProductId, Sku = l.Sku, Text = l.Name, Description = l.Description, Quantity = l.Quantity, UnitPrice = l.UnitPrice, Amount = l.LineAmount }).ToList(),
 				History = events.Select(e => new JobHistoryDto { TypeId = e.TypeId, Date = e.Date, By = names.GetValueOrDefault(e.UserId), Note = e.Note }).ToList(),
 				Version = DocumentRules.VersionOf(d.LatestUpdate),
@@ -356,14 +357,14 @@ namespace api_server.Jobs
 
 		/// <summary>A new draft with its number, info and first history entry. Call inside a transaction.</summary>
 		private async Task<BillingDocument> AddAsync(int companyId, int userId, int buyerCompanyId, int contactUserId, int? jobId, int? requestId, string title, string? item,
-			DateOnly issueDate, DateOnly expiryDate, decimal rate, string? customerNote, string? internalNote, List<BillingDocumentLine> lines, string? eventNote,
+			DateOnly issueDate, DateOnly expiryDate, (decimal Rate, bool TaxLater) tax, string? customerNote, string? internalNote, List<BillingDocumentLine> lines, string? eventNote,
 			CancellationToken cancellationToken)
 		{
 			var doc = new BillingDocument
 			{
 				SellerCompanyId = companyId, DocumentTypeId = BillingDocumentType.Quote, ContextId = BillingDocumentContext.Job, SourceId = jobId,
 				Number = await numbers.NextAsync(companyId, BillingDocumentType.Quote, issueDate.Year, cancellationToken), StatusId = BillingDocumentStatus.Draft,
-				BuyerCompanyId = buyerCompanyId, BuyerContactUserId = contactUserId, IssueDate = issueDate, ExpiryDate = expiryDate, TaxRate = rate,
+				BuyerCompanyId = buyerCompanyId, BuyerContactUserId = contactUserId, IssueDate = issueDate, ExpiryDate = expiryDate, TaxRate = tax.Rate, TaxLater = tax.TaxLater,
 				CustomerNote = customerNote, InternalNote = internalNote, CreatedByUserId = userId, CreationDate = Now, Lines = lines,
 			};
 			Total(doc, lines);
@@ -499,7 +500,7 @@ namespace api_server.Jobs
 				// A new buyer company copies the rate again; an edit that keeps the company keeps the rate.
 				if (form.BuyerCompanyId != doc.BuyerCompanyId)
 				{
-					doc.TaxRate = await RateAsync(companyId, form.BuyerCompanyId, cancellationToken);
+					(doc.TaxRate, doc.TaxLater) = await RateAsync(companyId, form.BuyerCompanyId, cancellationToken);
 					doc.BuyerCompanyId = form.BuyerCompanyId;
 				}
 				doc.BuyerContactUserId = form.ContactUserId;

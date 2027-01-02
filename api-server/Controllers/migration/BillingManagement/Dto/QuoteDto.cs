@@ -6,6 +6,8 @@ namespace api_server.BillingManagement
 		public required string SellerName { get; set; }
 		/// <summary>The percent copied from the seller's taxRate setting when the quote was created.</summary>
 		public required decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public required decimal Subtotal { get; set; }
 		public required decimal TaxAmount { get; set; }
 		public string? CustomerNotes { get; set; }

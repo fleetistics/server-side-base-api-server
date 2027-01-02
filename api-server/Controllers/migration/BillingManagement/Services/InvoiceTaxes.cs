@@ -31,6 +31,13 @@ namespace api_server.BillingManagement
 		public static Task<bool> StartedAsync(IRepository repository, int companyId, CancellationToken cancellationToken) =>
 			repository.GetQueryable<BillingTaxSettings>(s => s.CompanyId == companyId && s.StartedAt != null).AnyAsync(cancellationToken);
 
+		/// <summary>The rate a quote or order copies. A company on state rules shows no tax there: it is added on the invoice, and an exempt buyer is told nothing.</summary>
+		public static async Task<(decimal Rate, bool TaxLater)> QuoteRateAsync(IRepository repository, int companyId, bool exempt, CancellationToken cancellationToken)
+		{
+			if (await StartedAsync(repository, companyId, cancellationToken)) return (0m, !exempt);
+			return (exempt ? 0m : (await BillingTaxReader.ReadAsync(repository, companyId, cancellationToken)).Rate, false);
+		}
+
 		public static Task<BillingInvoiceTax?> RowAsync(IRepository repository, int documentId, CancellationToken cancellationToken) =>
 			repository.GetQueryable<BillingInvoiceTax>(t => t.DocumentId == documentId).FirstOrDefaultAsync(cancellationToken);
 
@@ -96,6 +103,39 @@ namespace api_server.BillingManagement
 				Lines = LinesOf(row), IsApplied = row.ReasonId == BillingTaxReason.None, NeedsState = row.ReasonId == BillingTaxReason.StateUnknown && row.ChoiceId == BillingTaxChoice.Automatic,
 				State = row.State, ChosenState = row.ChosenState, ChosenPlace = row.ChosenPlace, Notes = notes,
 			};
+		}
+
+		/// <summary>
+		/// What an invoice with a tax row charged for one product, tax included. Net, state tax and local tax are each spread over the lines (and shipping) by
+		/// running totals, so the parts of all lines add up to the invoice's figures.
+		/// </summary>
+		public static async Task<decimal> ChargedAsync(IRepository repository, BillingDocument invoice, BillingInvoiceTax row, IEnumerable<BillingDocumentLine> invoiceLines, int? productId,
+			CancellationToken cancellationToken)
+		{
+			var lines = invoiceLines.Where(l => !l.IsRecurring).OrderBy(l => l.Position).ToList();
+			var items = await ItemsAsync(repository, lines, cancellationToken);
+			var discount = invoice.DiscountPercent ?? 0m;
+			var net = lines.Select(l => l.LineAmount * (100m - discount) / 100m).ToList();
+			// The local tax is on less than the line where a part of an item's price is left out.
+			var local = net.Select((n, i) => Math.Max(0m, n - (row.State == "FL" && !items[i].IsService
+				? items[i].Quantity * Math.Max(0m, items[i].UnitPrice * (100m - discount) / 100m - BillingTaxLimits.FloridaLocalCap) : 0m))).ToList();
+			var shipping = invoice.ShippingCost ?? 0m;
+
+			decimal Part(List<decimal> weights, decimal amount, decimal extra)
+			{
+				var all = weights.Sum() + extra;
+				if (all == 0m) return 0m;
+				decimal upTo = 0m, sum = 0m;
+				for (var i = 0; i < lines.Count; i++)
+				{
+					var start = upTo;
+					upTo += weights[i];
+					if (lines[i].ProductId == productId) sum += DocumentRules.Round2(amount * upTo / all) - DocumentRules.Round2(amount * start / all);
+				}
+				return sum;
+			}
+
+			return Part(net, invoice.Subtotal - (invoice.DiscountAmount ?? 0m), 0m) + Part(net, row.StateAmount, shipping) + Part(local, row.LocalAmount, shipping);
 		}
 
 		private static async Task ReadRatesAsync(IRepository repository, Config config, BillingDocument document, BillingInvoiceTax row, CancellationToken cancellationToken)

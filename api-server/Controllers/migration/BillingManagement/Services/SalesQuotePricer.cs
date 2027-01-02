@@ -19,6 +19,7 @@ namespace api_server.BillingManagement
 		public List<SalesPricedLine> Lines { get; } = [];
 		public DocumentRules.DocumentTotals Totals { get; set; }
 		public decimal TaxRate { get; set; }
+		public bool TaxLater { get; set; }
 		public decimal Credit { get; set; }
 		public decimal CreditLeft { get; set; }
 		public decimal Due => Totals.Total - Credit;
@@ -46,7 +47,7 @@ namespace api_server.BillingManagement
 			Lines.Select(p => new SalesSnapshotLine(p.Line.ProductId!.Value, p.Line.Sku, p.Sales.PartNumber, p.Line.Name, p.Line.Description, p.Line.Unit, p.Sales.SectionName, (int)p.Line.Quantity, p.Line.UnitPrice,
 				p.Sales.ListPrice, p.Line.LineAmount, p.Line.IsRecurring, p.Sales.Taxable, p.Sales.TierFromQty, p.Sales.IsManualPrice, p.Sales.Reduction, p.Sales.DeliveryId, p.Sales.StartDays)).ToList(),
 			Totals.Subtotal, TaxRate, Totals.TaxAmount, Totals.Total, Credit, Due, Totals.RecurringMonthly, PaymentTermName, QuoteRules.Normalize(input.ShipToAddress), QuoteRules.Normalize(input.CustomerNotes),
-			issueDate, input.ExpiryDate!.Value, Code, Terms?.Id ?? 0, Terms?.Title ?? "", Terms?.Version ?? "", Terms?.Sha256 ?? "", AccessFeeNote);
+			issueDate, input.ExpiryDate!.Value, Code, Terms?.Id ?? 0, Terms?.Title ?? "", Terms?.Version ?? "", Terms?.Sha256 ?? "", AccessFeeNote, TaxLater);
 	}
 
 	public interface ISalesQuotePricer
@@ -176,7 +177,7 @@ namespace api_server.BillingManagement
 					}));
 			}
 
-			result.TaxRate = account.TaxExempt ? 0m : (await BillingTaxReader.ReadAsync(mRepository, sellerId, cancellationToken)).Rate;
+			(result.TaxRate, result.TaxLater) = await InvoiceTaxes.QuoteRateAsync(mRepository, sellerId, account.TaxExempt, cancellationToken);
 			result.Totals = SalesRules.Totals(result.Lines.Select(p => new SalesRules.MoneyLine(p.Line.LineAmount, p.Line.IsRecurring, p.Sales.Taxable, p.Line.Unit)).ToList(), result.TaxRate);
 			result.CreditLeft = await mDiscounts.CreditLeftAsync(sellerId, buyerId, documentId, cancellationToken);
 			result.Credit = input.UseCredit ? Math.Max(0m, Math.Min(result.CreditLeft, result.Totals.Total)) : 0m;

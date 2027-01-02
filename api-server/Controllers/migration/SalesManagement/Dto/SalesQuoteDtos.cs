@@ -71,6 +71,8 @@ namespace api_server.SalesManagement
 		public DateOnly Today { get; set; }
 		/// <summary>Percent; 0 for a tax-exempt customer.</summary>
 		public decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public bool IsTaxRateSet { get; set; }
 		public bool IsExempt { get; set; }
 		/// <summary>The customer's people in the caller's Contacts.</summary>
@@ -103,6 +105,8 @@ namespace api_server.SalesManagement
 		public DateOnly Today { get; set; }
 		public string SellerName { get; set; } = default!;
 		public decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public decimal Subtotal { get; set; }
 		public decimal TaxAmount { get; set; }
 		public decimal Total { get; set; }

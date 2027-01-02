@@ -121,6 +121,8 @@ namespace api_server.BillingManagement
 		public required List<SalesLineDto> Lines { get; set; }
 		public required decimal Subtotal { get; set; }
 		public required decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public required decimal TaxAmount { get; set; }
 		public required decimal Total { get; set; }
 		public required decimal Credit { get; set; }
@@ -201,6 +203,8 @@ namespace api_server.BillingManagement
 		public required DateOnly Today { get; set; }
 		public required string TimeZoneId { get; set; }
 		public required decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public required bool TaxRateIsSet { get; set; }
 		public required List<SalesPaymentTermDto> PaymentTerms { get; set; }
 	}
@@ -329,6 +333,8 @@ namespace api_server.BillingManagement
 		public required List<SalesLineDto> Lines { get; set; }
 		public required decimal Subtotal { get; set; }
 		public required decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public required decimal TaxAmount { get; set; }
 		public required decimal Total { get; set; }
 		public required decimal Credit { get; set; }

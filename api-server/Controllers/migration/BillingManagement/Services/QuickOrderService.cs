@@ -92,11 +92,10 @@ namespace api_server.BillingManagement
 			var tierInfos = tiers.Select(t => new DocumentRules.TierInfo(t.Id, t.PricingUnitId, t.FromQty, t.ToQty, t.RetailPrice)).ToList();
 			if (!DocumentRules.UnitUsable(tierInfos, request.PricingUnitId))
 				return OrderResult<QuickOrderResultDto>.Fail(OrderOutcome.Invalid, new Dictionary<string, string[]> { ["PricingUnitId"] = ["Choose a pricing unit that the product has tiers for."] });
-			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, sellerId, cancellationToken);
 			var zone = await mSettings.GetTimeZoneIdAsync(sellerId, cancellationToken);
 			var now = mTime.GetUtcNow();
 			var today = CompanyToday.In(zone, now, out _);
-			var taxRate = book.TaxExempt ? 0m : rate;
+			var (taxRate, taxLater) = await InvoiceTaxes.QuoteRateAsync(mRepository, sellerId, book.TaxExempt, cancellationToken);
 			var price = DocumentRules.TierPrice(product.Price, tierInfos, request.Quantity, request.PricingUnitId);
 			var amount = DocumentRules.LineAmount(request.Quantity, price);
 			var recurring = DocumentRules.IsRecurringLine(product.IsRecurring, product.Unit);
@@ -132,7 +131,7 @@ namespace api_server.BillingManagement
 				var quote = new BillingDocument
 				{
 					SellerCompanyId = sellerId, DocumentTypeId = BillingDocumentType.Quote, ContextId = BillingDocumentContext.Platform, Number = number, StatusId = BillingDocumentStatus.Draft,
-					BuyerCompanyId = callerCompanyId, BuyerContactUserId = userId, IssueDate = today, ExpiryDate = today.AddDays(30), TaxRate = taxRate,
+					BuyerCompanyId = callerCompanyId, BuyerContactUserId = userId, IssueDate = today, ExpiryDate = today.AddDays(30), TaxRate = taxRate, TaxLater = taxLater,
 					Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total, RecurringMonthly = totals.RecurringMonthly, IsCustomerRequest = true,
 					CustomerNote = note, CreatedByUserId = userId, CreationDate = now.UtcDateTime,
 					// Copies: a retry of the transaction must insert fresh rows.

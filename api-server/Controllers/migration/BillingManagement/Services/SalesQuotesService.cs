@@ -88,10 +88,11 @@ namespace api_server.BillingManagement
 				RemindedAt = reminded.TryGetValue(r.Id, out var at) ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
 			}).ToList();
 			var (rate, rateIsSet) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
+			var started = await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken);
 			var sent = items.Where(i => i.State == SalesStates.Sent).ToList();
 			return new SalesListDto
 			{
-				Items = items, Today = today, TimeZoneId = zone, TaxRate = rate, TaxRateIsSet = rateIsSet, PaymentTerms = terms,
+				Items = items, Today = today, TimeZoneId = zone, TaxLater = started, TaxRate = started ? 0m : rate, TaxRateIsSet = rateIsSet, PaymentTerms = terms,
 				Figures = new SalesFiguresDto
 				{
 					Awaiting = sent.Count, AwaitingOneTime = sent.Sum(i => i.Due), Fulfilling = items.Count(i => i.State == SalesStates.Fulfilling),
@@ -136,7 +137,7 @@ namespace api_server.BillingManagement
 				BuyerContactUserId = d.BuyerContactUserId ?? 0, ContactName = names.GetValueOrDefault(d.BuyerContactUserId ?? 0) ?? "", ContactEmail = email,
 				IssueDate = d.IssueDate, ExpiryDate = d.ExpiryDate ?? d.IssueDate, CreationDate = DateTime.SpecifyKind(d.CreationDate, DateTimeKind.Utc), CreatedByName = names.GetValueOrDefault(d.CreatedByUserId) ?? "",
 				SentAt = Utc(sales.SentAt), EmailedTo = sales.EmailedTo, ClosedAt = Utc(sales.ClosedAt), CloseReason = sales.CloseReason, IsWithdrawn = sales.IsWithdrawn,
-				Lines = lines.Select(ToLine).ToList(), Subtotal = d.Subtotal, TaxRate = d.TaxRate, TaxAmount = d.TaxAmount, Total = d.Total, Credit = sales.CreditAmount, Due = d.Total - sales.CreditAmount,
+				Lines = lines.Select(ToLine).ToList(), Subtotal = d.Subtotal, TaxLater = d.TaxLater, TaxRate = d.TaxRate, TaxAmount = d.TaxAmount, Total = d.Total, Credit = sales.CreditAmount, Due = d.Total - sales.CreditAmount,
 				RecurringMonthly = d.RecurringMonthly, PaymentTermId = sales.PaymentTermId, PaymentTerm = term ?? "", ShipToAddress = sales.ShipToAddress, CustomerNotes = d.CustomerNote, InternalNotes = d.InternalNote,
 				PromotionCode = code, PaymentMethods = sales.PaymentMethods, AccessFeeNote = revisions.Count > 0 ? SalesContent.Read<SalesSnapshot>(revisions[0].Content).AccessFeeNote : null,
 				TermsVersionId = terms?.Id, TermsTitle = terms?.Title, TermsVersion = terms?.Version,
@@ -225,7 +226,7 @@ namespace api_server.BillingManagement
 			}
 			return SalesResult<SalesPreviewResultDto>.Ok(new SalesPreviewResultDto
 			{
-				Lines = p.Lines.Select(ToLine).ToList(), Subtotal = p.Totals.Subtotal, TaxRate = p.TaxRate, TaxAmount = p.Totals.TaxAmount, Total = p.Totals.Total, Credit = p.Credit, CreditLeft = p.CreditLeft, Due = p.Due,
+				Lines = p.Lines.Select(ToLine).ToList(), Subtotal = p.Totals.Subtotal, TaxLater = p.TaxLater, TaxRate = p.TaxRate, TaxAmount = p.Totals.TaxAmount, Total = p.Totals.Total, Credit = p.Credit, CreditLeft = p.CreditLeft, Due = p.Due,
 				RecurringMonthly = p.Totals.RecurringMonthly, PromotionCode = p.Code, PromotionProblem = p.CodeProblem, AccountDiscountPercent = p.AccountDiscount,
 				AccountDiscountReplaced = p.Code != null && p.AccountDiscount > 0, Problems = p.Problems, Warnings = p.Warnings, Changes = changes, AccessFeeNote = p.AccessFeeNote,
 			});
@@ -544,6 +545,7 @@ namespace api_server.BillingManagement
 			doc.BuyerCompanyId = input.BuyerCompanyId;
 			doc.ExpiryDate = input.ExpiryDate;
 			doc.TaxRate = p.TaxRate;
+			doc.TaxLater = p.TaxLater;
 			doc.Subtotal = p.Totals.Subtotal;
 			doc.TaxAmount = p.Totals.TaxAmount;
 			doc.Total = p.Totals.Total;
