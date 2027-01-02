@@ -11,8 +11,9 @@ namespace api_server.BillingManagement
 		decimal TaxAmount, decimal Total, decimal Credit, decimal Due, decimal RecurringMonthly, string PaymentTerm, string? ShipToAddress, string? CustomerNotes, DateOnly IssueDate, DateOnly ExpiryDate,
 		string? PromotionCode, int TermsVersionId, string TermsTitle, string TermsVersion, string TermsSha256);
 
-	/// <summary>What was signed, and who signed it.</summary>
-	public sealed record SalesSignedCopy(SalesSnapshot Quote, string Agreement, string SignerName, int UserId, string UserName, DateTime SignedAt, string? IpAddress);
+	/// <summary>What was signed, and who signed it. The values from <see cref="ConsentText"/> on are missing in copies signed before they were recorded.</summary>
+	public sealed record SalesSignedCopy(SalesSnapshot Quote, string Agreement, string SignerName, int UserId, string UserName, DateTime SignedAt, string? IpAddress,
+		string? ConsentText = null, string? SignerTitle = null, string? UserAgent = null, string? TimeZone = null, string? Screen = null, List<SalesSignStep>? Steps = null, SalesSiteDto? Site = null);
 
 	/// <summary>The stored text of a snapshot: the properties in the order they are declared. The SHA-256 is over this text.</summary>
 	public static class SalesContent

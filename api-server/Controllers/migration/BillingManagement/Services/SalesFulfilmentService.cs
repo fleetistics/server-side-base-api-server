@@ -12,10 +12,14 @@ namespace api_server.BillingManagement
 		Task<SalesResult<SalesDetailDto>> DoneAsync(int companyId, int userId, int orderId, int lineId, SalesDayDto request, CancellationToken cancellationToken);
 		Task<SalesResult<SalesDetailDto>> EnableBillingAsync(int companyId, int userId, int orderId, int lineId, SalesStepDto request, CancellationToken cancellationToken);
 		Task<SalesResult<SalesDetailDto>> CancelAsync(int companyId, int userId, int orderId, SalesReasonDto request, CancellationToken cancellationToken);
+		Task<SalesResult<SalesDetailDto>> CreateShipmentAsync(int companyId, int userId, int orderId, ShipmentCreateDto request, CancellationToken cancellationToken);
+		Task<SalesResult<SalesDetailDto>> UpdateShipmentItemAsync(int companyId, int userId, int orderId, int shipmentId, int itemId, ShipmentItemPutDto request, CancellationToken cancellationToken);
+		Task<SalesResult<SalesDetailDto>> DeliverShipmentItemAsync(int companyId, int userId, int orderId, int shipmentId, int itemId, SalesDayDto request, CancellationToken cancellationToken);
+		Task<SalesResult<SalesDetailDto>> CancelShipmentAsync(int companyId, int userId, int orderId, int shipmentId, ShipmentCancelDto request, CancellationToken cancellationToken);
 	}
 
 	/// <summary>The fulfilment of sales orders. The order row is locked first; every call checks the order's version and answers the whole quote.</summary>
-	public sealed class SalesFulfilmentService : ISalesFulfilmentService
+	public sealed partial class SalesFulfilmentService : ISalesFulfilmentService
 	{
 		public static readonly string[] Carriers = ["UPS", "FedEx", "USPS", "Other"];
 
@@ -35,23 +39,44 @@ namespace api_server.BillingManagement
 			if (carrier == null) errors["Carrier"] = ["Choose the carrier."];
 			if (tracking == null || tracking.Length > SalesQuoteLimits.TrackingNumber) errors["TrackingNumber"] = [$"Enter a tracking number of at most {SalesQuoteLimits.TrackingNumber} characters."];
 			if (errors.Count > 0) return Task.FromResult(SalesResult<SalesDetailDto>.Fail(SalesOutcome.Invalid, errors: errors));
-			return StepAsync(companyId, userId, orderId, lineId, request.Version, false, (item, progress, today, order) =>
+			// The whole line that is still open, as one shipment from stock.
+			return OrderStepAsync(companyId, userId, orderId, request.Version, false, async step =>
 			{
-				if (!item.IsHardware || progress.ShippedDate != null) return SalesOutcome.OrderStatusChanged;
-				progress.ShippedDate = today;
-				progress.Carrier = carrier;
-				progress.TrackingNumber = tracking;
-				return SalesOutcome.Done;
+				var item = step.Items.FirstOrDefault(i => i.Line.Id == lineId);
+				if (item == null) return SalesResult<int>.Fail(SalesOutcome.LineNotFound);
+				var open = item.IsHardware ? step.Open(item) : 0;
+				if (open <= 0) return SalesResult<int>.Fail(SalesOutcome.OrderStatusChanged);
+				await AddShipmentAsync(step, [new BillingShipmentItem { LineId = lineId, Quantity = open, SourceId = ShipmentSource.Stock, Carrier = carrier, TrackingNumber = tracking }], cancellationToken);
+				return null;
 			}, cancellationToken);
 		}
 
+		/// <summary>Everything of the line that is shipped and not delivered yet.</summary>
 		public Task<SalesResult<SalesDetailDto>> DeliverAsync(int companyId, int userId, int orderId, int lineId, SalesDayDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, userId, orderId, lineId, request.Version, false, (item, progress, today, order) =>
+			OrderStepAsync(companyId, userId, orderId, request.Version, false, step =>
 			{
-				if (!item.IsHardware || progress.ShippedDate == null || progress.DeliveredDate != null) return SalesOutcome.OrderStatusChanged;
-				if (request.Day is not { } day || day < progress.ShippedDate || day > today) return SalesOutcome.Invalid;
-				progress.DeliveredDate = day;
-				return SalesOutcome.Done;
+				Task<SalesResult<int>?> Answer(SalesResult<int>? result) => Task.FromResult(result);
+				var item = step.Items.FirstOrDefault(i => i.Line.Id == lineId);
+				if (item == null) return Answer(SalesResult<int>.Fail(SalesOutcome.LineNotFound));
+				if (!item.IsHardware) return Answer(SalesResult<int>.Fail(SalesOutcome.OrderStatusChanged));
+				var rows = step.Of(lineId);
+				var waiting = rows.Where(i => i.DeliveredDate == null).ToList();
+				// A line shipped before shipments were recorded has only its progress.
+				var earlier = rows.Count == 0 && item.Progress is { ShippedDate: not null, DeliveredDate: null };
+				if (waiting.Count == 0 && !earlier) return Answer(SalesResult<int>.Fail(SalesOutcome.OrderStatusChanged));
+				var from = earlier ? item.Progress!.ShippedDate!.Value : waiting.Max(i => step.Shipments.First(s => s.Id == i.ShipmentId).ShippedDate);
+				if (request.Day is not { } day || day < from || day > step.Today) return Answer(Invalid("Day", "Pick a day that is not before the step before it and not after today."));
+				if (earlier)
+				{
+					item.Progress!.DeliveredDate = day;
+					item.Progress.UpdatedByUserId = userId;
+				}
+				else
+				{
+					foreach (var row in waiting) row.DeliveredDate = day;
+					step.Touched.Add(lineId);
+				}
+				return Answer(null);
 			}, cancellationToken);
 
 		public Task<SalesResult<SalesDetailDto>> DoneAsync(int companyId, int userId, int orderId, int lineId, SalesDayDto request, CancellationToken cancellationToken) =>
@@ -83,7 +108,8 @@ namespace api_server.BillingManagement
 				if (request.Version != DocumentRules.VersionOf(order.LatestUpdate)) return SalesResult<int>.Fail(SalesOutcome.Changed);
 				if (order.StatusId != BillingDocumentStatus.Open) return SalesResult<int>.Fail(SalesOutcome.OrderStatusChanged);
 				var items = await SalesProgress.ItemsAsync(mRepository, orderId, cancellationToken);
-				if (items.Any(i => i.Progress?.ShippedDate != null)) return SalesResult<int>.Fail(SalesOutcome.OrderShipped);
+				if (items.Any(i => i.Progress?.ShippedDate != null) || await mRepository.GetQueryable<BillingShipment>(s => s.OrderId == orderId && s.CancelledAt == null).AnyAsync(cancellationToken))
+					return SalesResult<int>.Fail(SalesOutcome.OrderShipped);
 				var now = mTime.GetUtcNow().UtcDateTime;
 				// Lock order: the order, then its invoice, then its charges. The automatic draft goes with the order; an issued invoice keeps it.
 				var draft = await mRepository.GetQueryable<BillingDocument>(d => d.SellerCompanyId == companyId && d.SourceOrderId == orderId && d.StatusId == BillingDocumentStatus.Draft).AsNoTracking()

@@ -112,6 +112,13 @@ namespace api_server.BillingManagement
 			var signature = await mRepository.GetQueryable<BillingQuoteSignature>(s => s.DocumentId == id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			if (signature != null && TermsRules.Sha256(signature.Content) != signature.Sha256) return SalesResult<SalesDetailDto>.Fail(SalesOutcome.ContentChanged);
 			var order = await OrderAsync(companyId, id, cancellationToken);
+			if (order != null)
+			{
+				var orderId = await mRepository.GetQueryable<BillingDocument>(o => o.SellerCompanyId == companyId && o.DocumentTypeId == BillingDocumentType.Order && o.SourceQuoteId == id).AsNoTracking().Select(o => o.Id).FirstAsync(cancellationToken);
+				order.Site = await OrderSites.ReadAsync(mRepository, orderId, cancellationToken);
+				order.SiteMode = (await OrderSites.ModeAsync(mRepository, orderId, cancellationToken)).Mode;
+				order.Shipments = await ShipmentReader.ReadAsync(mRepository, orderId, forSeller: true, cancellationToken);
+			}
 			var names = await NamesAsync(revisions.Select(r => (int?)r.SentByUserId).Append(d.BuyerContactUserId).Append(d.CreatedByUserId).Append(signature?.UserId), cancellationToken);
 
 			return SalesResult<SalesDetailDto>.Ok(new SalesDetailDto
@@ -235,6 +242,8 @@ namespace api_server.BillingManagement
 				mRepository.Create(sales);
 				await WriteLinesAsync(doc.Id, p, cancellationToken);
 				await LinkAsync(doc.Id, p.NamedCode?.Id, request.TermsVersionId, cancellationToken);
+				if (request.RequestId is { } requestId && !await QuoteRequests.LinkAsync(mRepository, companyId, requestId, request.BuyerCompanyId, doc.Id, cancellationToken))
+					return (SalesResult<int>.Fail(SalesOutcome.Invalid, errors: new Dictionary<string, string[]> { ["RequestId"] = ["This quote request is from another customer, is closed, or already has a quote."] }), false);
 				await mRepository.SaveAsync(cancellationToken);
 				return (SalesResult<int>.Ok(doc.Id), true);
 			}, cancellationToken);

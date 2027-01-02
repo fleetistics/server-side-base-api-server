@@ -1,8 +1,6 @@
 using api_server.CompanySettings;
-using db_model.AccountManagement;
 using db_model.BillingManagement;
 using db_model.Companies;
-using db_model.Companies.refs;
 using db_model.Contacts;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
@@ -32,16 +30,6 @@ namespace api_server.BillingManagement
 			mNumbers = numbers;
 			mTime = time;
 		}
-
-		private sealed record Book(int SellerCompanyId, string SellerName, bool TaxExempt);
-
-		/// <summary>The books the caller's company is in, oldest first (one query). Empty when the company is suspended, archived or the public company.</summary>
-		private async Task<List<Book>> BooksAsync(int callerCompanyId, CancellationToken cancellationToken) =>
-			await (from a in mRepository.GetQueryable<CompanyAccount>(a => a.CompanyId == callerCompanyId).AsNoTracking()
-				   join b in mRepository.GetQueryable<Company>(b => b.Id == callerCompanyId && b.Id != CompanyConsts.PublicCompanyId && b.StatusId != CompanyStatus.Suspended && b.StatusId != CompanyStatus.Archived).AsNoTracking() on a.CompanyId equals b.Id
-				   join s in mRepository.GetQueryable<Company>().AsNoTracking() on a.OwnerCompanyId equals s.Id
-				   orderby a.Id
-				   select new Book(s.Id, s.Name, a.TaxExempt)).ToListAsync(cancellationToken);
 
 		public async Task<OrderResult<QuickOrderContextDto>> GetContextAsync(int callerCompanyId, int userId, int? sellerCompanyId, CancellationToken cancellationToken)
 		{
@@ -181,6 +169,8 @@ namespace api_server.BillingManagement
 				Quantity = quantity, UnitPrice = price, LineAmount = DocumentRules.LineAmount(quantity, price), IsRecurring = DocumentRules.IsRecurringLine(plan.IsRecurring, plan.Unit),
 			};
 		}
+
+		private Task<List<CustomerBooks.Book>> BooksAsync(int callerCompanyId, CancellationToken cancellationToken) => CustomerBooks.ReadAsync(mRepository, callerCompanyId, cancellationToken);
 
 		private readonly IRepository mRepository;
 		private readonly ICompanySettingsService mSettings;

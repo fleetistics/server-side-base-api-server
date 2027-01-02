@@ -61,6 +61,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				entity.Property(e => e.SignerName).HasMaxLength(SalesQuoteLimits.SignerName);
 				entity.Property(e => e.IpAddress).HasMaxLength(SalesQuoteLimits.IpAddress);
+				entity.Property(e => e.SignerTitle).HasMaxLength(OrderCareLimits.SignerTitle);
+				entity.Property(e => e.UserAgent).HasMaxLength(OrderCareLimits.UserAgent);
 				entity.Property(e => e.Sha256).HasMaxLength(SalesQuoteLimits.Sha256);
 				entity.HasIndex(e => e.DocumentId).IsUnique().HasDatabaseName("UX_bill_quote_signature_DocumentId");
 				entity.HasIndex(e => e.UserId).HasDatabaseName("IX_bill_quote_signature_UserId");

@@ -10,9 +10,10 @@ namespace api_server.BillingManagement
 	/// <summary>
 	/// Quotes &amp; Orders, the seller's side. Any member of the company may read and write; every query is scoped to the CompanyId of the token as the seller.
 	/// Errors: 400 <c>ValidationFailed</c>; 404 <c>QuoteNotFound</c>, <c>LineNotFound</c>; 409 <c>QuoteStatusChanged</c>, <c>QuoteChanged</c>, <c>PricesChanged</c>, <c>QuantitiesDiffer</c>,
-	/// <c>CannotSend</c>, <c>NoChange</c>, <c>OrderStatusChanged</c>, <c>OrderInvoiced</c>, <c>OrderShipped</c>, <c>ContentChanged</c>.
+	/// <c>CannotSend</c>, <c>NoChange</c>, <c>OrderStatusChanged</c>, <c>OrderInvoiced</c>, <c>OrderShipped</c>, <c>ContentChanged</c>,
+	/// <c>ShipmentDelivered</c>, <c>TooManyPhotos</c>; 404 <c>ShipmentNotFound</c>; 400 <c>FileRejected</c>; 503 <c>FileStorageUnavailable</c>.
 	/// </summary>
-	public class SalesOrdersController(ISalesQuotesService quotes, ISalesFulfilmentService fulfilment, IOptions<JoinOptions> portal, IConfiguration configuration) : AuthAPIController
+	public class SalesOrdersController(ISalesQuotesService quotes, ISalesFulfilmentService fulfilment, IOrderSiteService sites, IShipmentPhotoService photos, IOptions<JoinOptions> portal, IConfiguration configuration) : AuthAPIController
 	{
 		private const string Route = "/api/billing/sales";
 
@@ -114,6 +115,84 @@ namespace api_server.BillingManagement
 		public async Task<IActionResult> EnableSalesLineBilling([FromRoute] int id, [FromRoute] int lineId, [FromBody] SalesStepDto body, CancellationToken cancellationToken) =>
 			Answer(await fulfilment.EnableBillingAsync(CompanyId, UserId, id, lineId, body, cancellationToken));
 
+		/// <summary>Where the order is delivered and who is met there. The signed copy keeps what was entered at signing.</summary>
+		[HttpPut(Route + "/orders/{id:int}/site")]
+		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> SaveSalesOrderSite([FromRoute] int id, [FromBody] SalesSitePutDto body, CancellationToken cancellationToken) =>
+			Answer(await sites.SaveAsync(CompanyId, UserId, id, body, cancellationToken));
+
+		private const string Shipments = Route + "/orders/{id:int}/shipments";
+
+		/// <summary>Ships some or all of the devices still open, each item with its own source, carrier and tracking.</summary>
+		[HttpPost(Shipments)]
+		[Idempotent]
+		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> CreateSalesShipment([FromRoute] int id, [FromBody] ShipmentCreateDto body, CancellationToken cancellationToken) =>
+			Answer(await fulfilment.CreateShipmentAsync(CompanyId, UserId, id, body, cancellationToken));
+
+		[HttpPut(Shipments + "/{shipmentId:int}/items/{itemId:int}")]
+		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> UpdateSalesShipmentItem([FromRoute] int id, [FromRoute] int shipmentId, [FromRoute] int itemId, [FromBody] ShipmentItemPutDto body, CancellationToken cancellationToken) =>
+			Answer(await fulfilment.UpdateShipmentItemAsync(CompanyId, UserId, id, shipmentId, itemId, body, cancellationToken));
+
+		[HttpPut(Shipments + "/{shipmentId:int}/items/{itemId:int}/deliver")]
+		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> DeliverSalesShipmentItem([FromRoute] int id, [FromRoute] int shipmentId, [FromRoute] int itemId, [FromBody] SalesDayDto body, CancellationToken cancellationToken) =>
+			Answer(await fulfilment.DeliverShipmentItemAsync(CompanyId, UserId, id, shipmentId, itemId, body, cancellationToken));
+
+		[HttpPut(Shipments + "/{shipmentId:int}/cancel")]
+		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> CancelSalesShipment([FromRoute] int id, [FromRoute] int shipmentId, [FromBody] ShipmentCancelDto body, CancellationToken cancellationToken) =>
+			Answer(await fulfilment.CancelShipmentAsync(CompanyId, UserId, id, shipmentId, body, cancellationToken));
+
+		/// <summary>One photo of the packed box; the request body is the picture itself (application/octet-stream).</summary>
+		[HttpPost(Shipments + "/{shipmentId:int}/photos")]
+		[Idempotent]
+		[Consumes("application/octet-stream")]
+		[RequestSizeLimit(ShipmentPhotoService.FileBytes + 1024 * 1024)]
+		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> AddSalesShipmentPhoto([FromRoute] int id, [FromRoute] int shipmentId, CancellationToken cancellationToken) =>
+			Answer(await photos.AddAsync(CompanyId, UserId, id, shipmentId, Request.Body, Request.ContentLength, null, cancellationToken));
+
+		[HttpGet(Shipments + "/{shipmentId:int}/photos/{photoId:int}")]
+		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "image/jpeg")]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetSalesShipmentPhoto([FromRoute] int id, [FromRoute] int shipmentId, [FromRoute] int photoId, CancellationToken cancellationToken) =>
+			Photo(await photos.OpenAsync(CompanyId, true, id, shipmentId, photoId, cancellationToken));
+
+		/// <summary>The same photo for the customer company of the order.</summary>
+		[HttpGet("/api/billing/purchases/orders/{id:int}/shipments/{shipmentId:int}/photos/{photoId:int}")]
+		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "image/jpeg")]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetPurchaseShipmentPhoto([FromRoute] int id, [FromRoute] int shipmentId, [FromRoute] int photoId, CancellationToken cancellationToken) =>
+			Photo(await photos.OpenAsync(CompanyId, false, id, shipmentId, photoId, cancellationToken));
+
+		private IActionResult Photo(ShipmentPhotoFile file)
+		{
+			if (file.Outcome != SalesOutcome.Done) return Failure(file.Outcome, null, null);
+			Response.Headers.CacheControl = "private, no-store";
+			Response.Headers.XContentTypeOptions = "nosniff";
+			return File(file.Content!, "image/jpeg");
+		}
+
 		[HttpPost(Route + "/orders/{id:int}/cancel")]
 		[Idempotent]
 		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
@@ -128,6 +207,11 @@ namespace api_server.BillingManagement
 		private ObjectResult Failure(SalesOutcome outcome, IReadOnlyDictionary<string, string[]>? errors, string? message) => outcome switch
 		{
 			SalesOutcome.Invalid => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the marked fields.", errors!.ToDictionary(e => e.Key, e => e.Value)),
+			SalesOutcome.ShipmentNotFound => Fail(StatusCodes.Status404NotFound, "ShipmentNotFound", "That shipment does not exist."),
+			SalesOutcome.ShipmentDelivered => Fail(StatusCodes.Status409Conflict, "ShipmentDelivered", "Something of this shipment was delivered, so it can't be cancelled."),
+			SalesOutcome.TooManyPhotos => Fail(StatusCodes.Status409Conflict, "TooManyPhotos", "A shipment takes 6 photos."),
+			SalesOutcome.FileRejected => Fail(StatusCodes.Status400BadRequest, "FileRejected", "Send a JPEG, PNG or WebP picture of at most 10 MB."),
+			SalesOutcome.FileStorageUnavailable => Fail(StatusCodes.Status503ServiceUnavailable, "FileStorageUnavailable", "Files can't be stored right now."),
 			SalesOutcome.QuoteNotFound => Fail(StatusCodes.Status404NotFound, "QuoteNotFound", "That quote does not exist."),
 			SalesOutcome.LineNotFound => Fail(StatusCodes.Status404NotFound, "LineNotFound", "That line does not exist."),
 			SalesOutcome.StatusChanged => Fail(StatusCodes.Status409Conflict, "QuoteStatusChanged", "The quote changed in the meantime. Reload it."),
