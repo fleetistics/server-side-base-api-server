@@ -25,6 +25,8 @@ namespace db_model.BillingManagement
 		public string? CloseReason { get; set; }
 		/// <summary>The seller took it back. Stored as Declined, shown as cancelled.</summary>
 		public bool IsWithdrawn { get; set; }
+		/// <summary>The <see cref="QuotePayMethod"/> values offered; empty: every one the account may use.</summary>
+		public List<short> PaymentMethods { get; set; } = [];
 		public DateTime LatestUpdate { get; set; }
 	}
 
@@ -92,7 +94,23 @@ namespace db_model.BillingManagement
 		/// <summary>What was on the screen, canonical JSON; <see cref="Sha256"/> is over this text.</summary>
 		public string Content { get; set; } = default!;
 		public string Sha256 { get; set; } = default!;
+		/// <summary>The <see cref="QuotePayMethod"/> the customer chose; null for quotes signed before it was asked.</summary>
+		public short? PaymentMethodId { get; set; }
+		public string? PurchaseOrderNumber { get; set; }
+		public DateOnly? PurchaseOrderDate { get; set; }
+		public decimal? PurchaseOrderLimit { get; set; }
+		public DateOnly? PurchaseOrderExpiry { get; set; }
 		public DateTime LatestUpdate { get; set; }
+	}
+
+	/// <summary>How a customer says they will pay a quote. Nothing is charged.</summary>
+	public static class QuotePayMethod
+	{
+		public const short Card = 1;
+		public const short Ach = 2;
+		public const short Check = 3;
+		public const short PurchaseOrder = 4;
+		public const int PurchaseOrderNumber = 50;
 	}
 
 	/// <summary>Fulfilment of one line of a sales order.</summary>

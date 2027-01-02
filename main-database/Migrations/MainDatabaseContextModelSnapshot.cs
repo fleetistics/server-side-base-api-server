@@ -48,6 +48,25 @@ namespace main_database.Migrations
                         .HasColumnType("numeric(5,2)")
                         .HasDefaultValue(0m);
 
+                    b.Property<bool>("FeeEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<decimal>("FeeRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0.90m);
+
+                    b.Property<DateOnly?>("FeeStartMonth")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("FeeStartsWithQuote")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("LatestUpdate")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -61,6 +80,11 @@ namespace main_database.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("smallint")
                         .HasDefaultValue((short)3);
+
+                    b.Property<bool>("PurchaseOrdersAllowed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("TaxExempt")
                         .ValueGeneratedOnAdd()
@@ -81,8 +105,64 @@ namespace main_database.Migrations
                         {
                             t.HasCheckConstraint("CK_account_company_account_discount", "\"DiscountPercent\" BETWEEN 0 AND 100");
 
+                            t.HasCheckConstraint("CK_account_company_account_fee_rate", "\"FeeRate\" >= 0 AND \"FeeRate\" < 100");
+
+                            t.HasCheckConstraint("CK_account_company_account_fee_start", "\"FeeStartMonth\" IS NULL OR EXTRACT(DAY FROM \"FeeStartMonth\") = 1");
+
                             t.HasCheckConstraint("CK_account_company_account_not_self", "\"OwnerCompanyId\" <> \"CompanyId\"");
                         });
+                });
+
+            modelBuilder.Entity("db_model.AccountManagement.CompanyAccountPaymentLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("NewValue")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("OldValue")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("OwnerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("OwnerCompanyId", "CompanyId", "Id");
+
+                    b.ToTable("account_payment_log", (string)null);
                 });
 
             modelBuilder.Entity("db_model.AiAssistance.AiAgentMode", b =>
@@ -2604,6 +2684,27 @@ namespace main_database.Migrations
                             CategoryId = (short)2,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Security settings changed"
+                        },
+                        new
+                        {
+                            Id = (short)54,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Account payment settings changed"
+                        },
+                        new
+                        {
+                            Id = (short)55,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Access fee started"
+                        },
+                        new
+                        {
+                            Id = (short)56,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Account reactivated"
                         });
                 });
 
@@ -3205,6 +3306,9 @@ namespace main_database.Migrations
 
                     b.Property<short?>("PaymentTermId")
                         .HasColumnType("smallint");
+
+                    b.Property<string>("PurchaseOrderNumber")
+                        .HasColumnType("text");
 
                     b.Property<decimal>("RecurringMonthly")
                         .ValueGeneratedOnAdd()
@@ -4806,6 +4910,23 @@ namespace main_database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<short?>("PaymentMethodId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateOnly?>("PurchaseOrderDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("PurchaseOrderExpiry")
+                        .HasColumnType("date");
+
+                    b.Property<decimal?>("PurchaseOrderLimit")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("PurchaseOrderNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<int>("RevisionNo")
                         .HasColumnType("integer");
 
@@ -5477,6 +5598,12 @@ namespace main_database.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
+
+                    b.PrimitiveCollection<List<short>>("PaymentMethods")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint[]")
+                        .HasDefaultValueSql("'{}'");
 
                     b.Property<short>("PaymentTermId")
                         .HasColumnType("smallint");
@@ -22970,6 +23097,27 @@ namespace main_database.Migrations
                     b.HasOne("db_model.BillingManagement.BillingPaymentTerm", null)
                         .WithMany()
                         .HasForeignKey("PaymentTermId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.AccountManagement.CompanyAccountPaymentLog", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

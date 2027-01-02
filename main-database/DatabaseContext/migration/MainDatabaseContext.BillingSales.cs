@@ -15,6 +15,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				entity.Property(e => e.ShipToAddress).HasMaxLength(OrderLimits.ShipToAddress);
 				entity.Property(e => e.CreditAmount).HasPrecision(12, 2);
+				entity.Property(e => e.PaymentMethods).HasDefaultValueSql("'{}'");
 				entity.Property(e => e.EmailedTo).HasMaxLength(SalesQuoteLimits.Email);
 				entity.Property(e => e.CloseReason).HasMaxLength(SalesQuoteLimits.CloseReason);
 				entity.HasIndex(e => e.DocumentId).IsUnique().HasDatabaseName("UX_bill_sales_quote_DocumentId");
@@ -64,6 +65,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.SignerTitle).HasMaxLength(OrderCareLimits.SignerTitle);
 				entity.Property(e => e.UserAgent).HasMaxLength(OrderCareLimits.UserAgent);
 				entity.Property(e => e.Sha256).HasMaxLength(SalesQuoteLimits.Sha256);
+				entity.Property(e => e.PurchaseOrderNumber).HasMaxLength(QuotePayMethod.PurchaseOrderNumber);
+				entity.Property(e => e.PurchaseOrderLimit).HasPrecision(12, 2);
 				entity.HasIndex(e => e.DocumentId).IsUnique().HasDatabaseName("UX_bill_quote_signature_DocumentId");
 				entity.HasIndex(e => e.UserId).HasDatabaseName("IX_bill_quote_signature_UserId");
 				entity.HasIndex(e => e.TermsVersionId).HasDatabaseName("IX_bill_quote_signature_TermsVersionId");
