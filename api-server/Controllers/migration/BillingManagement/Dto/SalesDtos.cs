@@ -12,6 +12,8 @@ namespace api_server.BillingManagement
 	/// <summary>A sales quote as the wizard holds it. Prices, tax and totals are never sent: the server calculates them.</summary>
 	public class SalesQuoteWriteDto
 	{
+		/// <summary>The customer's request this new quote answers; read on create only.</summary>
+		public int? RequestId { get; set; }
 		public int BuyerCompanyId { get; set; }
 		public int BuyerContactUserId { get; set; }
 		public List<SalesLineInDto>? Lines { get; set; }
