@@ -54,6 +54,14 @@ namespace db_model.Assets
 		public string? Vendor { get; set; }
 		/// <summary>numeric(12,2), no currency.</summary>
 		public decimal? PurchasePrice { get; set; }
+		/// <summary>numeric(12,2), no currency. A stored fact only: no report or cost figure uses it.</summary>
+		public decimal? MonthlyPayment { get; set; }
+		/// <summary>The monthly rental or lease payment; as <see cref="MonthlyPayment"/>.</summary>
+		public decimal? MonthlyLeasePayment { get; set; }
+		/// <summary><see cref="AssetState"/>; null = not set.</summary>
+		public short? StateId { get; set; }
+		/// <summary>The stored name of the asset's one photo, in the store of the incident files; null = none.</summary>
+		public string? PhotoFileName { get; set; }
 
 		public string? EngineMake { get; set; }
 		public string? EngineModel { get; set; }

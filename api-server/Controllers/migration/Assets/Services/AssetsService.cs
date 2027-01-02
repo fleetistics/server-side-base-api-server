@@ -112,7 +112,7 @@ namespace api_server.Assets
 				orderby a.Id descending
 				select new
 				{
-					a.Id, a.AssetCode, a.AssetTypeId, a.StatusId, a.OwnershipId, a.Year, a.Make, a.Model, a.BodyType, a.Vin, a.AcquisitionCost,
+					a.Id, a.AssetCode, a.AssetTypeId, a.StatusId, a.OwnershipId, a.Year, a.Make, a.Model, a.BodyType, a.Vin, a.AcquisitionCost, a.MonthlyPayment, a.MonthlyLeasePayment, a.StateId, a.PhotoFileName,
 					a.OrgUnitId, OrgUnitName = u == null ? null : u.Name,
 					a.GpsDeviceId, DeviceName = g == null ? null : g.Name, DeviceSerial = g == null ? null : g.SerialNumber,
 					a.DriverUserId, DriverName = d == null ? null : d.DisplayName,
@@ -126,7 +126,7 @@ namespace api_server.Assets
 			return rows.Select(r => new AssetListDto
 			{
 				Id = r.Id, AssetCode = r.AssetCode, AssetTypeId = r.AssetTypeId, StatusId = r.StatusId, OwnershipId = r.OwnershipId, Year = r.Year, Make = r.Make, Model = r.Model,
-				BodyType = r.BodyType, Vin = r.Vin, AcquisitionCost = r.AcquisitionCost, FleetGroupId = r.FleetGroupId, FleetGroupName = r.FleetGroupName, OrgUnitId = r.OrgUnitId, OrgUnitName = r.OrgUnitName,
+				BodyType = r.BodyType, Vin = r.Vin, AcquisitionCost = r.AcquisitionCost, MonthlyPayment = r.MonthlyPayment, MonthlyLeasePayment = r.MonthlyLeasePayment, StateId = r.StateId, PhotoKey = AssetPhotos.Key(r.PhotoFileName), FleetGroupId = r.FleetGroupId, FleetGroupName = r.FleetGroupName, OrgUnitId = r.OrgUnitId, OrgUnitName = r.OrgUnitName,
 				GpsDeviceId = r.GpsDeviceId, GpsDeviceName = r.GpsDeviceId == null || r.DeviceSerial == null ? null : DeviceName(r.DeviceName, r.DeviceSerial), GpsDeviceSerial = r.DeviceSerial,
 				DriverUserId = r.DriverUserId, DriverName = r.DriverName, DriverIsActive = r.DriverIsActive, OnLoanToName = r.OnLoanToName, OnLoanUntil = r.OnLoanUntil,
 				WarrantyCount = summaries.TryGetValue(r.Id, out var ws) ? ws.Count : 0, WarrantyStatusId = summaries.TryGetValue(r.Id, out var ws2) ? ws2.StatusId : null,

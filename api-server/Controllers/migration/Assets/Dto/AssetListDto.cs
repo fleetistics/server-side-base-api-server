@@ -16,6 +16,12 @@ namespace api_server.Assets
 		public string? Vin { get; set; }
 		/// <summary>No currency.</summary>
 		public decimal? AcquisitionCost { get; set; }
+		public decimal? MonthlyPayment { get; set; }
+		public decimal? MonthlyLeasePayment { get; set; }
+		/// <summary>1 Operational, 2 Out of Service, 3 End of Life; absent when not set.</summary>
+		public short? StateId { get; set; }
+		/// <summary>Changes with each new photo; absent when the asset has none.</summary>
+		public string? PhotoKey { get; set; }
 		public int? OrgUnitId { get; set; }
 		public string? OrgUnitName { get; set; }
 		/// <summary>The fleet group the asset is in; an asset is in at most one.</summary>

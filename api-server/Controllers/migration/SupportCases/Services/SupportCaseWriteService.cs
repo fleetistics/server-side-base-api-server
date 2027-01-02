@@ -1,5 +1,6 @@
 using db_model.Notifications;
 using api_server.Notifications;
+using db_model.AiAssistance;
 using db_model.Companies;
 using db_model.SupportCases;
 using db_model.UserManagement;
@@ -91,6 +92,12 @@ namespace api_server.SupportCases
 				mRepository.Create(item);
 				await mRepository.SaveAsync(cancellationToken);
 				mRepository.Create(new SupportCaseChange { CaseId = item.Id, KindId = SupportCaseChangeKind.Created, ChangedByUserId = userId, CreationDate = now });
+				if (request.AiBartEntryId is { } entryId)
+				{
+					var entry = await mRepository.GetQueryable<AiBartEntry>(e => e.Id == entryId && e.UserId == userId && e.CompanyId == companyId && e.SupportCaseId == null)
+						.AsTracking().SingleOrDefaultAsync(cancellationToken);
+					if (entry != null) entry.SupportCaseId = item.Id;
+				}
 				if (wanted != null)
 				{
 					mRepository.Create(new SupportCaseReminder

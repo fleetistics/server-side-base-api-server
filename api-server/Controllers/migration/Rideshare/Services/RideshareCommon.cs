@@ -22,6 +22,15 @@ namespace api_server.Rideshare
 
 		public static string Number(int number) => string.Create(CultureInfo.InvariantCulture, $"RV-{number}");
 
+		public static async Task<List<RideshareBreakdownContactDto>> BreakdownContactsAsync(IRepository repository, int companyId, CancellationToken cancellationToken) =>
+			await repository.GetQueryable<RideshareBreakdownContact>(c => c.CompanyId == companyId).AsNoTracking().OrderBy(c => c.Position)
+				.Select(c => new RideshareBreakdownContactDto { Name = c.Name, WhenToCall = c.WhenToCall, Phone = c.Phone }).ToListAsync(cancellationToken);
+
+		/// <summary>The serial of the box on each asset that has one. Serials only: a code never leaves the key box service.</summary>
+		public static async Task<Dictionary<int, string>> KeyBoxSerialsAsync(IRepository repository, IReadOnlyCollection<int> assetIds, CancellationToken cancellationToken) =>
+			await repository.GetQueryable<RideshareKeyBox>(b => b.CompanyAssetId != null && assetIds.Contains(b.CompanyAssetId.Value)).AsNoTracking()
+				.Select(b => new { AssetId = b.CompanyAssetId!.Value, b.Serial }).ToDictionaryAsync(b => b.AssetId, b => b.Serial, cancellationToken);
+
 		public static async Task<TimeZoneInfo> ZoneAsync(ICompanySettingsService settings, int companyId, CancellationToken cancellationToken) =>
 			AuditLogRules.ZoneOf(await settings.GetTimeZoneIdAsync(companyId, cancellationToken));
 

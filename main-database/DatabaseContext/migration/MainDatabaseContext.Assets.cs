@@ -41,6 +41,18 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new AssetStatus { Id = AssetStatus.InStorage, Name = "In Storage" });
 			});
 
+			modelBuilder.Entity<AssetState>(entity =>
+			{
+				entity.ToTable("asset_state");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedNever();   // the Id is the constant's value
+				entity.Property(e => e.Name).HasMaxLength(30);
+				entity.HasData(
+					new AssetState { Id = AssetState.Operational, Name = "Operational" },
+					new AssetState { Id = AssetState.OutOfService, Name = "Out of Service" },
+					new AssetState { Id = AssetState.EndOfLife, Name = "End of Life" });
+			});
+
 			modelBuilder.Entity<AssetOwnership>(entity =>
 			{
 				entity.ToTable("asset_ownership");
@@ -114,6 +126,10 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.Notes).HasMaxLength(CompanyAssetLimits.Notes);
 				entity.Property(e => e.AcquisitionCost).HasPrecision(12, 2);
 				entity.Property(e => e.PurchasePrice).HasPrecision(12, 2);
+				entity.Property(e => e.MonthlyPayment).HasPrecision(12, 2);
+				entity.Property(e => e.MonthlyLeasePayment).HasPrecision(12, 2);
+				entity.Property(e => e.PhotoFileName).HasMaxLength(50);
+				entity.HasOne<AssetState>().WithMany().HasForeignKey(e => e.StateId).OnDelete(DeleteBehavior.Restrict);
 				// The code compares case-insensitively in the database (shared collation), so the service uses a plain ==. The unique index below starts with CompanyId.
 				if (Database.IsNpgsql())
 				{

@@ -39,6 +39,13 @@ namespace api_server.Assets
 
 		public decimal? PurchasePrice { get; set; }
 
+		public decimal? MonthlyPayment { get; set; }
+
+		public decimal? MonthlyLeasePayment { get; set; }
+
+		/// <summary>1 Operational, 2 Out of Service, 3 End of Life.</summary>
+		public short? StateId { get; set; }
+
 		public DateOnly? AcquisitionDate { get; set; }
 
 		public DateOnly? InServiceDate { get; set; }
@@ -205,6 +212,9 @@ namespace api_server.Assets
 			AssetRules.IntRange(r, "FleetGroupId", FleetGroupId, 1, int.MaxValue);
 			AssetRules.Money(r, "AcquisitionCost", AcquisitionCost);
 			AssetRules.Money(r, "PurchasePrice", PurchasePrice);
+			AssetRules.Money(r, "MonthlyPayment", MonthlyPayment);
+			AssetRules.Money(r, "MonthlyLeasePayment", MonthlyLeasePayment);
+			AssetRules.IntRange(r, "StateId", StateId, AssetState.MinId, AssetState.MaxId);
 			AssetRules.DateInRange(r, "AcquisitionDate", AcquisitionDate);
 			AssetRules.DateInRange(r, "InServiceDate", InServiceDate);
 			AssetRules.DateInRange(r, "RegistrationExpires", RegistrationExpires);

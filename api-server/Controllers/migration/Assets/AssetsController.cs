@@ -1,4 +1,6 @@
 using api_server.Controllers.Base;
+using api_server.FleetManagement;
+using db_model.FleetManagement;
 using api_server.Idempotency;
 using Microsoft.AspNetCore.Mvc;
 
@@ -6,15 +8,63 @@ namespace api_server.Assets
 {
 	/// <summary>
 	/// The asset registry (Fleet ▸ Administration) of the caller's company. Any member of the company may read and write; every query is scoped to the CompanyId of the token, and who
-	/// sees the page is decided by the menu rights. There is no delete: an asset leaves through the status Sold.
+	/// sees the page is decided by the menu rights. An asset is never deleted: it leaves through the status Sold.
 	/// Errors: 404 <c>AssetNotFound</c>; 400 <c>ValidationFailed</c> (fields in errors), <c>GpsDeviceNotFound</c> (errors.GpsDeviceId), <c>OrgUnitNotFound</c> / <c>OrgUnitNotBranch</c> /
 	/// <c>OrgUnitInactive</c> (errors.OrgUnitId), <c>FleetGroupNotFound</c> (errors.FleetGroupId), <c>UserNotMember</c> (errors.DriverUserId), <c>WarrantyNotFound</c> (errors["Warranties[i].Id"]: a warranty id that is not one of this asset's, any id on create); warranty field errors are <c>ValidationFailed</c> keyed <c>Warranties[i].Field</c>; 409 <c>AssetCodeTaken</c> (errors.AssetCode), <c>GpsDeviceTaken</c> (errors.GpsDeviceId), <c>AssetChanged</c>, <c>AssetOnLoan</c> (errors.OrgUnitId: an asset on loan keeps its branch until the loan is returned).
 	/// </summary>
 	public class AssetsController : AuthAPIController
 	{
-		public AssetsController(IAssetsService assets)
+		public AssetsController(IAssetsService assets, IAssetPhotosService photos)
 		{
 			mAssets = assets;
+			mPhotos = photos;
+		}
+
+		/// <summary>The request body is the picture itself; it replaces the asset's photo. 400 <c>FileRejected</c>; 404 <c>AssetNotFound</c>.</summary>
+		[HttpPut("/api/assets/{assetId:int}/photo")]
+		[RequestSizeLimit(IncidentLimits.PictureOrPdfBytes + 1024 * 1024)]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> SetAssetPhoto([FromRoute] int assetId, CancellationToken cancellationToken)
+		{
+			var result = await mPhotos.SetAsync(CompanyId, assetId, Request.Body, Request.ContentLength, cancellationToken);
+			return result.Outcome == AssetPhotoOutcome.Done ? NoContent() : PhotoFailure(result.Outcome);
+		}
+
+		/// <summary>404 <c>AssetNotFound</c> (also another company's asset) or <c>PhotoNotFound</c>.</summary>
+		[HttpGet("/api/assets/{assetId:int}/photo")]
+		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "application/octet-stream")]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> GetAssetPhoto([FromRoute] int assetId, CancellationToken cancellationToken)
+		{
+			var result = await mPhotos.OpenAsync(CompanyId, assetId, cancellationToken);
+			if (result.Outcome != AssetPhotoOutcome.Done) return PhotoFailure(result.Outcome);
+			Response.Headers.CacheControl = "private, no-store";
+			Response.Headers.XContentTypeOptions = "nosniff";
+			return File(result.Content!, "image/jpeg");
+		}
+
+		[HttpDelete("/api/assets/{assetId:int}/photo")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		public async Task<IActionResult> RemoveAssetPhoto([FromRoute] int assetId, CancellationToken cancellationToken)
+		{
+			var result = await mPhotos.RemoveAsync(CompanyId, assetId, cancellationToken);
+			return result.Outcome == AssetPhotoOutcome.Done ? NoContent() : PhotoFailure(result.Outcome);
+		}
+
+		private ObjectResult PhotoFailure(AssetPhotoOutcome outcome)
+		{
+			const string rejected = "Choose a JPEG, PNG or WebP picture that is not too large.";
+			return outcome switch
+			{
+				AssetPhotoOutcome.AssetNotFound => Fail(StatusCodes.Status404NotFound, "AssetNotFound", "There is no such asset."),
+				AssetPhotoOutcome.PhotoNotFound => Fail(StatusCodes.Status404NotFound, "PhotoNotFound", "This asset has no photo."),
+				AssetPhotoOutcome.FileRejected => FailFields(StatusCodes.Status400BadRequest, "FileRejected", rejected, new Dictionary<string, string[]> { ["File"] = [rejected] }),
+				AssetPhotoOutcome.FileStorageUnavailable => Fail(StatusCodes.Status503ServiceUnavailable, "FileStorageUnavailable", "Files are not available right now."),
+				_ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
+			};
 		}
 
 		/// <summary>Every asset of the company, newest first, Sold included.</summary>
@@ -97,5 +147,6 @@ namespace api_server.Assets
 		}
 
 		private readonly IAssetsService mAssets;
+		private readonly IAssetPhotosService mPhotos;
 	}
 }

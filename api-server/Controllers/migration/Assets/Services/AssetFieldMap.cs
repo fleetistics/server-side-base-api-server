@@ -9,6 +9,9 @@ namespace api_server.Assets
 		{
 			a.AcquisitionCost = d.AcquisitionCost;
 			a.PurchasePrice = d.PurchasePrice;
+			a.MonthlyPayment = d.MonthlyPayment;
+			a.MonthlyLeasePayment = d.MonthlyLeasePayment;
+			a.StateId = d.StateId;
 			a.AcquisitionDate = d.AcquisitionDate;
 			a.InServiceDate = d.InServiceDate;
 			a.RegistrationExpires = d.RegistrationExpires;
@@ -77,6 +80,9 @@ namespace api_server.Assets
 		{
 			if (p.AcquisitionCost.IsSet) a.AcquisitionCost = p.AcquisitionCost.Value;
 			if (p.PurchasePrice.IsSet) a.PurchasePrice = p.PurchasePrice.Value;
+			if (p.MonthlyPayment.IsSet) a.MonthlyPayment = p.MonthlyPayment.Value;
+			if (p.MonthlyLeasePayment.IsSet) a.MonthlyLeasePayment = p.MonthlyLeasePayment.Value;
+			if (p.StateId.IsSet) a.StateId = p.StateId.Value;
 			if (p.AcquisitionDate.IsSet) a.AcquisitionDate = p.AcquisitionDate.Value;
 			if (p.InServiceDate.IsSet) a.InServiceDate = p.InServiceDate.Value;
 			if (p.RegistrationExpires.IsSet) a.RegistrationExpires = p.RegistrationExpires.Value;
@@ -154,6 +160,10 @@ namespace api_server.Assets
 			dto.CreationDate = a.CreationDate;
 			dto.AcquisitionCost = a.AcquisitionCost;
 			dto.PurchasePrice = a.PurchasePrice;
+			dto.MonthlyPayment = a.MonthlyPayment;
+			dto.MonthlyLeasePayment = a.MonthlyLeasePayment;
+			dto.StateId = a.StateId;
+			dto.PhotoKey = AssetPhotos.Key(a.PhotoFileName);
 			dto.AcquisitionDate = a.AcquisitionDate;
 			dto.InServiceDate = a.InServiceDate;
 			dto.RegistrationExpires = a.RegistrationExpires;

@@ -68,8 +68,14 @@ namespace api_server.Rideshare
 			var names = await JobContacts.NamesAsync(repository,
 				inspections.Select(i => i.UserId).Concat(emails.Select(e => e.DriverUserId)).Append(r.CreatedByUserId).Append(r.CanceledByUserId ?? r.CreatedByUserId), cancellationToken);
 
+			var isOpen = r.StatusId is RideshareStatus.Reserved or RideshareStatus.CheckedOut;
+			var boxes = isOpen ? await RideshareCommon.KeyBoxSerialsAsync(repository, [r.CompanyAssetId], cancellationToken) : [];
+			var help = isOpen ? await repository.GetQueryable<RideshareBreakdownHelp>(h => h.CompanyId == companyId).AsNoTracking().SingleOrDefaultAsync(cancellationToken) : null;
+
 			return new(new RideshareReservationDto
 			{
+				KeyBoxSerial = boxes.GetValueOrDefault(r.CompanyAssetId), BreakdownWhatToDo = help?.WhatToDo,
+				BreakdownContacts = help == null ? [] : await RideshareCommon.BreakdownContactsAsync(repository, companyId, cancellationToken),
 				Id = row.Id, Number = row.Number, CompanyAssetId = row.CompanyAssetId, AssetCode = row.AssetCode, AssetName = row.AssetName, DriverUserId = row.DriverUserId,
 				DriverName = row.DriverName, Start = row.Start, End = row.End, BusyFrom = row.BusyFrom, ReturnedDate = row.ReturnedDate, StatusId = row.StatusId,
 				IsLate = row.IsLate, IsOverdue = row.IsOverdue, FuelOut = row.FuelOut, FuelIn = row.FuelIn, IssueCount = row.IssueCount,

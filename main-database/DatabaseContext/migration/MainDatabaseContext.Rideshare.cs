@@ -13,6 +13,52 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 		// The exclusion constraint against double booking is raw SQL in the migration AddRideshare; the model does not know it.
 		private void createRideshareModel(ModelBuilder modelBuilder)
 		{
+			modelBuilder.Entity<RideshareKeyBox>(entity =>
+			{
+				entity.ToTable("rideshare_key_box");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Serial).HasMaxLength(RideshareKeyLimits.Serial);
+				entity.Property(e => e.SerialKey).HasMaxLength(RideshareKeyLimits.Serial);
+				entity.Property(e => e.Code).HasMaxLength(RideshareKeyLimits.Code);
+				entity.HasIndex(e => new { e.CompanyId, e.SerialKey }).IsUnique().HasFilter("\"RemovedDate\" IS NULL");
+				// At most one box per asset.
+				entity.HasIndex(e => e.CompanyAssetId).IsUnique().HasFilter("\"CompanyAssetId\" IS NOT NULL");
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<CompanyAsset>().WithMany().HasForeignKey(e => e.CompanyAssetId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<RideshareKeyBoxMove>(entity =>
+			{
+				entity.ToTable("rideshare_key_box_move");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => new { e.CompanyId, e.KeyBoxId });
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<RideshareKeyBox>().WithMany().HasForeignKey(e => e.KeyBoxId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<CompanyAsset>().WithMany().HasForeignKey(e => e.FromAssetId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<CompanyAsset>().WithMany().HasForeignKey(e => e.ToAssetId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<RideshareBreakdownHelp>(entity =>
+			{
+				entity.ToTable("rideshare_breakdown_help");
+				entity.HasKey(e => new { e.CompanyId });
+				entity.Property(e => e.CompanyId).ValueGeneratedNever();
+				entity.Property(e => e.WhatToDo).HasMaxLength(RideshareKeyLimits.WhatToDo);
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.SavedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+			modelBuilder.Entity<RideshareBreakdownContact>(entity =>
+			{
+				entity.ToTable("rideshare_breakdown_contact", t => t.HasCheckConstraint("CK_rideshare_breakdown_contact_Position", $"\"Position\" BETWEEN 1 AND {RideshareKeyLimits.Contacts}"));
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.Property(e => e.Name).HasMaxLength(RideshareKeyLimits.ContactName);
+				entity.Property(e => e.WhenToCall).HasMaxLength(RideshareKeyLimits.ContactWhen);
+				entity.Property(e => e.Phone).HasMaxLength(RideshareKeyLimits.Phone);
+				entity.HasIndex(e => new { e.CompanyId, e.Position }).IsUnique();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+			});
 			modelBuilder.Entity<RideshareAsset>(entity =>
 			{
 				entity.ToTable("rideshare_asset", t => t.HasCheckConstraint("CK_rideshare_asset_Mode", $"\"ModeId\" BETWEEN {RideshareMode.Exclude} AND {RideshareMode.OutOfService}"));

@@ -121,7 +121,9 @@ namespace api_server.OrgStructure
 				if (request.ParentId != null && await NameTakenAsync(companyId, request.ParentId, name, null, cancellationToken)) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.NameTaken);
 				if (code != null && await CodeTakenAsync(companyId, code, null, cancellationToken)) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.CodeTaken);
 
-				var unit = new OrgUnit { CompanyId = companyId, ParentId = request.ParentId, OrgUnitLevelId = request.LevelId, Name = name, Code = code, Location = location, IsActive = true };
+				var unit = new OrgUnit { CompanyId = companyId, ParentId = request.ParentId, OrgUnitLevelId = request.LevelId, Name = name, Code = code, Location = location, IsActive = true,
+					Street = OrgUnitText.NormalizeLocation(request.Street), City = OrgUnitText.NormalizeLocation(request.City), State = OrgUnitText.NormalizeState(request.State), Zip = OrgUnitText.NormalizeLocation(request.Zip) };
+				OrgUnitText.DeriveLocation(unit, false);
 				mRepository.Create(unit);
 				await mRepository.SaveAsync(cancellationToken);
 				return OrgResult<OrgUnitDto>.Ok(new OrgUnitDto(unit));
@@ -165,6 +167,12 @@ namespace api_server.OrgStructure
 				unit.Name = newName;
 				unit.Code = newCode;
 				unit.Location = newLocation;
+				var hadCity = unit.City != null;
+				if (request.Street.IsSet) unit.Street = OrgUnitText.NormalizeLocation(request.Street.Value);
+				if (request.City.IsSet) unit.City = OrgUnitText.NormalizeLocation(request.City.Value);
+				if (request.State.IsSet) unit.State = OrgUnitText.NormalizeState(request.State.Value);
+				if (request.Zip.IsSet) unit.Zip = OrgUnitText.NormalizeLocation(request.Zip.Value);
+				OrgUnitText.DeriveLocation(unit, hadCity);
 				unit.IsActive = newActive;
 				await mRepository.SaveAsync(cancellationToken);
 				return OrgResult<OrgUnitDto>.Ok(new OrgUnitDto(unit) { HasAssets = await mOrgAssets.UnitHasAssetsAsync(companyId, unit.Id, cancellationToken), HasTransfers = await UnitHasTransfersAsync(companyId, unit.Id, cancellationToken) });

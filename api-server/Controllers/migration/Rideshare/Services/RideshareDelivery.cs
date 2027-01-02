@@ -90,6 +90,7 @@ namespace api_server.Rideshare
 					.Select(a => new { a.Id, a.AssetCode, a.Year, a.Make, a.Model }).ToDictionaryAsync(a => a.Id, cancellationToken);
 				var parking = await repository.GetQueryable<RideshareAsset>(a => assetIds.Contains(a.CompanyAssetId)).AsNoTracking()
 					.ToDictionaryAsync(a => a.CompanyAssetId, a => a.ParkingSpace, cancellationToken);
+				var keyBoxes = await RideshareCommon.KeyBoxSerialsAsync(repository, assetIds, cancellationToken);
 				var userIds = emails.Select(e => e.DriverUserId).Distinct().ToList();
 				var companyIds = emails.Select(e => e.CompanyId).Distinct().ToList();
 				var users = await repository.GetQueryable<User>(u => userIds.Contains(u.Id)).AsNoTracking()
@@ -147,7 +148,7 @@ namespace api_server.Rideshare
 					var asset = assets[reservation.CompanyAssetId];
 					var (subject, text, html) = Email(email.ReminderId, reservation,
 						string.Join(" · ", new[] { asset.AssetCode, RideshareCommon.AssetName(asset.Year, asset.Make, asset.Model) }.Where(p => p.Length > 0)),
-						parking.GetValueOrDefault(reservation.CompanyAssetId), company, zones[email.CompanyId], portal);
+						parking.GetValueOrDefault(reservation.CompanyAssetId), company, zones[email.CompanyId], portal, keyBoxes.GetValueOrDefault(reservation.CompanyAssetId));
 					var emailRef = RefPrefix + Guid.NewGuid().ToString("N");
 					try
 					{
@@ -181,7 +182,7 @@ namespace api_server.Rideshare
 
 		/// <summary>Number, asset, times, parking space, the key text that fits, and a link.</summary>
 		internal static (string Subject, string Text, string Html) Email(short reminder, RideshareReservation r, string asset, string? parking, RideshareSettings settings,
-			TimeZoneInfo zone, string portal)
+			TimeZoneInfo zone, string portal, string? keyBox = null)
 		{
 			var number = RideshareCommon.Number(r.Number);
 			var (subject, lead) = reminder switch
@@ -202,6 +203,8 @@ namespace api_server.Rideshare
 			if (IncidentRules.Line(parking) is { } place) facts.Add(("Parking space", place));
 			if (reminder is RideshareReminder.Made or RideshareReminder.KeyPickup && !string.IsNullOrWhiteSpace(settings.KeyPickupText))
 				facts.Add(("Key pickup", settings.KeyPickupText));
+			// The serial only; a box code is never in an email.
+			if (reminder == RideshareReminder.KeyPickup && IncidentRules.Line(keyBox) is { } box) facts.Add(("Key box", box));
 			if (reminder is RideshareReminder.Made or RideshareReminder.KeyDropOff && !string.IsNullOrWhiteSpace(settings.KeyDropoffText))
 				facts.Add(("Key drop off", settings.KeyDropoffText));
 

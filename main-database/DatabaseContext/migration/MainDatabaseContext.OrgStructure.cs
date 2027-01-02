@@ -36,6 +36,10 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.Property(e => e.Name).HasMaxLength(OrgUnitLimits.Name);
 				entity.Property(e => e.Code).HasMaxLength(OrgUnitLimits.Code);
 				entity.Property(e => e.Location).HasMaxLength(OrgUnitLimits.Location);
+				entity.Property(e => e.Street).HasMaxLength(OrgUnitLimits.Street);
+				entity.Property(e => e.City).HasMaxLength(OrgUnitLimits.City);
+				entity.Property(e => e.State).HasMaxLength(OrgUnitLimits.State);
+				entity.Property(e => e.Zip).HasMaxLength(OrgUnitLimits.Zip);
 				// Sibling names compare case-insensitively in the database (shared collation), so the service uses a plain ==.
 				if (Database.IsNpgsql())
 				{

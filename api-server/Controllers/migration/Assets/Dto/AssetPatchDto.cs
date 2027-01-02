@@ -22,6 +22,9 @@ namespace api_server.Assets
 		public Optional<int?> DriverUserId { get; set; }
 		public Optional<decimal?> AcquisitionCost { get; set; }
 		public Optional<decimal?> PurchasePrice { get; set; }
+		public Optional<decimal?> MonthlyPayment { get; set; }
+		public Optional<decimal?> MonthlyLeasePayment { get; set; }
+		public Optional<short?> StateId { get; set; }
 		public Optional<DateOnly?> AcquisitionDate { get; set; }
 		public Optional<DateOnly?> InServiceDate { get; set; }
 		public Optional<DateOnly?> RegistrationExpires { get; set; }
@@ -103,6 +106,9 @@ namespace api_server.Assets
 			AssetRules.IntRange(r, "DriverUserId", DriverUserId.IsSet ? DriverUserId.Value : null, 1, int.MaxValue);
 			AssetRules.Money(r, "AcquisitionCost", (AcquisitionCost.IsSet ? AcquisitionCost.Value : null));
 			AssetRules.Money(r, "PurchasePrice", (PurchasePrice.IsSet ? PurchasePrice.Value : null));
+			AssetRules.Money(r, "MonthlyPayment", (MonthlyPayment.IsSet ? MonthlyPayment.Value : null));
+			AssetRules.Money(r, "MonthlyLeasePayment", (MonthlyLeasePayment.IsSet ? MonthlyLeasePayment.Value : null));
+			AssetRules.IntRange(r, "StateId", StateId.IsSet ? StateId.Value : null, AssetState.MinId, AssetState.MaxId);
 			AssetRules.DateInRange(r, "AcquisitionDate", (AcquisitionDate.IsSet ? AcquisitionDate.Value : null));
 			AssetRules.DateInRange(r, "InServiceDate", (InServiceDate.IsSet ? InServiceDate.Value : null));
 			AssetRules.DateInRange(r, "RegistrationExpires", (RegistrationExpires.IsSet ? RegistrationExpires.Value : null));

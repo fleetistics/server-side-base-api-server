@@ -40,7 +40,9 @@ namespace api_server.OrgStructure
 				{
 					Id = nextId, CompanyId = companyId, OrgUnitLevelId = a.LevelId, Name = OrgUnitText.NormalizeName(a.Name)!, Code = OrgUnitText.NormalizeCode(a.Code),
 					Location = OrgUnitText.NormalizeLocation(a.Location), IsActive = true,
+					Street = OrgUnitText.NormalizeLocation(a.Street), City = OrgUnitText.NormalizeLocation(a.City), State = OrgUnitText.NormalizeState(a.State), Zip = OrgUnitText.NormalizeLocation(a.Zip),
 				};
+				OrgUnitText.DeriveLocation(after[nextId], false);
 				nextId--;
 			}
 			// A parent given by a key that no added level has does not exist.
@@ -56,6 +58,12 @@ namespace api_server.OrgStructure
 				if (c.Name.IsSet) next.Name = OrgUnitText.NormalizeName(c.Name.Value)!;
 				if (c.Code.IsSet) next.Code = OrgUnitText.NormalizeCode(c.Code.Value);
 				if (c.Location.IsSet) next.Location = OrgUnitText.NormalizeLocation(c.Location.Value);
+				var hadCity = next.City != null;
+				if (c.Street.IsSet) next.Street = OrgUnitText.NormalizeLocation(c.Street.Value);
+				if (c.City.IsSet) next.City = OrgUnitText.NormalizeLocation(c.City.Value);
+				if (c.State.IsSet) next.State = OrgUnitText.NormalizeState(c.State.Value);
+				if (c.Zip.IsSet) next.Zip = OrgUnitText.NormalizeLocation(c.Zip.Value);
+				OrgUnitText.DeriveLocation(next, hadCity);
 				if (c.IsActive.IsSet) next.IsActive = c.IsActive.Value;
 				if (unit.ParentId == null && (next.OrgUnitLevelId != unit.OrgUnitLevelId || next.ParentId != null || next.IsActive != unit.IsActive)) return Refuse(OrgOutcome.RootLocked, c.Id);
 			}
@@ -105,6 +113,7 @@ namespace api_server.OrgStructure
 				var created = level.Select(u => (Temp: u.Id, Unit: new OrgUnit
 				{
 					CompanyId = companyId, ParentId = Real(u.ParentId), OrgUnitLevelId = u.OrgUnitLevelId, Name = u.Name, Code = u.Code, Location = u.Location, IsActive = true,
+					Street = u.Street, City = u.City, State = u.State, Zip = u.Zip,
 				})).ToList();
 				foreach (var (_, unit) in created) mRepository.Create(unit);
 				await mRepository.SaveAsync(cancellationToken);
@@ -120,6 +129,10 @@ namespace api_server.OrgStructure
 				unit.Name = next.Name;
 				unit.Code = next.Code;
 				unit.Location = next.Location;
+				unit.Street = next.Street;
+				unit.City = next.City;
+				unit.State = next.State;
+				unit.Zip = next.Zip;
 				unit.IsActive = next.IsActive;
 			}
 			await mRepository.SaveAsync(cancellationToken);
@@ -138,6 +151,7 @@ namespace api_server.OrgStructure
 		private static OrgUnit Copy(OrgUnit u) => new()
 		{
 			Id = u.Id, CompanyId = u.CompanyId, ParentId = u.ParentId, OrgUnitLevelId = u.OrgUnitLevelId, Name = u.Name, Code = u.Code, Location = u.Location, IsActive = u.IsActive,
+			Street = u.Street, City = u.City, State = u.State, Zip = u.Zip,
 		};
 	}
 }

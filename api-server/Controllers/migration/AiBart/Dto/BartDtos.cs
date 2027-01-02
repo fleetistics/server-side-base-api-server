@@ -98,6 +98,8 @@ namespace api_server.AiBart
 		public bool CorrectionTrain { get; set; }
 		/// <summary>The company the correction is limited to; null = every company.</summary>
 		public int? CorrectionCompanyId { get; set; }
+		/// <summary>The support case opened from this entry, shown as CASE-1001; absent when none.</summary>
+		public int? SupportCaseNumber { get; set; }
 	}
 
 	public class BartLogPageDto

@@ -123,6 +123,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasOne<AiBartEntryKind>().WithMany().HasForeignKey(e => e.KindId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<AiBartSource>().WithMany().HasForeignKey(e => e.SourceId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<AiBartRating>().WithMany().HasForeignKey(e => e.RatingId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<db_model.SupportCases.SupportCase>().WithMany().HasForeignKey(e => e.SupportCaseId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<AiRequest>().WithMany().HasForeignKey(e => e.AiRequestId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CorrectionByUserId).OnDelete(DeleteBehavior.Restrict);
 				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CorrectionCompanyId).OnDelete(DeleteBehavior.Restrict);

@@ -44,6 +44,9 @@ namespace db_model.AiAssistance
 		/// <summary>The correction applies only to this company; null = every company (the default).</summary>
 		public int? CorrectionCompanyId { get; set; }
 
+		/// <summary>The support case that was opened from this entry; null = none.</summary>
+		public int? SupportCaseId { get; set; }
+
 		public DateTime LatestUpdate { get; set; }
 	}
 }
