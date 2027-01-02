@@ -41,7 +41,7 @@ namespace api_server.Jobs
 			select new Row { Payment = p, Invoice = d, Job = j, MethodName = m.Name };
 
 		/// <summary>Account credit is not money received: the summary's figures leave it and void payments out; the list and the export name both.</summary>
-		private static IQueryable<Row> Counted(IQueryable<Row> rows) => rows.Where(r => !r.Payment.IsVoid && r.Payment.MethodId != BillingPaymentMethod.AccountCredit);
+		private static IQueryable<Row> Counted(IQueryable<Row> rows) => rows.Where(r => !r.Payment.IsVoid && r.Payment.MethodId != BillingPaymentMethod.AccountCredit && r.Payment.MethodId != BillingPaymentMethod.Return);
 
 		/// <summary>The company's current calendar month.</summary>
 		private async Task<IQueryable<Row>> ThisMonthAsync(IQueryable<Row> rows, int companyId, CancellationToken cancellationToken)

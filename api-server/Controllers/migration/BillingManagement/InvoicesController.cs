@@ -235,6 +235,8 @@ namespace api_server.BillingManagement
 			InvoiceOutcome.InvoiceHasPayments => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.InvoiceHasPayments), "This invoice has payments. Void them first, or close the invoice."),
 			InvoiceOutcome.AmountExceedsBalance => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.AmountExceedsBalance), "The amount is more than the balance of the invoice."),
 			InvoiceOutcome.PaymentStatusChanged => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.PaymentStatusChanged), "This payment is already void."),
+			InvoiceOutcome.ReturnPayment => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.ReturnPayment), "This entry comes from a return and cannot be voided."),
+			InvoiceOutcome.PaymentReturned => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.PaymentReturned), "A return gave this money back, so the payment cannot be voided."),
 			InvoiceOutcome.OrderAlreadyInvoiced => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.OrderAlreadyInvoiced), "This order already has an invoice."),
 			InvoiceOutcome.OrderStatusChanged => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.OrderStatusChanged), "The status of this order has changed. Reload it and try again."),
 			InvoiceOutcome.OrderNothingToInvoice => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.OrderNothingToInvoice), "This order has no one-time line to invoice."),

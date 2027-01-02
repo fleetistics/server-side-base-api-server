@@ -87,6 +87,9 @@ namespace api_server.SalesManagement
 
 		// ---------------------------------------------------------------- invoices
 
+		/// <summary>The valid payments made by returns: counted in an invoice's paid amount, never money received.</summary>
+		private IQueryable<BillingPayment> ReturnPayments() => repository.GetQueryable<BillingPayment>(x => !x.IsVoid && x.MethodId == BillingPaymentMethod.Return);
+
 		public async Task<SalesInvoiceSummaryDto> InvoiceSummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
 			var today = CompanyToday.In(await settings.GetTimeZoneIdAsync(companyId, cancellationToken), time.GetUtcNow(), out _);
@@ -100,10 +103,12 @@ namespace api_server.SalesManagement
 				Overdue = g.Sum(d => d.StatusId == issued && d.DueDate < today ? d.Total - d.PaidAmount - d.WrittenOffAmount : 0m),
 				Collected = g.Sum(d => d.PaidAmount),
 			}).FirstOrDefaultAsync(cancellationToken);
+			// What a return took off an invoice is in PaidAmount and was never received.
+			var returned = await ReturnPayments().Where(x => SalesDocuments.Invoices(repository, companyId, userId).Any(d => d.Id == x.InvoiceId)).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
 			return figures == null ? new SalesInvoiceSummaryDto() : new SalesInvoiceSummaryDto
 			{
 				Count = figures.Count, OutstandingCount = figures.OutstandingCount, Outstanding = figures.Outstanding, OverdueCount = figures.OverdueCount, Overdue = figures.Overdue,
-				Collected = figures.Collected,
+				Collected = figures.Collected - returned,
 			};
 		}
 
@@ -136,7 +141,7 @@ namespace api_server.SalesManagement
 				"overdue" => rows.Where(r => r.Document.StatusId == issued && r.Document.PaidAmount + r.Document.WrittenOffAmount < r.Document.Total && r.Document.DueDate < today),
 				"void" => rows.Where(r => r.Document.StatusId == BillingDocumentStatus.Void),
 				"unpaid" => rows.Where(r => r.Document.StatusId == issued && r.Document.PaidAmount + r.Document.WrittenOffAmount < r.Document.Total),
-				"collected" => rows.Where(r => r.Document.PaidAmount > 0),
+				"collected" => rows.Where(r => r.Document.PaidAmount > (ReturnPayments().Where(x => x.InvoiceId == r.Document.Id).Sum(x => (decimal?)x.Amount) ?? 0m)),
 				_ => rows,
 			};
 			if (JobText.Clean(query.Search) is { } text)

@@ -162,6 +162,8 @@ namespace api_server.BillingManagement
 		public required decimal RecurringMonthly { get; set; }
 		public string? PaymentTerm { get; set; }
 		public required string CreatedByName { get; set; }
+		/// <summary>When the last reminder went out.</summary>
+		public DateTime? RemindedAt { get; set; }
 		public int? OrderId { get; set; }
 		public string? OrderNumber { get; set; }
 	}
@@ -180,6 +182,12 @@ namespace api_server.BillingManagement
 	{
 		public required short Id { get; set; }
 		public required string Name { get; set; }
+	}
+
+	public class SalesReminderDto
+	{
+		public required string SentTo { get; set; }
+		public required DateTime SentAt { get; set; }
 	}
 
 	public class SalesListDto

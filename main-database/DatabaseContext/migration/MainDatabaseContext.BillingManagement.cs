@@ -16,6 +16,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createBillingDiscountsModel(modelBuilder);
 			createBillingSalesModel(modelBuilder);
 			createBillingOrderCareModel(modelBuilder);
+			createBillingReturnsModel(modelBuilder);
 			createBillingRecurringModel(modelBuilder);
 			createBillingContactModel(modelBuilder);
 			createBillingSignatureModel(modelBuilder);

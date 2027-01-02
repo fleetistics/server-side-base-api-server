@@ -54,6 +54,8 @@ namespace db_model.BillingManagement
 		public int Number { get; set; }
 		public decimal Amount { get; set; }
 		public string Reason { get; set; } = default!;
+		/// <summary>The return this credit was given for.</summary>
+		public int? ReturnId { get; set; }
 		public int CreatedByUserId { get; set; }
 		/// <summary>UTC.</summary>
 		public DateTime CreationDate { get; set; }
