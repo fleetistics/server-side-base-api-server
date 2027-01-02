@@ -1,4 +1,5 @@
-﻿using api_server.OrgAssets;
+﻿using api_server.OrgAccess;
+using api_server.OrgAssets;
 using db_model.Inventory;
 using db_model.OrgStructure;
 using exs.Database.Commons.Interfaces;
@@ -48,6 +49,8 @@ namespace api_server.OrgStructure
 		CodeTaken,
 		/// <summary>The row changed while it was being saved. 409 <c>OrgUnitChanged</c>.</summary>
 		Changed,
+		/// <summary>The caller may not change the organization (<see cref="IOrgStructureRights"/>). 403 <c>OrgChangeNotAllowed</c>.</summary>
+		NotAllowed,
 	}
 
 	/// <summary><paramref name="Level"/> is the Id or temporary key of the level a refused draft save stopped at.</summary>
@@ -60,22 +63,23 @@ namespace api_server.OrgStructure
 	public interface IOrgUnitsService
 	{
 		/// <summary>All units of the company, active and inactive, ordered by Id. Empty when it has no tree yet.</summary>
-		Task<List<OrgUnitDto>> ListAsync(int companyId, CancellationToken cancellationToken);
+		/// A person limited to their level gets their units and below, and the units above as a path only.
+		Task<List<OrgUnitDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Creates the root (no parent, level Corporate) when the company has no unit, otherwise a child. Fails with RootExists, ParentRequired, ParentNotFound,
 		/// ParentLevelTooLow, ParentInactive, NameTaken or CodeTaken.
 		/// </summary>
-		Task<OrgResult<OrgUnitDto>> CreateAsync(int companyId, OrgUnitCreateDto request, CancellationToken cancellationToken);
+		Task<OrgResult<OrgUnitDto>> CreateAsync(int companyId, int userId, OrgUnitCreateDto request, CancellationToken cancellationToken);
 
 		/// <summary>Changes the fields that are set. NotFound for an unknown id or another company's unit; the other outcomes are the tree rules.</summary>
-		Task<OrgResult<OrgUnitDto>> PatchAsync(int companyId, int unitId, OrgUnitPatchDto request, CancellationToken cancellationToken);
+		Task<OrgResult<OrgUnitDto>> PatchAsync(int companyId, int userId, int unitId, OrgUnitPatchDto request, CancellationToken cancellationToken);
 
 		/// <summary>NotFound, RootLocked (the root) or HasChildren; Done deletes the unit.</summary>
-		Task<OrgOutcome> DeleteAsync(int companyId, int unitId, CancellationToken cancellationToken);
+		Task<OrgOutcome> DeleteAsync(int companyId, int userId, int unitId, CancellationToken cancellationToken);
 
 		/// <summary>Saves a whole draft of the tree in one transaction, by the rules of create, patch and delete. Anything refused saves nothing.</summary>
-		Task<OrgResult<OrgUnitDto>> SaveDraftAsync(int companyId, OrgUnitDraftDto request, CancellationToken cancellationToken);
+		Task<OrgResult<OrgUnitDto>> SaveDraftAsync(int companyId, int userId, OrgUnitDraftDto request, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -85,30 +89,46 @@ namespace api_server.OrgStructure
 	/// </summary>
 	public sealed partial class OrgUnitsService : IOrgUnitsService
 	{
-		public OrgUnitsService(IRepository repository, IOrgAssetsService orgAssets)
+		public OrgUnitsService(IRepository repository, IOrgAssetsService orgAssets, IOrgAccessService access, IOrgStructureRights rights)
 		{
+			mAccess = access;
+			mRights = rights;
 			mRepository = repository;
 			mOrgAssets = orgAssets;
 		}
 
-		public async Task<List<OrgUnitDto>> ListAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<List<OrgUnitDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
 			// The assets per unit come from one grouped query on asset_company_asset (indexed on OrgUnitId), through the OrgAssets mixed area.
 			var assets = await mOrgAssets.UnitIdsWithAssets(companyId).GroupBy(id => id).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 			// HasTransfers is an EXISTS on org_transfer (indexed on FromOrgUnitId and ToOrgUnitId); the table is in this area.
 			var transfers = mRepository.GetQueryable<OrgTransfer>(t => t.CompanyId == companyId).AsNoTracking();
 			var rows = await mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId).AsNoTracking().OrderBy(u => u.Id)
 				.Select(u => new { Unit = u, HasTransfers = transfers.Any(t => t.FromOrgUnitId == u.Id || t.ToOrgUnitId == u.Id) }).ToListAsync(cancellationToken);
-			return rows.Select(r => new OrgUnitDto(r.Unit) { HasAssets = assets.ContainsKey(r.Unit.Id), AssetCount = assets.GetValueOrDefault(r.Unit.Id), HasTransfers = r.HasTransfers }).ToList();
+			OrgUnitDto Full(OrgUnit unit, bool hasTransfers) => new(unit) { HasAssets = assets.ContainsKey(unit.Id), AssetCount = assets.GetValueOrDefault(unit.Id), HasTransfers = hasTransfers };
+			if (reach.IsAll) return rows.Select(r => Full(r.Unit, r.HasTransfers)).ToList();
+			var byId = rows.ToDictionary(r => r.Unit.Id, r => r.Unit);
+			var above = new HashSet<int>();
+			foreach (var unit in rows.Where(r => reach.SeesUnit(r.Unit.Id)).Select(r => r.Unit))
+			{
+				for (var parent = unit.ParentId; parent is { } id && !reach.SeesUnit(id) && above.Add(id); parent = byId[id].ParentId) { }
+			}
+			return rows.Where(r => reach.SeesUnit(r.Unit.Id) || above.Contains(r.Unit.Id))
+				.Select(r => above.Contains(r.Unit.Id)
+					? new OrgUnitDto { Id = r.Unit.Id, ParentId = r.Unit.ParentId, LevelId = r.Unit.OrgUnitLevelId, Name = r.Unit.Name, IsActive = r.Unit.IsActive, IsPathOnly = true }
+					: Full(r.Unit, r.HasTransfers))
+				.ToList();
 		}
 
-		public Task<OrgResult<OrgUnitDto>> CreateAsync(int companyId, OrgUnitCreateDto request, CancellationToken cancellationToken)
+		public Task<OrgResult<OrgUnitDto>> CreateAsync(int companyId, int userId, OrgUnitCreateDto request, CancellationToken cancellationToken)
 		{
 			var name = OrgUnitText.NormalizeName(request.Name)!;
 			var code = OrgUnitText.NormalizeCode(request.Code);
 			var location = OrgUnitText.NormalizeLocation(request.Location);
-			return WriteAsync(companyId, async units =>
+			return WriteAsync(companyId, userId, async (units, reach) =>
 			{
+				if (request.ParentId is { } outside && !reach.SeesUnit(outside)) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.ParentNotFound);
 				if (request.ParentId == null)
 				{
 					if (units.Count > 0) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.RootExists);
@@ -130,11 +150,12 @@ namespace api_server.OrgStructure
 			}, cancellationToken);
 		}
 
-		public Task<OrgResult<OrgUnitDto>> PatchAsync(int companyId, int unitId, OrgUnitPatchDto request, CancellationToken cancellationToken)
+		public Task<OrgResult<OrgUnitDto>> PatchAsync(int companyId, int userId, int unitId, OrgUnitPatchDto request, CancellationToken cancellationToken)
 		{
-			return WriteAsync(companyId, async units =>
+			return WriteAsync(companyId, userId, async (units, reach) =>
 			{
-				var unit = units.FirstOrDefault(u => u.Id == unitId);
+				var unit = units.FirstOrDefault(u => u.Id == unitId && reach.SeesUnit(u.Id));
+				if (unit != null && request.ParentId.IsSet && request.ParentId.Value is { } outside && outside != unit.ParentId && !reach.SeesUnit(outside)) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.ParentNotFound);
 				if (unit == null) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.NotFound);
 
 				var newLevel = request.LevelId.IsSet ? request.LevelId.Value : unit.OrgUnitLevelId;
@@ -184,11 +205,11 @@ namespace api_server.OrgStructure
 		/// points at a unit (members, transfers, assets, stock items: steps 6 to 8 and AID-68) does so with a Restrict FK: a unit that anything refers to can never be deleted, only
 		/// deactivated. So only a unit with no history can be deleted. Today the only reference is a child unit (HasChildren, inactive children count).
 		/// </remarks>
-		public async Task<OrgOutcome> DeleteAsync(int companyId, int unitId, CancellationToken cancellationToken)
+		public async Task<OrgOutcome> DeleteAsync(int companyId, int userId, int unitId, CancellationToken cancellationToken)
 		{
-			var result = await WriteAsync(companyId, async units =>
+			var result = await WriteAsync(companyId, userId, async (units, reach) =>
 			{
-				var unit = units.FirstOrDefault(u => u.Id == unitId);
+				var unit = units.FirstOrDefault(u => u.Id == unitId && reach.SeesUnit(u.Id));
 				if (unit == null) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.NotFound);
 				if (unit.ParentId == null) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.RootLocked);
 				if (units.Any(u => u.ParentId == unitId)) return OrgResult<OrgUnitDto>.Fail(OrgOutcome.HasChildren);
@@ -207,8 +228,8 @@ namespace api_server.OrgStructure
 			// An admin role must stay at its level, so a unit that holds one cannot change level (standard roles do not block it).
 			if (await mRepository.GetQueryable<User2OrgUnit>(a => a.OrgUnitId == unit.Id && OrgAssignmentRules.AdminRoleIds.Contains(a.OrgRoleId)).AnyAsync(cancellationToken))
 				return OrgOutcome.HasAdminAssignments;
-			// Assets sit on Branches only, so a unit that holds assets cannot stop being a Branch.
-			if (unit.OrgUnitLevelId == OrgUnitLevel.Branch && await mOrgAssets.UnitHasAssetsAsync(companyId, unit.Id, cancellationToken)) return OrgOutcome.AssetsNeedBranch;
+			// Assets sit on Branches and Departments only, so a unit that holds assets cannot move above them.
+			if (newLevel is not (OrgUnitLevel.Branch or OrgUnitLevel.Department) && unit.OrgUnitLevelId is OrgUnitLevel.Branch or OrgUnitLevel.Department && await mOrgAssets.UnitHasAssetsAsync(companyId, unit.Id, cancellationToken)) return OrgOutcome.AssetsNeedBranch;
 			return null;
 		}
 
@@ -227,7 +248,7 @@ namespace api_server.OrgStructure
 		/// One write: a transaction (inside the execution strategy, which may run the block again, hence the cleared tracker), the company's advisory lock, then
 		/// the company's units loaded after the lock so they include everything committed before it. Only a Done result is committed.
 		/// </summary>
-		private async Task<OrgResult<OrgUnitDto>> WriteAsync(int companyId, Func<List<OrgUnit>, Task<OrgResult<OrgUnitDto>>> work, CancellationToken cancellationToken)
+		private async Task<OrgResult<OrgUnitDto>> WriteAsync(int companyId, int userId, Func<List<OrgUnit>, OrgReach, Task<OrgResult<OrgUnitDto>>> work, CancellationToken cancellationToken)
 		{
 			var db = mRepository.DbContext;
 			OrgResult<OrgUnitDto> result = OrgResult<OrgUnitDto>.Fail(OrgOutcome.Changed);
@@ -235,8 +256,11 @@ namespace api_server.OrgStructure
 			{
 				await mOrgAssets.RunUnderOrgLockAsync(companyId, async () =>
 				{
+					// Asked after the lock: a right taken away by the write before this one counts.
+					if (!await mRights.CanChangeAsync(companyId, userId, cancellationToken)) { result = OrgResult<OrgUnitDto>.Fail(OrgOutcome.NotAllowed); return false; }
+					var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
 					var units = await mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId).ToListAsync(cancellationToken);
-					result = await work(units);
+					result = await work(units, reach);
 					return result.Outcome == OrgOutcome.Done;
 				}, cancellationToken);
 			}
@@ -282,5 +306,7 @@ namespace api_server.OrgStructure
 
 		private readonly IRepository mRepository;
 		private readonly IOrgAssetsService mOrgAssets;
+		private readonly IOrgAccessService mAccess;
+		private readonly IOrgStructureRights mRights;
 	}
 }

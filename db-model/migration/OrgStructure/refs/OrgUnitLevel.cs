@@ -10,8 +10,9 @@ namespace db_model.OrgStructure
 		public const short Corporate = 1;
 		public const short Division = 2;
 		public const short Region = 3;
-		/// <summary>The lowest level: a Branch has no children.</summary>
 		public const short Branch = 4;
+		/// <summary>The lowest level, below a Branch: a Department has no children.</summary>
+		public const short Department = 5;
 
 		public short Id { get; set; }
 		public string Name { get; set; } = default!;

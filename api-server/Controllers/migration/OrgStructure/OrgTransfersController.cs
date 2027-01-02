@@ -25,7 +25,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(List<OrgTransferDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetOrgTransfers(CancellationToken cancellationToken)
 		{
-			return Ok(await mTransfers.ListAsync(CompanyId, cancellationToken));
+			return Ok(await mTransfers.ListAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		/// <summary>

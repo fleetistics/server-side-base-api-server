@@ -21,7 +21,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(List<OrgAssignmentDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetOrgAssignments(CancellationToken cancellationToken)
 		{
-			return Ok(await mAssignments.ListAsync(CompanyId, cancellationToken));
+			return Ok(await mAssignments.ListAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		/// <summary>Gives a user a role at a unit. The user's first row becomes their main row. A repeated request answers 409 AssignmentExists.</summary>
@@ -32,7 +32,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> CreateOrgAssignment([FromBody] OrgAssignmentCreateDto body, CancellationToken cancellationToken)
 		{
-			var result = await mAssignments.CreateAsync(CompanyId, body, cancellationToken);
+			var result = await mAssignments.CreateAsync(CompanyId, UserId, body, cancellationToken);
 			return result.Outcome == OrgAssignmentOutcome.Done ? Created($"/api/org/assignments/{result.Value!.Id}", result.Value) : Failure(result.Outcome, result.Message);
 		}
 
@@ -43,7 +43,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> DeleteOrgAssignment([FromRoute] int assignmentId, CancellationToken cancellationToken)
 		{
-			var outcome = await mAssignments.DeleteAsync(CompanyId, assignmentId, cancellationToken);
+			var outcome = await mAssignments.DeleteAsync(CompanyId, UserId, assignmentId, cancellationToken);
 			return outcome == OrgAssignmentOutcome.Done ? NoContent() : Failure(outcome, null);
 		}
 
@@ -60,7 +60,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(List<OrgMemberDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetOrgMembers(CancellationToken cancellationToken)
 		{
-			return Ok(await mAssignments.ListMembersAsync(CompanyId, cancellationToken));
+			return Ok(await mAssignments.ListMembersAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		private ObjectResult Failure(OrgAssignmentOutcome outcome, string? message)
@@ -77,6 +77,7 @@ namespace api_server.OrgStructure
 				OrgAssignmentOutcome.AssignmentNotFound => Fail(StatusCodes.Status404NotFound, nameof(OrgAssignmentOutcome.AssignmentNotFound), message ?? "There is no such role assignment."),
 				OrgAssignmentOutcome.LastSystemAdmin => Fail(StatusCodes.Status409Conflict, nameof(OrgAssignmentOutcome.LastSystemAdmin), message ?? "At least one System Admin is required."),
 				OrgAssignmentOutcome.Changed => Fail(StatusCodes.Status409Conflict, "OrgAssignmentChanged", message ?? "The role assignments changed while you were saving. Reload and try again."),
+				OrgAssignmentOutcome.NotAllowed => Fail(StatusCodes.Status403Forbidden, "OrgChangeNotAllowed", message ?? "Only a System Admin of the organization can change it."),
 				_ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
 			};
 		}

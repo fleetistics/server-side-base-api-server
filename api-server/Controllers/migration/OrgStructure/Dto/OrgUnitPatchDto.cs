@@ -28,7 +28,7 @@ namespace api_server.OrgStructure
 				yield return r;
 			foreach (var r in OrgUnitText.CheckAddress(Street.IsSet ? Street.Value : null, City.IsSet ? City.Value : null, State.IsSet ? State.Value : null, Zip.IsSet ? Zip.Value : null))
 				yield return r;
-			if (LevelId is { IsSet: true } && LevelId.Value is < OrgUnitLevel.Corporate or > OrgUnitLevel.Branch)
+			if (LevelId is { IsSet: true } && LevelId.Value is < OrgUnitLevel.Corporate or > OrgUnitLevel.Department)
 				yield return new ValidationResult("LevelId must be between 1 and 4.", ["LevelId"]);
 		}
 	}

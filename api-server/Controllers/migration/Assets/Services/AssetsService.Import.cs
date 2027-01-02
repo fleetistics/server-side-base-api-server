@@ -21,7 +21,7 @@ namespace api_server.Assets
 			var types = (await mRepository.GetQueryable<AssetType>().AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken)).ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
 			var statuses = (await mRepository.GetQueryable<AssetStatus>().AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken)).ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
 			var ownerships = (await mRepository.GetQueryable<AssetOwnership>().AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken)).ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
-			var branches = (await mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId && u.OrgUnitLevelId == OrgUnitLevel.Branch).AsNoTracking().Select(u => new { u.Id, u.Name }).ToListAsync(cancellationToken))
+			var branches = (await mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId && (u.OrgUnitLevelId == OrgUnitLevel.Branch || u.OrgUnitLevelId == OrgUnitLevel.Department)).AsNoTracking().Select(u => new { u.Id, u.Name }).ToListAsync(cancellationToken))
 				.ToLookup(u => u.Name.Trim(), u => u.Id, StringComparer.OrdinalIgnoreCase);
 			var groups = (await mRepository.GetQueryable<FleetGroup>(g => g.CompanyId == companyId).AsNoTracking().Select(g => new { g.Id, g.Name }).ToListAsync(cancellationToken))
 				.ToLookup(g => g.Name.Trim(), g => g.Id, StringComparer.OrdinalIgnoreCase);

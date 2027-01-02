@@ -15,6 +15,7 @@ namespace db_model.AuditLogs
 		public const short ServicePricingChanged = 57;
 		public const short AccountServicesChanged = 58;
 		public const short SalesTaxSettingsSaved = 59;
+		public const short OrgLimitChanged = 60;
 
 		public static AuditActionType[] All() =>
 		[
@@ -77,6 +78,7 @@ namespace db_model.AuditLogs
 			new AuditActionType { Id = ServicePricingChanged, CategoryId = 2, Name = "Service pricing changed" },
 			new AuditActionType { Id = AccountServicesChanged, CategoryId = 2, Name = "Account services changed" },
 			new AuditActionType { Id = SalesTaxSettingsSaved, CategoryId = 2, Name = "Sales tax settings saved" },
+			new AuditActionType { Id = OrgLimitChanged, CategoryId = 2, Name = "Organization limit changed" },
 		];
 	}
 }

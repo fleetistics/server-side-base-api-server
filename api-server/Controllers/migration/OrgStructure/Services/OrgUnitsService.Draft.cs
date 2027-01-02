@@ -1,15 +1,16 @@
 using api_server.FleetManagement;
+using api_server.OrgAccess;
 using db_model.OrgStructure;
 
 namespace api_server.OrgStructure
 {
 	public sealed partial class OrgUnitsService
 	{
-		public Task<OrgResult<OrgUnitDto>> SaveDraftAsync(int companyId, OrgUnitDraftDto request, CancellationToken cancellationToken) =>
-			WriteAsync(companyId, units => ApplyDraftAsync(companyId, units, request, cancellationToken), cancellationToken);
+		public Task<OrgResult<OrgUnitDto>> SaveDraftAsync(int companyId, int userId, OrgUnitDraftDto request, CancellationToken cancellationToken) =>
+			WriteAsync(companyId, userId, (units, reach) => ApplyDraftAsync(companyId, units, reach, request, cancellationToken), cancellationToken);
 
 		/// <summary>Checks the tree as it will be after all changes, then writes it in an order the constraints allow.</summary>
-		private async Task<OrgResult<OrgUnitDto>> ApplyDraftAsync(int companyId, List<OrgUnit> units, OrgUnitDraftDto request, CancellationToken cancellationToken)
+		private async Task<OrgResult<OrgUnitDto>> ApplyDraftAsync(int companyId, List<OrgUnit> units, OrgReach reach, OrgUnitDraftDto request, CancellationToken cancellationToken)
 		{
 			var stored = units.ToDictionary(u => u.Id);
 			// The tree as it will be: copies, so nothing tracked changes before every check has passed. An added level has a negative id until it is saved.
@@ -20,6 +21,12 @@ namespace api_server.OrgStructure
 
 			const string Gone = "It was removed meanwhile. Reload the tree.";
 			const string Moved = "Someone else changed it meanwhile. Reload the tree.";
+			// A level outside the caller's own answers like one that is not there.
+			var named = request.Removed.Select(r => r.Id).Concat(request.Changed.Select(c => c.Id))
+				.Concat(request.Added.Where(a => a.ParentKey == null && a.ParentId != null).Select(a => a.ParentId!.Value))
+				.Concat(request.Changed.Where(c => c.ParentKey == null && c.ParentId is { IsSet: true } && c.ParentId.Value != null && c.ParentId.Value != stored.GetValueOrDefault(c.Id)?.ParentId).Select(c => c.ParentId.Value!.Value));
+			foreach (var id in named)
+				if (!reach.SeesUnit(id)) return new(OrgOutcome.Changed, null, Gone, id.ToString());
 			var removed = new List<OrgUnit>();
 			foreach (var r in request.Removed)
 			{

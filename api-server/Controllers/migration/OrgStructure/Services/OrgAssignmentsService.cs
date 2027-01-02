@@ -1,4 +1,5 @@
 ﻿using db_model.Companies;
+using api_server.OrgAccess;
 using api_server.OrgAssets;
 using db_model.OrgStructure;
 using db_model.UserManagement;
@@ -27,6 +28,8 @@ namespace api_server.OrgStructure
 		LastSystemAdmin,
 		/// <summary>The data changed while it was being saved. 409 <c>OrgAssignmentChanged</c>.</summary>
 		Changed,
+		/// <summary>The caller may not change the organization. 403 <c>OrgChangeNotAllowed</c>.</summary>
+		NotAllowed,
 	}
 
 	public sealed record OrgAssignmentResult<T>(OrgAssignmentOutcome Outcome, T? Value = default, string? Message = null)
@@ -38,22 +41,22 @@ namespace api_server.OrgStructure
 	public interface IOrgAssignmentsService
 	{
 		/// <summary>The company's assignments with each user's name, e-mail and whether they are still an active member. One query.</summary>
-		Task<List<OrgAssignmentDto>> ListAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<OrgAssignmentDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Gives a user a role at a unit. Fails with UnitNotFound, UnitInactive, UserNotMember, RoleLevelMismatch or AssignmentExists (in that order). The user's first row
 		/// in the company becomes their main row.
 		/// </summary>
-		Task<OrgAssignmentResult<OrgAssignmentDto>> CreateAsync(int companyId, OrgAssignmentCreateDto request, CancellationToken cancellationToken);
+		Task<OrgAssignmentResult<OrgAssignmentDto>> CreateAsync(int companyId, int userId, OrgAssignmentCreateDto request, CancellationToken cancellationToken);
 
 		/// <summary>AssignmentNotFound, or LastSystemAdmin for the company's only System Admin row; Done removes the row and, when it was the main row, makes the user's oldest remaining row main.</summary>
-		Task<OrgAssignmentOutcome> DeleteAsync(int companyId, int assignmentId, CancellationToken cancellationToken);
+		Task<OrgAssignmentOutcome> DeleteAsync(int companyId, int userId, int assignmentId, CancellationToken cancellationToken);
 
 		/// <summary>The units from the root down to the caller's main unit (root first); empty when the caller has no main row in the company.</summary>
 		Task<List<OrgPathItemDto>> GetMyPathAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>The active members of the company who can be given a role, by display name.</summary>
-		Task<List<OrgMemberDto>> ListMembersAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<OrgMemberDto>> ListMembersAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>True when the user is an active member of the company by the rule a role assignment is checked with (User2Company Active or WithOtherCompany, and the user Active). Step 7's user transfer uses it.</summary>
 		Task<bool> IsActiveMemberAsync(int companyId, int userId, CancellationToken cancellationToken);
@@ -66,15 +69,20 @@ namespace api_server.OrgStructure
 	/// </summary>
 	public sealed class OrgAssignmentsService : IOrgAssignmentsService
 	{
-		public OrgAssignmentsService(IRepository repository)
+		public OrgAssignmentsService(IRepository repository, IOrgAccessService access, IOrgStructureRights rights)
 		{
+			mAccess = access;
+			mRights = rights;
 			mRepository = repository;
 		}
 
-		public Task<List<OrgAssignmentDto>> ListAsync(int companyId, CancellationToken cancellationToken) =>
-			Rows(companyId, null).OrderBy(r => r.Id).ToListAsync(cancellationToken);
+		public async Task<List<OrgAssignmentDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await mAccess.OnUnits(reach, Rows(companyId, null), r => (int?)r.OrgUnitId).OrderBy(r => r.Id).ToListAsync(cancellationToken);
+		}
 
-		public async Task<OrgAssignmentResult<OrgAssignmentDto>> CreateAsync(int companyId, OrgAssignmentCreateDto request, CancellationToken cancellationToken)
+		public async Task<OrgAssignmentResult<OrgAssignmentDto>> CreateAsync(int companyId, int userId, OrgAssignmentCreateDto request, CancellationToken cancellationToken)
 		{
 			var outcome = OrgAssignmentOutcome.Done;
 			int newId = 0;
@@ -82,12 +90,18 @@ namespace api_server.OrgStructure
 			{
 				await OrgWriteLock.RunAsync(mRepository, companyId, async () =>
 				{
+					if (!await mRights.CanChangeAsync(companyId, userId, cancellationToken)) { outcome = OrgAssignmentOutcome.NotAllowed; return false; }
+					var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+					if (!reach.SeesUnit(request.OrgUnitId)) { outcome = OrgAssignmentOutcome.UnitNotFound; return false; }
 					var unit = await mRepository.GetQueryable<OrgUnit>(u => u.Id == request.OrgUnitId && u.CompanyId == companyId).AsNoTracking()
 						.Select(u => new { u.OrgUnitLevelId, u.IsActive }).FirstOrDefaultAsync(cancellationToken);
 					if (unit == null) { outcome = OrgAssignmentOutcome.UnitNotFound; return false; }
 					if (!unit.IsActive) { outcome = OrgAssignmentOutcome.UnitInactive; return false; }
 					if (!await ActiveMembers(companyId).AnyAsync(m => m.UserId == request.UserId, cancellationToken)) { outcome = OrgAssignmentOutcome.UserNotMember; return false; }
 					if (!OrgAssignmentRules.RoleFitsUnit(request.OrgRoleId, unit.OrgUnitLevelId)) { outcome = OrgAssignmentOutcome.RoleLevelMismatch; return false; }
+
+					// A person without an assignment has no level yet, so a limited caller does not see them.
+					if (!await mAccess.SeesPersonAsync(reach, request.UserId, cancellationToken)) { outcome = OrgAssignmentOutcome.UserNotMember; return false; }
 
 					var existing = await mRepository.GetQueryable<User2OrgUnit>(a => a.CompanyId == companyId && a.UserId == request.UserId).AsNoTracking()
 						.Select(a => new { a.OrgUnitId, a.OrgRoleId, a.IsMain }).ToListAsync(cancellationToken);
@@ -99,7 +113,7 @@ namespace api_server.OrgStructure
 						UserId = request.UserId,
 						OrgUnitId = request.OrgUnitId,
 						OrgRoleId = request.OrgRoleId,
-						IsAppliedBelow = unit.OrgUnitLevelId != OrgUnitLevel.Branch && request.IsAppliedBelow,
+						IsAppliedBelow = unit.OrgUnitLevelId != OrgUnitLevel.Department && request.IsAppliedBelow,
 						IsMain = !existing.Any(a => a.IsMain),   // the user's first row becomes the main row
 						CreationDate = DateTime.UtcNow,
 					};
@@ -124,18 +138,23 @@ namespace api_server.OrgStructure
 			return dto == null ? OrgAssignmentResult<OrgAssignmentDto>.Fail(OrgAssignmentOutcome.Changed) : OrgAssignmentResult<OrgAssignmentDto>.Ok(dto);
 		}
 
-		public async Task<OrgAssignmentOutcome> DeleteAsync(int companyId, int assignmentId, CancellationToken cancellationToken)
+		public async Task<OrgAssignmentOutcome> DeleteAsync(int companyId, int userId, int assignmentId, CancellationToken cancellationToken)
 		{
 			var outcome = OrgAssignmentOutcome.Done;
 			try
 			{
 				await OrgWriteLock.RunAsync(mRepository, companyId, async () =>
 				{
+					if (!await mRights.CanChangeAsync(companyId, userId, cancellationToken)) { outcome = OrgAssignmentOutcome.NotAllowed; return false; }
+					var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
 					var row = await mRepository.GetQueryable<User2OrgUnit>(a => a.Id == assignmentId && a.CompanyId == companyId).FirstOrDefaultAsync(cancellationToken);
-					if (row == null) { outcome = OrgAssignmentOutcome.AssignmentNotFound; return false; }
+					if (row == null || !reach.SeesUnit(row.OrgUnitId)) { outcome = OrgAssignmentOutcome.AssignmentNotFound; return false; }
 					// Counted after the lock, so two parallel removals of the last two System Admin rows cannot both pass.
+					// Only active members count: a row of somebody who has left keeps nobody in charge.
 					if (row.OrgRoleId == OrgRole.SystemAdmin
-						&& await mRepository.GetQueryable<User2OrgUnit>(a => a.CompanyId == companyId && a.OrgRoleId == OrgRole.SystemAdmin).CountAsync(cancellationToken) <= 1)
+						&& await ActiveMembers(companyId).AnyAsync(m => m.UserId == row.UserId, cancellationToken)
+						&& await mRepository.GetQueryable<User2OrgUnit>(a => a.CompanyId == companyId && a.OrgRoleId == OrgRole.SystemAdmin && a.Id != row.Id)
+							.Join(ActiveMembers(companyId), a => a.UserId, m => m.UserId, (a, m) => a.Id).CountAsync(cancellationToken) == 0)
 					{
 						outcome = OrgAssignmentOutcome.LastSystemAdmin;
 						return false;
@@ -181,11 +200,14 @@ namespace api_server.OrgStructure
 			return OrgAssignmentRules.ToPath(units, mainUnitId.Value);
 		}
 
-		public Task<List<OrgMemberDto>> ListMembersAsync(int companyId, CancellationToken cancellationToken) =>
-			(from m in Members(companyId)
-			 join u in mRepository.GetQueryable<User>(u => u.StatusId == UserStatus.Active).AsNoTracking() on m.UserId equals u.Id
-			 orderby u.DisplayName, u.Id
-			 select new OrgMemberDto { UserId = u.Id, DisplayName = u.DisplayName, Email = u.Email }).ToListAsync(cancellationToken);
+		public async Task<List<OrgMemberDto>> ListMembersAsync(int companyId, int userId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await mAccess.People(reach, Members(companyId), m => (int?)m.UserId)
+				.Join(mRepository.GetQueryable<User>(u => u.StatusId == UserStatus.Active).AsNoTracking(), m => m.UserId, u => u.Id, (m, u) => u)
+				.OrderBy(u => u.DisplayName).ThenBy(u => u.Id)
+				.Select(u => new OrgMemberDto { UserId = u.Id, DisplayName = u.DisplayName, Email = u.Email }).ToListAsync(cancellationToken);
+		}
 
 		public Task<bool> IsActiveMemberAsync(int companyId, int userId, CancellationToken cancellationToken) =>
 			ActiveMembers(companyId).AnyAsync(m => m.UserId == userId, cancellationToken);
@@ -233,5 +255,7 @@ namespace api_server.OrgStructure
 			};
 
 		private readonly IRepository mRepository;
+		private readonly IOrgAccessService mAccess;
+		private readonly IOrgStructureRights mRights;
 	}
 }
