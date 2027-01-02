@@ -91,6 +91,7 @@ namespace api_server.core
 				.AddScoped<api_server.CompanyModules.ICompanyModulesService, api_server.CompanyModules.CompanyModulesService>()
 				.AddScoped<api_server.CompanyModules.IServiceAccess, api_server.CompanyModules.ServiceAccess>()
 				.AddScoped<api_server.CompanyModules.ICompanyServicesService, api_server.CompanyModules.CompanyServicesService>()
+				.AddScoped<api_server.CompanyModules.IServiceAdminService, api_server.CompanyModules.ServiceAdminService>()
 				.AddScoped<api_server.Controllers.Pages.Services.IApplicationPagesService, api_server.Controllers.Pages.Services.ApplicationPagesService>()
 				.AddScoped<api_server.Controllers.MenuEditor.Services.IMenuEditorService, api_server.Controllers.MenuEditor.Services.MenuEditorService>()
 				.AddScoped<api_server.Controllers.Roles.Services.IRoleMenuPermissionsService, api_server.Controllers.Roles.Services.RoleMenuPermissionsService>()
