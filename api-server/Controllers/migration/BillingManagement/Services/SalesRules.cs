@@ -112,6 +112,7 @@ namespace api_server.BillingManagement
 			if (before.TermsVersionId != after.TermsVersionId) changes.Add($"Terms of Sale: version {after.TermsVersion}");
 			if (before.PromotionCode != after.PromotionCode) changes.Add(after.PromotionCode != null ? $"Promotion code {after.PromotionCode}" : $"Promotion code {before.PromotionCode} removed");
 			if (before.Credit != after.Credit) changes.Add($"Account credit {Money(before.Credit)} → {Money(after.Credit)}");
+			if (before.AccessFeeNote != after.AccessFeeNote) changes.Add(after.AccessFeeNote ?? "Application access fee removed");
 			if (before.ShipToAddress != after.ShipToAddress) changes.Add("Delivery address updated");
 			if (before.ExpiryDate != after.ExpiryDate) changes.Add($"Expires {Day(before.ExpiryDate)} → {Day(after.ExpiryDate)}");
 			if (before.CustomerNotes != after.CustomerNotes) changes.Add($"Notes from {after.SellerName} updated");

@@ -1,5 +1,7 @@
 using api_server.Notifications;
 using api_server.Inventory;
+using api_server.AccountManagement;
+using db_model.AccountManagement;
 using db_model.BillingManagement;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
@@ -64,8 +66,10 @@ namespace api_server.BillingManagement
 			var lineIds = mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == doc.Id && !l.IsRecurring).Select(l => l.Id);
 			var hasHardware = await mRepository.GetQueryable<BillingSalesLine>(s => lineIds.Contains(s.LineId) && s.CategoryId == ProductCategory.Hardware).AsNoTracking().AnyAsync(cancellationToken);
 			var (siteMode, asksInstallDate) = await OrderSites.ModeAsync(mRepository, id, cancellationToken);
+			var poAllowed = await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == doc.SellerCompanyId && a.CompanyId == companyId && a.PurchaseOrdersAllowed).AnyAsync(cancellationToken);
 			return SalesResult<SalesSigningDto>.Ok(new SalesSigningDto
 			{
+				PaymentMethods = QuotePayments.Offered(sales.PaymentMethods, poAllowed),
 				ConsentText = ConsentText, SiteMode = siteMode, AsksInstallDate = asksInstallDate, Today = today,
 				SavedLocations = userId > 0 && siteMode != OrderSites.None ? await OrderSites.SavedAsync(mRepository, userId, companyId, cancellationToken) : [],
 				// After signing the screen shows what was signed, from the stored copy only.
@@ -96,15 +100,28 @@ namespace api_server.BillingManagement
 				var (mode, asksInstallDate) = await OrderSites.ModeAsync(mRepository, id, cancellationToken);
 				site = OrderSites.Check(request.Site, mode, asksInstallDate, await mDiscounts.TodayAsync(visible.SellerCompanyId, cancellationToken), null, errors);
 			}
+			var method = request.PaymentMethodId;
+			if (method == null || !QuotePayments.IsKnown(method.Value)) errors["PaymentMethodId"] = ["Choose how you want to pay."];
+			var byOrder = method == QuotePayMethod.PurchaseOrder;
+			var poNumber = byOrder ? QuoteRules.Normalize(request.PurchaseOrderNumber) : null;
+			if (byOrder)
+			{
+				if (poNumber == null || poNumber.Length > QuotePayMethod.PurchaseOrderNumber) errors["PurchaseOrderNumber"] = [$"Enter the purchase order number (at most {QuotePayMethod.PurchaseOrderNumber} characters)."];
+				else if (CardNumberRule.Holds(poNumber)) errors["PurchaseOrderNumber"] = [CardNumberRule.Message];
+				if (request.PurchaseOrderLimit is { } entered && (entered <= 0 || entered > 9_999_999_999.99m || decimal.Round(entered, 2) != entered)) errors["PurchaseOrderLimit"] = ["Enter an amount above 0."];
+				if (request.PurchaseOrderExpiry is { } until && visible != null && until < await mDiscounts.TodayAsync(visible.SellerCompanyId, cancellationToken)) errors["PurchaseOrderExpiry"] = ["This date has passed."];
+			}
 			if (errors.Count > 0) return SalesResult<SalesSigningDto>.Fail(SalesOutcome.Invalid, errors: errors);
+			Dictionary<string, string[]>? refused = null;
 			var browser = Cut(QuoteRules.Normalize(userAgent), OrderCareLimits.UserAgent);
 			var timeZone = Cut(QuoteRules.Normalize(request.TimeZone), 64);
 			var screen = Cut(QuoteRules.Normalize(request.Screen), 20);
 			var ip = ipAddress is { Length: > SalesQuoteLimits.IpAddress } ? ipAddress[..SalesQuoteLimits.IpAddress] : ipAddress;
 			var userName = await UserNameAsync(userId, cancellationToken);
 
-			return await RunAsync(companyId, id, async () =>
+			var result = await RunAsync(companyId, id, async () =>
 			{
+				refused = null;
 				var doc = await LockAsync(companyId, id, cancellationToken);
 				var sales = doc == null ? null : await mRepository.GetQueryable<BillingSalesQuote>(s => s.DocumentId == id).SingleOrDefaultAsync(cancellationToken);
 				if (doc == null || sales == null) return SalesOutcome.QuoteNotFound;
@@ -129,20 +146,56 @@ namespace api_server.BillingManagement
 					if (held < sales.CreditAmount) return SalesOutcome.CreditUnavailable;
 				}
 
+				// The account row, locked after the credits and before the invoice number: its permission and its fee start are decided here.
+				var buyer = doc.BuyerCompanyId;
+				var account = (await mRepository.DbContext.Set<CompanyAccount>().FromSql($"SELECT * FROM account_company_account WHERE \"OwnerCompanyId\" = {sellerId} AND \"CompanyId\" = {buyer} FOR UPDATE")
+					.AsTracking().ToListAsync(cancellationToken)).SingleOrDefault();
+				var allowed = account?.PurchaseOrdersAllowed ?? false;
+				if (!QuotePayments.Offered(sales.PaymentMethods, allowed).Contains(method!.Value))
+				{
+					refused = new() { ["PaymentMethodId"] = [byOrder && !allowed ? "Purchase orders are no longer accepted for your account. Choose another payment method." : "This payment method is not offered for this quote."] };
+					return SalesOutcome.Invalid;
+				}
+
 				var revision = await RevisionAsync(id, cancellationToken);
 				if (revision == null || TermsRules.Sha256(revision.Content) != revision.Sha256) return SalesOutcome.ContentChanged;
 				var quote = SalesContent.Read<SalesSnapshot>(revision.Content);
+				if (byOrder && request.PurchaseOrderLimit is { } limit && limit < quote.Due)
+				{
+					refused = new() { ["PurchaseOrderLimit"] = ["The limit must cover the amount due on this quote."] };
+					return SalesOutcome.Invalid;
+				}
+				var payment = new SalesSignPayment(method.Value, QuotePayments.Name(method.Value), poNumber, byOrder ? request.PurchaseOrderDate : null, byOrder ? request.PurchaseOrderLimit : null,
+					byOrder ? request.PurchaseOrderExpiry : null);
 				var now = mTime.GetUtcNow().UtcDateTime;
 				var agreement = $"I agree to {quote.TermsTitle}, version {quote.TermsVersion}, and accept quote {quote.Number}, revision {quote.RevisionNo}, from {quote.SellerName}.";
-				var content = SalesContent.Write(new SalesSignedCopy(quote, agreement, name!, userId, userName, now, ip, ConsentText, title, browser, timeZone, screen, Steps(request.Steps, now), site));
+				var content = SalesContent.Write(new SalesSignedCopy(quote, agreement, name!, userId, userName, now, ip, ConsentText, title, browser, timeZone, screen, Steps(request.Steps, now), site, payment));
 				mRepository.Create(new BillingQuoteSignature
 				{
 					DocumentId = id, RevisionNo = quote.RevisionNo, UserId = userId, SignerName = name!, SignedAt = now, IpAddress = ip, SignerTitle = title, UserAgent = browser, TermsVersionId = quote.TermsVersionId, Content = content, Sha256 = TermsRules.Sha256(content),
+					PaymentMethodId = payment.MethodId, PurchaseOrderNumber = payment.PurchaseOrderNumber, PurchaseOrderDate = payment.PurchaseOrderDate, PurchaseOrderLimit = payment.PurchaseOrderLimit,
+					PurchaseOrderExpiry = payment.PurchaseOrderExpiry,
 				});
+				// A new account's fee starts with this quote when it names the fee and nothing is billed to it monthly yet.
+				if (account is { FeeStartsWithQuote: true } && quote.Lines.Any(l => l.IsRecurring))
+				{
+					if (quote.AccessFeeNote != null && account.FeeEnabled && account.FeeStartMonth == null
+						&& !await mRepository.GetQueryable<BillingRecurringCharge>(c => c.SellerCompanyId == sellerId && c.BuyerCompanyId == buyer).AnyAsync(cancellationToken))
+					{
+						account.FeeStartMonth = DocumentRules.FirstOfMonth(today);
+						PaymentSettings.Log(mRepository, sellerId, buyer, AccountPaymentLogKind.FeeStart, null, PaymentSettings.MonthText(account.FeeStartMonth), userId, now, $"signed quote {quote.Number}");
+					}
+					account.FeeStartsWithQuote = false;
+				}
 				doc.StatusId = BillingDocumentStatus.Accepted;
 				await mRepository.SaveAsync(cancellationToken);
 
 				var order = await mOrders.CreateFromSignedQuoteAsync(doc, sales, userId, today, now, cancellationToken);
+				if (poNumber != null)
+				{
+					order.PurchaseOrderNumber = poNumber;
+					await mRepository.SaveAsync(cancellationToken);
+				}
 				if (site != null)
 				{
 					var row = new BillingOrderSite { OrderId = order.Id };
@@ -160,6 +213,7 @@ namespace api_server.BillingManagement
 				await mInvoices.AddSignedOrderDraftAsync(userId, order, today, now, cancellationToken);
 				return SalesOutcome.Done;
 			}, cancellationToken, userId);
+			return refused == null ? result : SalesResult<SalesSigningDto>.Fail(SalesOutcome.Invalid, errors: refused);
 		}
 
 		/// <summary>The known steps of the customer's device, without times in the future or older than 30 days, then "signed" at the server's time.</summary>

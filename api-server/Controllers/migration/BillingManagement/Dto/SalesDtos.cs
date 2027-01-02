@@ -27,6 +27,8 @@ namespace api_server.BillingManagement
 		public DateOnly? ExpiryDate { get; set; }
 		public string? CustomerNotes { get; set; }
 		public string? InternalNotes { get; set; }
+		/// <summary>The methods offered to the signer: 1 credit card, 2 ACH, 3 check, 4 purchase order. Null = all the account may use.</summary>
+		public List<short>? PaymentMethods { get; set; }
 	}
 
 	public class SalesPreviewDto : SalesQuoteWriteDto
@@ -138,6 +140,8 @@ namespace api_server.BillingManagement
 		public required List<string> Warnings { get; set; }
 		/// <summary>For a sent quote: what a revision would change.</summary>
 		public required List<string> Changes { get; set; }
+		/// <summary>The access fee text the quote will carry; null when none.</summary>
+		public string? AccessFeeNote { get; set; }
 	}
 
 	public class SalesRowDto
@@ -217,6 +221,7 @@ namespace api_server.BillingManagement
 		public required decimal DiscountPercent { get; set; }
 		public required short PaymentTermId { get; set; }
 		public required List<SalesContactDto> Contacts { get; set; }
+		public bool PurchaseOrdersAllowed { get; set; }
 	}
 
 	public class SalesAccountListDto
@@ -278,6 +283,7 @@ namespace api_server.BillingManagement
 
 	public class SalesOrderDto
 	{
+		public string? PurchaseOrderNumber { get; set; }
 		/// <summary>Null when none were entered.</summary>
 		public SalesSiteDto? Site { get; set; }
 		/// <summary>"required", "optional" or "none".</summary>
@@ -328,6 +334,10 @@ namespace api_server.BillingManagement
 		public required decimal Credit { get; set; }
 		public required decimal Due { get; set; }
 		public required decimal RecurringMonthly { get; set; }
+		/// <summary>As stored; empty = all the account may use.</summary>
+		public List<short> PaymentMethods { get; set; } = [];
+		/// <summary>The access fee text of the last revision sent.</summary>
+		public string? AccessFeeNote { get; set; }
 		public required short PaymentTermId { get; set; }
 		public required string PaymentTerm { get; set; }
 		public string? ShipToAddress { get; set; }
@@ -377,6 +387,8 @@ namespace api_server.BillingManagement
 		public required List<string> Changes { get; set; }
 		public string? Message { get; set; }
 		public SalesSignatureDto? Signature { get; set; }
+		/// <summary>The methods the signer may choose: 1 credit card, 2 ACH, 3 check, 4 purchase order.</summary>
+		public List<short> PaymentMethods { get; set; } = [];
 	}
 
 	public class SalesSignDto
@@ -395,6 +407,12 @@ namespace api_server.BillingManagement
 		public List<SalesSignStep>? Steps { get; set; }
 		public SalesSiteDto? Site { get; set; }
 		public bool SaveSiteAsDefault { get; set; }
+		/// <summary>Required: 1 credit card, 2 ACH, 3 check, 4 purchase order.</summary>
+		public short? PaymentMethodId { get; set; }
+		public string? PurchaseOrderNumber { get; set; }
+		public DateOnly? PurchaseOrderDate { get; set; }
+		public decimal? PurchaseOrderLimit { get; set; }
+		public DateOnly? PurchaseOrderExpiry { get; set; }
 	}
 
 	public class SalesDeclineDto

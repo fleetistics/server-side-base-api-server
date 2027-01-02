@@ -3,6 +3,10 @@ namespace api_server.BillingManagement
 	/// <summary>One order as the print view shows it.</summary>
 	public class PurchaseOrderDto : PurchaseOrderListItemDto
 	{
+		/// <summary>The customer's purchase order number; several are separated by commas.</summary>
+		public string? PurchaseOrderNumber { get; set; }
+		/// <summary>The method the customer named at signing; null when not known.</summary>
+		public string? PreferredPaymentMethod { get; set; }
 		/// <summary>Empty when there are none.</summary>
 		public List<ShipmentDto> Shipments { get; set; } = [];
 		/// <summary>Null when none were entered.</summary>

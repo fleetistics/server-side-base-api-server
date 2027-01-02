@@ -138,7 +138,8 @@ namespace api_server.BillingManagement
 				SentAt = Utc(sales.SentAt), EmailedTo = sales.EmailedTo, ClosedAt = Utc(sales.ClosedAt), CloseReason = sales.CloseReason, IsWithdrawn = sales.IsWithdrawn,
 				Lines = lines.Select(ToLine).ToList(), Subtotal = d.Subtotal, TaxRate = d.TaxRate, TaxAmount = d.TaxAmount, Total = d.Total, Credit = sales.CreditAmount, Due = d.Total - sales.CreditAmount,
 				RecurringMonthly = d.RecurringMonthly, PaymentTermId = sales.PaymentTermId, PaymentTerm = term ?? "", ShipToAddress = sales.ShipToAddress, CustomerNotes = d.CustomerNote, InternalNotes = d.InternalNote,
-				PromotionCode = code, TermsVersionId = terms?.Id, TermsTitle = terms?.Title, TermsVersion = terms?.Version,
+				PromotionCode = code, PaymentMethods = sales.PaymentMethods, AccessFeeNote = revisions.Count > 0 ? SalesContent.Read<SalesSnapshot>(revisions[0].Content).AccessFeeNote : null,
+				TermsVersionId = terms?.Id, TermsTitle = terms?.Title, TermsVersion = terms?.Version,
 				Revisions = revisions.Select(r =>
 				{
 					var content = SalesContent.Read<SalesSnapshot>(r.Content);
@@ -167,7 +168,7 @@ namespace api_server.BillingManagement
 					   from i in infos.DefaultIfEmpty()
 					   select new
 					   {
-						   c.Id, c.Name, a.TaxExempt, a.DiscountPercent, a.PaymentTermId,
+						   c.Id, c.Name, a.TaxExempt, a.DiscountPercent, a.PaymentTermId, a.PurchaseOrdersAllowed,
 						   Number = string.IsNullOrWhiteSpace(i!.AccountNumber) ? "ORG-" + c.Id.ToString().PadLeft(5, '0') : i.AccountNumber!,
 					   };
 			if (term != null) rows = rows.Where(r => r.Name.ToLower().Contains(term) || r.Number.ToLower().Contains(term));
@@ -189,7 +190,7 @@ namespace api_server.BillingManagement
 			{
 				Items = page.Select(r => new SalesAccountDto
 				{
-					CompanyId = r.Id, Name = r.Name, AccountNumber = r.Number, TaxExempt = r.TaxExempt, DiscountPercent = r.DiscountPercent, PaymentTermId = r.PaymentTermId, Contacts = byCompany.GetValueOrDefault(r.Id) ?? [],
+					CompanyId = r.Id, Name = r.Name, AccountNumber = r.Number, TaxExempt = r.TaxExempt, DiscountPercent = r.DiscountPercent, PaymentTermId = r.PaymentTermId, PurchaseOrdersAllowed = r.PurchaseOrdersAllowed, Contacts = byCompany.GetValueOrDefault(r.Id) ?? [],
 				}).ToList(),
 				HasMore = found.Count > limit,
 			};
@@ -222,7 +223,7 @@ namespace api_server.BillingManagement
 			{
 				Lines = p.Lines.Select(ToLine).ToList(), Subtotal = p.Totals.Subtotal, TaxRate = p.TaxRate, TaxAmount = p.Totals.TaxAmount, Total = p.Totals.Total, Credit = p.Credit, CreditLeft = p.CreditLeft, Due = p.Due,
 				RecurringMonthly = p.Totals.RecurringMonthly, PromotionCode = p.Code, PromotionProblem = p.CodeProblem, AccountDiscountPercent = p.AccountDiscount,
-				AccountDiscountReplaced = p.Code != null && p.AccountDiscount > 0, Problems = p.Problems, Warnings = p.Warnings, Changes = changes,
+				AccountDiscountReplaced = p.Code != null && p.AccountDiscount > 0, Problems = p.Problems, Warnings = p.Warnings, Changes = changes, AccessFeeNote = p.AccessFeeNote,
 			});
 		}
 
@@ -302,7 +303,7 @@ namespace api_server.BillingManagement
 					Lines = stored.Select(l => new SalesLineInDto { ProductId = l.Line.ProductId ?? 0, Quantity = l.Line.Quantity, ManualPrice = l.Sales.IsManualPrice ? l.Line.UnitPrice : null }).ToList(),
 					PromotionCode = await CodeOfAsync(id, cancellationToken),
 					TermsVersionId = await mRepository.GetQueryable<BillingDocumentTerms>(t => t.DocumentId == id).AsNoTracking().Select(t => (int?)t.TermsVersionId).FirstOrDefaultAsync(cancellationToken),
-					UseCredit = sales.CreditAmount > 0, PaymentTermId = sales.PaymentTermId, ShipToAddress = sales.ShipToAddress, ExpiryDate = doc.ExpiryDate, CustomerNotes = doc.CustomerNote, InternalNotes = doc.InternalNote,
+					UseCredit = sales.CreditAmount > 0, PaymentTermId = sales.PaymentTermId, ShipToAddress = sales.ShipToAddress, ExpiryDate = doc.ExpiryDate, CustomerNotes = doc.CustomerNote, InternalNotes = doc.InternalNote, PaymentMethods = sales.PaymentMethods.Count == 0 ? null : sales.PaymentMethods,
 				};
 				var p = await mPricer.PriceAsync(companyId, userId, input, id, true, cancellationToken);
 				if (Refusal(p, request.ExpectedTotal, request.ExpectedMonthly, request.ExpectedCredit, request.QuantitiesConfirmed) is { } refusal) return refusal;
@@ -327,6 +328,7 @@ namespace api_server.BillingManagement
 				if (Refusal(p, request.ExpectedTotal, request.ExpectedMonthly, request.ExpectedCredit, request.QuantitiesConfirmed) is { } refusal) return refusal;
 				var last = await LastRevisionAsync(id, cancellationToken);
 				var changes = last == null ? [] : SalesRules.Changes(SalesContent.Read<SalesSnapshot>(last.Content), p.Snapshot(doc.Number, last.RevisionNo + 1, p.Today, request));
+				if (!sales.PaymentMethods.SequenceEqual(Methods(request))) changes.Add("Payment methods offered updated");
 				if (changes.Count == 0) return SalesResult<bool>.Fail(SalesOutcome.NoChange);
 				await ReleaseAsync(id, cancellationToken);
 				return SalesResult<bool>.Ok(await PublishAsync(userId, doc, sales, p, request, sales.RevisionNo + 1, QuoteRules.Normalize(request.Message), changes, portalUrl, cancellationToken));
@@ -551,7 +553,10 @@ namespace api_server.BillingManagement
 			sales.PaymentTermId = input.PaymentTermId;
 			sales.ShipToAddress = QuoteRules.Normalize(input.ShipToAddress);
 			sales.CreditAmount = p.Credit;
+			sales.PaymentMethods = Methods(input);
 		}
+
+		private static List<short> Methods(SalesQuoteWriteDto input) => input.PaymentMethods?.Distinct().Order().ToList() ?? [];
 
 		/// <summary>A change of the lines alone must still move the document's version.</summary>
 		private void Touch(BillingDocument doc) => mRepository.DbContext.Entry(doc).Property(d => d.Total).IsModified = true;
@@ -627,6 +632,7 @@ namespace api_server.BillingManagement
 				.OrderByDescending(i => i.Id).Select(i => new { i.Id, i.Number, i.StatusId }).FirstOrDefaultAsync(cancellationToken);
 			return new SalesOrderDto
 			{
+				PurchaseOrderNumber = order.PurchaseOrderNumber,
 				Id = order.Id, Number = order.Number, StatusId = order.StatusId, Version = DocumentRules.VersionOf(order.LatestUpdate), ClosedAt = Utc(order.ClosedAt), CancelReason = order.CancelReason,
 				InvoiceId = invoice?.Id, InvoiceNumber = invoice?.Number, InvoiceStatusId = invoice?.StatusId,
 				Lines = lines.Select(l =>

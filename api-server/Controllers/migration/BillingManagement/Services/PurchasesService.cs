@@ -297,6 +297,7 @@ namespace api_server.BillingManagement
 			string? siteMode = isSales ? (await OrderSites.ModeAsync(mRepository, d0.Id, cancellationToken)).Mode : null;
 			return PurchaseResult<PurchaseOrderDto>.Ok(new PurchaseOrderDto
 			{
+				PurchaseOrderNumber = d0.PurchaseOrderNumber, PreferredPaymentMethod = await QuotePayments.PreferredOfOrderAsync(mRepository, d0.Id, cancellationToken),
 				Site = site, SiteMode = siteMode, Shipments = isSales ? await ShipmentReader.ReadAsync(mRepository, d0.Id, forSeller: false, cancellationToken) : [],
 				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.OrderShown(d0.StatusId), IssueDate = d0.IssueDate,
 				SourceQuoteId = d0.SourceQuoteId!.Value, SourceQuoteNumber = h.QuoteNumber, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, InvoiceId = h.InvoiceId, InvoiceNumber = h.InvoiceNumber,

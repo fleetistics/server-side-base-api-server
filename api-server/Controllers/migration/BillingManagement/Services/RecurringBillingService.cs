@@ -228,6 +228,7 @@ namespace api_server.BillingManagement
 					var withFees = AccessFeeLines.Add(OlderBases(charges, month), setting);
 					fee = withFees.Where(AccessFeeLines.IsFee).Sum(l => l.LineAmount);
 					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), charges, withFees, taxRate, Term(buyerId), today, month, now);
+					doc.PurchaseOrderNumber = await QuotePayments.MonthlyNumbersAsync(mRepository, companyId, buyerId, charges.Select(c => c.OrderId).Distinct().ToList(), month, cancellationToken);
 					await SaveDraftAsync(doc, cancellationToken);
 					var ids = charges.Select(c => c.Id).ToArray();
 					if (!await ClaimAsync(ids, ids.Select(_ => month).ToArray(), doc.Id, cancellationToken)) return null;
@@ -259,6 +260,7 @@ namespace api_server.BillingManagement
 					var withFees = AccessFeeLines.Add(SalesBases(charges, lines), setting);
 					fee = withFees.Where(AccessFeeLines.IsFee).Sum(l => l.LineAmount);
 					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), billedCharges, withFees, 0m, Term(buyerId), today, month, now);
+					doc.PurchaseOrderNumber = await QuotePayments.MonthlyNumbersAsync(mRepository, companyId, buyerId, billedCharges.Select(c => c.OrderId).Distinct().ToList(), month, cancellationToken);
 					await SaveDraftAsync(doc, cancellationToken);
 					var months = lines.Where(l => !l.Item.IsFirstDays).ToList();
 					if (!await ClaimAsync(months.Select(l => l.Item.ChargeId).ToArray(), months.Select(l => l.Item.From).ToArray(), doc.Id, cancellationToken)) return null;

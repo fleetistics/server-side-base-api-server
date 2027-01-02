@@ -197,6 +197,7 @@ namespace api_server.BillingManagement
 			return PurchaseResult<PurchaseInvoiceDto>.Ok(new PurchaseInvoiceDto
 			{
 				RemitTo = remitTo,
+				PurchaseOrderNumber = d0.PurchaseOrderNumber, PreferredPaymentMethod = await QuotePayments.PreferredOfOrderAsync(mRepository, d0.SourceOrderId, cancellationToken),
 				Id = item.Id, Number = item.Number, SellerCompanyId = item.SellerCompanyId, SellerName = item.SellerName, ShownStatus = item.ShownStatus, SourceKind = item.SourceKind, SourceOrderId = item.SourceOrderId,
 				SourceOrderNumber = item.SourceOrderNumber, BilledMonth = item.BilledMonth, IssueDate = item.IssueDate, DueDate = item.DueDate, Total = item.Total, Balance = item.Balance, DaysPastDue = item.DaysPastDue,
 				BuyerName = d0.BuyerName ?? h.LiveName, BuyerAddress = d0.BuyerAddress, BuyerContactName = d0.BuyerContactName, BuyerContactEmail = d0.BuyerContactEmail, PaymentTermName = h.TermName,

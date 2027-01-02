@@ -80,7 +80,7 @@ namespace api_server.BillingManagement
 				from i in infos.DefaultIfEmpty()
 				select new
 				{
-					c.Id, c.Name, a.TaxExempt, a.DiscountPercent, a.PaymentTermId,
+					c.Id, c.Name, a.TaxExempt, a.DiscountPercent, a.PaymentTermId, a.PurchaseOrdersAllowed,
 					Number = string.IsNullOrWhiteSpace(i!.AccountNumber) ? "ORG-" + c.Id.ToString().PadLeft(5, '0') : i.AccountNumber!,
 					City = locations.Where(l => l.CompanyId == c.Id && (l.IsBilling || l.IsJobSite) && l.City != null && l.City != "").OrderByDescending(l => l.IsBilling).ThenBy(l => l.Id).Select(l => l.City).FirstOrDefault(),
 					AnyCity = hasTerm && locations.Any(l => l.CompanyId == c.Id && l.City != null && l.City.ToLower().Contains(term!)),
@@ -104,6 +104,7 @@ namespace api_server.BillingManagement
 			{
 				Items = page.Select(r => new OrderAccountDto
 				{
+					PurchaseOrdersAllowed = r.PurchaseOrdersAllowed,
 					CompanyId = r.Id, Name = r.Name, AccountNumber = r.Number, City = r.City, TaxExempt = r.TaxExempt, DiscountPercent = r.DiscountPercent, PaymentTermId = r.PaymentTermId,
 					Contacts = byCompany.GetValueOrDefault(r.Id) ?? [],
 				}).ToList(),
@@ -174,8 +175,16 @@ namespace api_server.BillingManagement
 			var today = await TodayAsync(companyId, cancellationToken);
 			var account = await (from a in mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && a.CompanyId == request.BuyerCompanyId).AsNoTracking()
 								 join c in mRepository.GetQueryable<Company>(c => c.StatusId != CompanyStatus.Suspended && c.StatusId != CompanyStatus.Archived && c.Id != companyId && c.Id != CompanyConsts.PublicCompanyId).AsNoTracking() on a.CompanyId equals c.Id
-								 select new { a.TaxExempt, a.DiscountPercent, a.PaymentTermId }).FirstOrDefaultAsync(cancellationToken);
+								 select new { a.TaxExempt, a.DiscountPercent, a.PaymentTermId, a.PurchaseOrdersAllowed }).FirstOrDefaultAsync(cancellationToken);
 			if (account == null) return OrderResult<OrderWizardResultDto>.Fail(OrderOutcome.InvalidBuyer);
+			var poNumber = OrderRules.Normalize(request.PurchaseOrderNumber);
+			if (poNumber != null)
+			{
+				var why = !account.PurchaseOrdersAllowed ? "Purchase orders are not allowed for this account."
+					: poNumber.Length > QuotePayMethod.PurchaseOrderNumber ? $"At most {QuotePayMethod.PurchaseOrderNumber} characters."
+					: CardNumberRule.Holds(poNumber) ? CardNumberRule.Message : null;
+				if (why != null) return OrderResult<OrderWizardResultDto>.Fail(OrderOutcome.Invalid, new Dictionary<string, string[]> { ["PurchaseOrderNumber"] = [why] });
+			}
 			var personOk = await (from l in mRepository.GetQueryable<CompanyUserContact>(l => l.OwnerCompanyId == companyId && l.ContactUserId == request.BuyerContactUserId && l.ContactCompanyId == request.BuyerCompanyId
 										&& (l.OwnerUserId == null || l.OwnerUserId == userId)).AsNoTracking()
 								  join u in mRepository.GetQueryable<User>(u => u.StatusId == UserStatus.Active).AsNoTracking() on l.ContactUserId equals u.Id
@@ -232,7 +241,7 @@ namespace api_server.BillingManagement
 					SellerCompanyId = companyId, DocumentTypeId = BillingDocumentType.Quote, ContextId = BillingDocumentContext.Platform, Number = quoteNumber,
 					StatusId = request.AsDraft ? BillingDocumentStatus.Draft : BillingDocumentStatus.Accepted, BuyerCompanyId = request.BuyerCompanyId, BuyerContactUserId = request.BuyerContactUserId,
 					IssueDate = today, ExpiryDate = today.AddDays(30), TaxRate = taxRate, Subtotal = quoteTotals.Subtotal, TaxAmount = quoteTotals.TaxAmount, Total = quoteTotals.Total, RecurringMonthly = quoteTotals.RecurringMonthly,
-					CustomerNote = notes, CreatedByUserId = userId, CreationDate = now, Lines = NewLines(prepared),
+					CustomerNote = notes, CreatedByUserId = userId, CreationDate = now, Lines = NewLines(prepared), PurchaseOrderNumber = poNumber,
 				};
 				mRepository.Create(quote);
 				await mRepository.SaveAsync(cancellationToken);
@@ -240,6 +249,7 @@ namespace api_server.BillingManagement
 				{
 					var order = NewOrder(companyId, userId, now, today, await mNumbers.NextAsync(companyId, BillingDocumentType.Order, today.Year, cancellationToken), quote.Id,
 						request.BuyerCompanyId, request.BuyerContactUserId, notes, null, taxRate, account.DiscountPercent, account.PaymentTermId, request.ShippingMethodId, shipping, shipTo, orderTotals, NewLines(prepared));
+					order.PurchaseOrderNumber = poNumber;
 					mRepository.Create(order);
 					await mRepository.SaveAsync(cancellationToken);
 					orderId = order.Id;
@@ -261,7 +271,7 @@ namespace api_server.BillingManagement
 			// Reads without a lock: the zone, the quote header (404, then the fast status check) and the buyer's book row.
 			var today = await TodayAsync(companyId, cancellationToken);
 			var quote = await mRepository.GetQueryable<BillingDocument>(d => d.Id == quoteId && d.SellerCompanyId == companyId && d.DocumentTypeId == BillingDocumentType.Quote && d.ContextId == BillingDocumentContext.Platform).AsNoTracking()
-				.Select(d => new { d.StatusId, d.ExpiryDate, d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.CustomerNote, d.InternalNote }).FirstOrDefaultAsync(cancellationToken);
+				.Select(d => new { d.StatusId, d.ExpiryDate, d.BuyerCompanyId, d.BuyerContactUserId, d.TaxRate, d.CustomerNote, d.InternalNote, d.PurchaseOrderNumber }).FirstOrDefaultAsync(cancellationToken);
 			if (quote == null) return QuoteResult<OrderDto>.Fail(QuoteOutcome.QuoteNotFound);
 			if (await SalesMarks.IsSalesQuoteAsync(mRepository, quoteId, cancellationToken)) return QuoteResult<OrderDto>.Fail(QuoteOutcome.ManagedInQuotesOrders);
 			if (quote.StatusId != BillingDocumentStatus.Sent || quote.ExpiryDate < today) return QuoteResult<OrderDto>.Fail(QuoteOutcome.QuoteStatusChanged);
@@ -296,6 +306,7 @@ namespace api_server.BillingManagement
 					var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Order, today.Year, cancellationToken);
 					var order = NewOrder(companyId, userId, now, today, number, quoteId, quote.BuyerCompanyId, quote.BuyerContactUserId!.Value, quote.CustomerNote, quote.InternalNote, taxRate, discountPercent, termId, null, 0m, null, totals,
 						quoteLines.Select(Copy).ToList());
+					order.PurchaseOrderNumber = quote.PurchaseOrderNumber;
 					mRepository.Create(order);
 					try { await mRepository.SaveAsync(cancellationToken); }
 					catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && OrderRules.MapConstraint(pg) is not null)
@@ -468,6 +479,7 @@ namespace api_server.BillingManagement
 			var payment = invoice?.IssuedAt == null ? null : invoice.PaidAmount >= invoice.Total ? "paid" : invoice.PaidAmount > 0 ? "partial" : "unpaid";
 			return new OrderDto
 			{
+				PurchaseOrderNumber = d0.PurchaseOrderNumber, PreferredPaymentMethod = signature?.PaymentMethodId is { } chosen ? QuotePayments.Name(chosen) : null,
 				PreparedByName = preparedBy, SignedByName = signature?.SignerName, SignedAt = signature == null ? null : DateTime.SpecifyKind(signature.SignedAt, DateTimeKind.Utc),
 				TermsTitle = signed?.Quote.TermsTitle, TermsVersion = signed?.Quote.TermsVersion, IsSigned = signature != null, Payment = payment, LatestInvoiceNumber = invoice?.Number,
 				LineCount = lines.Count, Units = lines.Sum(l => l.Quantity),

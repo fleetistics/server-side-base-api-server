@@ -17,6 +17,8 @@ namespace api_server.BillingManagement
 		public string? ShipToAddress { get; set; }
 		public string? CustomerNotes { get; set; }
 		public bool AsDraft { get; set; }
+		/// <summary>Only for an account that may pay by purchase order.</summary>
+		public string? PurchaseOrderNumber { get; set; }
 
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => OrderRules.Check(this);
 	}
