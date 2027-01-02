@@ -14,10 +14,12 @@ namespace api_server.RoleGuards
 		[ProducesResponseType(typeof(InviteManyResultDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
-		public async Task<IActionResult> InviteMany([FromBody] InviteManyDto body, CancellationToken cancellationToken)
+		public async Task<IActionResult> InviteMany([FromBody] InviteManyDto body)
 		{
 			var companyId = CompanyId;
-			var (outcome, result) = await invites.InviteAsync(companyId, UserId, body, Request.Headers.Origin.FirstOrDefault(), cancellationToken);
+			// Not the request's token: a list that has started runs to the end, so that its answer is stored under the Idempotency-Key
+			// and a second try does not email the same people again.
+			var (outcome, result) = await invites.InviteAsync(companyId, UserId, body, Request.Headers.Origin.FirstOrDefault(), CancellationToken.None);
 			return outcome switch
 			{
 				JoinOutcome.Done => Ok(result),
