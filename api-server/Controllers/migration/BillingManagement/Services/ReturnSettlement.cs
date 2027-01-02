@@ -12,6 +12,7 @@ namespace api_server.BillingManagement
 	public sealed partial class ReturnService
 	{
 		private const string NothingBilledText = "Nothing was billed for it.";
+		private const string NoInvoiceText = "This order has no invoice. Create and issue it first.";
 
 		private sealed record Settlement(ReturnRules.Split Split, string? Blocked, bool NothingBilled, BillingDocument? Invoice);
 
@@ -35,7 +36,7 @@ namespace api_server.BillingManagement
 			var split = settlement.Split;
 			return ReturnResult<ReturnSettlementDto>.Ok(new ReturnSettlementDto
 			{
-				Blocked = settlement.Blocked, NothingBilled = settlement.NothingBilled, Value = split.Value, Fee = split.Fee, TakenOff = split.TakenOff, Rest = split.Credit + split.Refund, MaxRefund = split.MaxRefund,
+				Blocked = settlement.Blocked, NothingBilled = settlement.NothingBilled, Value = split.Value, Fee = split.Fee, TakenOff = split.TakenOff, CoveredByWriteOff = split.WrittenOff, Rest = split.Credit + split.Refund, MaxRefund = split.MaxRefund,
 				StockItems = stock, PlanNote = PlanText(await PlanChangesAsync(context, row, false, cancellationToken)),
 			});
 		}
@@ -65,7 +66,7 @@ namespace api_server.BillingManagement
 					context = await ReturnContext.ReadAsync(repository, order, cancellationToken);
 				}
 				var settlement = await SettlementAsync(context, row, fee, request.Refund, cancellationToken);
-				if (settlement.Blocked != null) return (ReturnResult<BillingDocument>.Fail(ReturnOutcome.InvoiceNotIssued), false);
+				if (settlement.Blocked != null) return (ReturnResult<BillingDocument>.Fail(ReturnOutcome.InvoiceNotIssued, settlement.Blocked), false);
 				var split = settlement.Split;
 				if (split.TakenOff != request.ExpectedTakenOff || split.Credit + split.Refund != request.ExpectedRest) return (ReturnResult<BillingDocument>.Fail(ReturnOutcome.Changed), false);
 
@@ -135,6 +136,7 @@ namespace api_server.BillingManagement
 				var parts = new List<string>();
 				if (settlement.NothingBilled) parts.Add(NothingBilledText);
 				if (split.TakenOff > 0m) parts.Add($"{Dollars(split.TakenOff)} taken off the invoice");
+				if (split.WrittenOff > 0m) parts.Add($"{Dollars(split.WrittenOff)} covered by the write-off");
 				if (split.Credit > 0m) parts.Add($"{Dollars(split.Credit)} added as account credit");
 				if (split.Refund > 0m) parts.Add($"refund of {Dollars(split.Refund)} recorded");
 				if (fee > 0m && !settlement.NothingBilled) parts.Add($"restocking fee {Dollars(fee)}");
@@ -150,10 +152,12 @@ namespace api_server.BillingManagement
 		/// <summary>What the money of a return would do now.</summary>
 		private async Task<Settlement> SettlementAsync(ReturnContext context, BillingReturn row, decimal fee, bool asRefund, CancellationToken cancellationToken)
 		{
-			var nothing = new ReturnRules.Split(0m, 0m, 0m, 0m, 0m, 0m);
+			var nothing = new ReturnRules.Split(0m, 0m, 0m, 0m, 0m, 0m, 0m);
 			var invoice = context.Invoice;
 			if (invoice != null && invoice.StatusId == BillingDocumentStatus.Draft) return new(nothing, "Issue the invoice first.", false, invoice);
 			var item = context.Item(row.LineId)!;
+			// A voided draft can be made again and then bills every unit, so nothing is closed without an invoice.
+			if (invoice == null && item.Line.LineAmount > 0m) return new(nothing, NoInvoiceText, false, null);
 			var productLines = context.InvoiceLines.Where(l => l.ProductId == item.Line.ProductId).ToList();
 			if (invoice == null || productLines.Count == 0) return new(nothing, null, true, invoice);
 
@@ -164,14 +168,19 @@ namespace api_server.BillingManagement
 			var charged = WithTax(DocumentRules.Round2(productLines.Sum(l => l.LineAmount) * (100m - discount) / 100m));
 
 			var others = await repository.GetQueryable<BillingReturn>(r => r.InvoiceId == invoice.Id && r.Id != row.Id).AsNoTracking()
-				.Select(r => new { r.LineId, r.TakenOffAmount, r.CreditedAmount, r.RefundAmount }).ToListAsync(cancellationToken);
+				.Select(r => new { r.LineId, r.ValueAmount, Fee = r.FinalFeeAmount ?? r.FeeAmount, r.TakenOffAmount, r.CreditedAmount, r.RefundAmount }).ToListAsync(cancellationToken);
 			var sameProduct = context.Items.Where(i => i.Line.ProductId == item.Line.ProductId).Select(i => i.Line.Id).ToHashSet();
-			var given = others.Where(r => sameProduct.Contains(r.LineId)).Sum(r => r.TakenOffAmount + r.CreditedAmount + r.RefundAmount);
+			// What an earlier return used of the write-off: what it was worth and did not get otherwise.
+			decimal Covered(decimal worth, decimal got) => Math.Max(0m, worth - got);
+			var earlier = others.Select(r => new { r.LineId, Got = r.TakenOffAmount + r.CreditedAmount + r.RefundAmount, Covered = invoice.WrittenOffAmount > 0m ? Covered(r.ValueAmount - r.Fee, r.TakenOffAmount + r.CreditedAmount + r.RefundAmount) : 0m }).ToList();
+			var writtenOffLeft = invoice.WrittenOffAmount - earlier.Sum(r => r.Covered);
+			var mine = earlier.Where(r => sameProduct.Contains(r.LineId)).ToList();
+			var given = mine.Sum(r => r.Got) + Math.Min(mine.Sum(r => r.Covered), invoice.WrittenOffAmount);
 			var payments = await repository.GetQueryable<BillingPayment>(p => p.InvoiceId == invoice.Id && !p.IsVoid).AsNoTracking().Select(p => new { p.MethodId, p.Amount }).ToListAsync(cancellationToken);
 			var creditPaid = payments.Where(p => p.MethodId == BillingPaymentMethod.AccountCredit).Sum(p => p.Amount);
 			var moneyPaid = payments.Where(p => p.MethodId != BillingPaymentMethod.AccountCredit && p.MethodId != BillingPaymentMethod.Return).Sum(p => p.Amount);
 			var balance = invoice.StatusId == BillingDocumentStatus.Issued ? invoice.Total - invoice.PaidAmount - invoice.WrittenOffAmount : 0m;
-			var split = ReturnRules.Money(value, fee, charged - given, balance, moneyPaid, creditPaid, others.Sum(r => r.CreditedAmount), others.Sum(r => r.RefundAmount), asRefund);
+			var split = ReturnRules.Money(value, fee, charged - given, balance, writtenOffLeft, moneyPaid, creditPaid, others.Sum(r => r.CreditedAmount), others.Sum(r => r.RefundAmount), asRefund);
 			return new(split, null, false, invoice);
 		}
 

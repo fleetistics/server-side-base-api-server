@@ -17,10 +17,10 @@ namespace api_server.BillingManagement
 		StockRefused,
 	}
 
-	public sealed record ReturnResult<T>(ReturnOutcome Outcome, T? Value = default, IReadOnlyDictionary<string, string[]>? Errors = null)
+	public sealed record ReturnResult<T>(ReturnOutcome Outcome, T? Value = default, IReadOnlyDictionary<string, string[]>? Errors = null, string? Message = null)
 	{
 		public static ReturnResult<T> Ok(T value) => new(ReturnOutcome.Done, value);
-		public static ReturnResult<T> Fail(ReturnOutcome outcome) => new(outcome);
+		public static ReturnResult<T> Fail(ReturnOutcome outcome, string? message = null) => new(outcome, Message: message);
 		public static ReturnResult<T> Invalid(string field, string text) => new(ReturnOutcome.Invalid, default, new Dictionary<string, string[]> { [field] = [text] });
 		public static ReturnResult<T> Invalid(Dictionary<string, string[]> errors) => new(ReturnOutcome.Invalid, default, errors);
 	}

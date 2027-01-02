@@ -75,6 +75,8 @@ namespace api_server.BillingManagement
 		public required DateOnly Until { get; set; }
 		/// <summary>Inside the policy today.</summary>
 		public required bool Allowed { get; set; }
+		/// <summary>Why it is closed although the date has not passed; absent otherwise.</summary>
+		public string? Reason { get; set; }
 	}
 
 	/// <summary>Units of one delivery that can still be returned.</summary>
@@ -183,6 +185,8 @@ namespace api_server.BillingManagement
 		public required decimal Value { get; set; }
 		public required decimal Fee { get; set; }
 		public required decimal TakenOff { get; set; }
+		/// <summary>The part that uses up what was written off on the invoice; nothing goes back for it.</summary>
+		public required decimal CoveredByWriteOff { get; set; }
 		/// <summary>Goes back to the customer, as account credit when no refund is chosen.</summary>
 		public required decimal Rest { get; set; }
 		/// <summary>The most of the rest that can be recorded as a refund.</summary>

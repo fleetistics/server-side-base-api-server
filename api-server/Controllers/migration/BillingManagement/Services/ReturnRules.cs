@@ -16,6 +16,7 @@ namespace api_server.BillingManagement
 		public const int SendDays = 10;
 		public const int FirstNumber = 1001;
 		public const int ReasonMin = 3;
+		public const string InstalledText = "The devices were installed; only unused ones can be sent back.";
 
 		public static readonly short[] Kinds = [ReturnKind.Unused, ReturnKind.Arrival, ReturnKind.Warranty];
 
@@ -29,8 +30,9 @@ namespace api_server.BillingManagement
 
 		public static string KindText(short kind) => kind == ReturnKind.Unused ? "Send back unused" : kind == ReturnKind.Arrival ? "Wrong, damaged or missing on arrival" : "Stopped working (warranty)";
 
-		/// <summary>Its units count against what was delivered: every return that was not refused, withdrawn or not accepted.</summary>
-		public static bool HoldsUnits(short status) => status is ReturnStatus.Requested or ReturnStatus.Approved or ReturnStatus.Received or ReturnStatus.Closed;
+		/// <summary>Its units count against what was delivered: an open return, and one that ended in money. Replaced units can come back again.</summary>
+		public static bool HoldsUnits(BillingReturn r) =>
+			IsOpen(r.StatusId) || (r.StatusId == ReturnStatus.Closed && r.ResolutionId == ReturnResolution.Money);
 
 		public static bool IsOpen(short status) => status is ReturnStatus.Requested or ReturnStatus.Approved or ReturnStatus.Received;
 
@@ -81,23 +83,25 @@ namespace api_server.BillingManagement
 			_ => "Not accepted",
 		};
 
-		public sealed record Split(decimal Value, decimal Fee, decimal TakenOff, decimal Credit, decimal Refund, decimal MaxRefund);
+		public sealed record Split(decimal Value, decimal Fee, decimal TakenOff, decimal WrittenOff, decimal Credit, decimal Refund, decimal MaxRefund);
 
 		/// <summary>
-		/// Where the money of a return goes. First it lowers the open balance. The rest goes back, at most what was paid and not yet given back; what was paid with account credit returns as
+		/// Where the money of a return goes. First it lowers the open balance, then it uses up what was written off. The rest goes back, at most what was paid and not yet given back; what was paid with account credit returns as
 		/// account credit; a refund is at most the money received less the refunds already recorded.
 		/// </summary>
 		/// <param name="value">Goods and their tax, before the fee.</param>
 		/// <param name="left">What was charged for the line and not yet given back by other returns.</param>
-		public static Split Money(decimal value, decimal fee, decimal left, decimal balance, decimal moneyPaid, decimal creditPaid, decimal credited, decimal refunded, bool asRefund)
+		/// <param name="writtenOff">The written-off amount that earlier returns have not used up.</param>
+		public static Split Money(decimal value, decimal fee, decimal left, decimal balance, decimal writtenOff, decimal moneyPaid, decimal creditPaid, decimal credited, decimal refunded, bool asRefund)
 		{
 			var due = Math.Min(Math.Max(0m, value - fee), Math.Max(0m, left));
 			var takenOff = Math.Min(due, Math.Max(0m, balance));
-			var rest = Math.Min(due - takenOff, Math.Max(0m, moneyPaid + creditPaid - credited - refunded));
+			var covered = Math.Min(due - takenOff, Math.Max(0m, writtenOff));
+			var rest = Math.Min(due - takenOff - covered, Math.Max(0m, moneyPaid + creditPaid - credited - refunded));
 			var asCredit = Math.Min(rest, Math.Max(0m, creditPaid - credited));
 			var maxRefund = Math.Min(rest - asCredit, Math.Max(0m, moneyPaid - refunded));
 			var refund = asRefund ? maxRefund : 0m;
-			return new Split(value, fee, takenOff, rest - refund, refund, maxRefund);
+			return new Split(value, fee, takenOff, covered, rest - refund, refund, maxRefund);
 		}
 	}
 }

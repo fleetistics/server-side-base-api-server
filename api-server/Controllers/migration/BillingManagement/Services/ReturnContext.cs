@@ -33,6 +33,9 @@ namespace api_server.BillingManagement
 			};
 		}
 
+		/// <summary>An installation line of the order is done; devices can then no longer be sent back as unused.</summary>
+		public bool IsInstalled => Items.Any(i => i.Line.Sku == SalesRules.InstallationSku && i.Progress?.DoneDate != null);
+
 		public SalesProgress.Item? Item(int lineId) => Items.FirstOrDefault(i => i.Line.Id == lineId);
 
 		/// <summary>The invoice line of an order line: the same product at the same price, as one product may be on two lines; when a draft was edited, the first line of the product.</summary>
@@ -51,11 +54,11 @@ namespace api_server.BillingManagement
 
 		/// <summary>
 		/// The delivered hardware that can still be returned. A delivery is a delivered shipment item, or the line itself when it was delivered before shipments were recorded. The units of all
-		/// returns that hold any never exceed what was delivered, per delivery and per line.
+		/// returns that hold any (see <see cref="ReturnRules.HoldsUnits"/>) never exceed what was delivered, per delivery and per line.
 		/// </summary>
 		public List<Delivery> Deliveries()
 		{
-			var holding = Returns.Where(r => ReturnRules.HoldsUnits(r.StatusId)).ToList();
+			var holding = Returns.Where(ReturnRules.HoldsUnits).ToList();
 			var result = new List<Delivery>();
 			foreach (var item in Items.Where(i => i.IsHardware))
 			{

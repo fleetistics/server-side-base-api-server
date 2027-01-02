@@ -139,7 +139,7 @@ namespace api_server.BillingManagement
 			ReturnOutcome.OrderNotFound => Fail(StatusCodes.Status404NotFound, "OrderNotFound", "That order does not exist."),
 			ReturnOutcome.ReturnNotFound => Fail(StatusCodes.Status404NotFound, "ReturnNotFound", "That return does not exist."),
 			ReturnOutcome.Changed => Fail(StatusCodes.Status409Conflict, "ReturnChanged", "This return changed in the meantime. Read it again."),
-			ReturnOutcome.InvoiceNotIssued => Fail(StatusCodes.Status409Conflict, "InvoiceNotIssued", "Issue the invoice first."),
+			ReturnOutcome.InvoiceNotIssued => Fail(StatusCodes.Status409Conflict, "InvoiceNotIssued", result.Message ?? "Issue the invoice first."),
 			ReturnOutcome.StockRefused => Fail(StatusCodes.Status409Conflict, "StockRefused", "That stock item can't take the units. Pick another one or don't change stock."),
 			_ => throw new InvalidOperationException($"Unhandled outcome {result.Outcome}"),
 		};

@@ -71,8 +71,12 @@ namespace api_server.BillingManagement
 				var today = await TodayAsync(order.SellerCompanyId, cancellationToken);
 				var until = ReturnRules.LastDay(request.KindId, delivery.DeliveredDate);
 				var outside = today > until;
-				if (outside && exception == null)
-					return (ReturnResult<BillingDocument>.Invalid("KindId", forSeller ? $"Outside the policy: it ended on {until:yyyy-MM-dd}. Say why you allow it." : $"{ReturnRules.KindText(request.KindId)} ended on {until:yyyy-MM-dd}."), false);
+				var installed = request.KindId == ReturnKind.Unused && context.IsInstalled;
+				if ((outside || installed) && exception == null)
+				{
+					var why = installed ? ReturnRules.InstalledText : $"{ReturnRules.KindText(request.KindId)} ended on {until:yyyy-MM-dd}.";
+					return (ReturnResult<BillingDocument>.Invalid("KindId", forSeller ? $"Outside the policy. {why} Say why you allow it." : why), false);
+				}
 				var percent = request.KindId == ReturnKind.Unused ? ReturnRules.RestockPercent : 0m;
 				var (unitPrice, discount) = context.Price(delivery.Item);
 				var now = time.GetUtcNow().UtcDateTime;
@@ -84,12 +88,12 @@ namespace api_server.BillingManagement
 				{
 					SellerCompanyId = sellerId, BuyerCompanyId = order.BuyerCompanyId, Number = number, OrderId = order.Id, LineId = delivery.Item.Line.Id, ShipmentItemId = delivery.ShipmentItemId,
 					KindId = request.KindId, ResolutionId = ReturnRules.FirstResolution(request.KindId), StatusId = ReturnStatus.Requested, Quantity = request.Quantity, DeliveredDate = delivery.DeliveredDate,
-					Serials = serials, Reason = reason, ExceptionReason = outside ? exception : null, RequestedByUserId = userId, RequestedByStaff = forSeller, CreationDate = now,
+					Serials = serials, Reason = reason, ExceptionReason = outside || installed ? exception : null, RequestedByUserId = userId, RequestedByStaff = forSeller, CreationDate = now,
 					FeePercent = percent, FeeAmount = ReturnRules.Fee(ReturnRules.Net(request.Quantity, unitPrice, discount), percent),
 				};
 				repository.Create(row);
 				await repository.SaveAsync(cancellationToken);
-				Event(row, userId, now, $"Return of {request.Quantity} × {delivery.Item.Line.Name} asked for: {reason}", outside ? $"Allowed outside the policy: {exception}" : null);
+				Event(row, userId, now, $"Return of {request.Quantity} × {delivery.Item.Line.Name} asked for: {reason}", outside || installed ? $"Allowed outside the policy: {exception}" : null);
 				await repository.SaveAsync(cancellationToken);
 				return (ReturnResult<BillingDocument>.Ok(order), true);
 			}, cancellationToken);
@@ -281,7 +285,7 @@ namespace api_server.BillingManagement
 			repository.DbContext.ChangeTracker.Clear();
 			return done.Outcome == ReturnOutcome.Done
 				? ReturnResult<OrderReturnsDto>.Ok(await ViewAsync(done.Value!, forSeller, cancellationToken))
-				: new ReturnResult<OrderReturnsDto>(done.Outcome, null, done.Errors);
+				: new ReturnResult<OrderReturnsDto>(done.Outcome, null, done.Errors, done.Message);
 		}
 
 		private async Task<OrderReturnsDto> ViewAsync(BillingDocument order, bool forSeller, CancellationToken cancellationToken)
@@ -297,7 +301,12 @@ namespace api_server.BillingManagement
 				{
 					LineId = d.Item.Line.Id, ShipmentItemId = d.ShipmentItemId, Name = d.Item.Line.Name, Sku = d.Item.Line.Sku, DeliveredDate = d.DeliveredDate, Left = d.Left,
 					Fees = Enumerable.Range(1, d.Left).Select(n => ReturnRules.Fee(ReturnRules.Net(n, unitPrice, discount), ReturnRules.RestockPercent)).ToList(),
-					Kinds = ReturnRules.Kinds.Select(k => new ReturnKindDto { KindId = k, Name = ReturnRules.KindText(k), Until = ReturnRules.LastDay(k, d.DeliveredDate), Allowed = today <= ReturnRules.LastDay(k, d.DeliveredDate) }).ToList(),
+					Kinds = ReturnRules.Kinds.Select(k =>
+					{
+						var reason = k == ReturnKind.Unused && context.IsInstalled ? ReturnRules.InstalledText : null;
+						var until = ReturnRules.LastDay(k, d.DeliveredDate);
+						return new ReturnKindDto { KindId = k, Name = ReturnRules.KindText(k), Until = until, Allowed = reason == null && today <= until, Reason = reason };
+					}).ToList(),
 				};
 			}).ToList();
 			return new OrderReturnsDto
