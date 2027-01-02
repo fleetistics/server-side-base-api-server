@@ -169,6 +169,7 @@ namespace api_server.core
 				.AddScoped<api_server.OrgAssets.IOrgTransfersService, api_server.OrgAssets.OrgTransfersService>()
 				.AddScoped<api_server.FleetAssets.IFleetAssetsService, api_server.FleetAssets.FleetAssetsService>()
 				.AddScoped<api_server.Assets.IAssetsService, api_server.Assets.AssetsService>()
+				.AddScoped<api_server.Assets.IAssetPhotosService, api_server.Assets.AssetPhotosService>()
 				.AddScoped<api_server.Assets.IAssetAccessoriesService, api_server.Assets.AssetAccessoriesService>()
 				.AddScoped<api_server.Assets.IAssetWarrantiesService, api_server.Assets.AssetWarrantiesService>()
 				.AddScoped<api_server.CompanyManagement.ICannedMessagesService, api_server.CompanyManagement.CannedMessagesService>()

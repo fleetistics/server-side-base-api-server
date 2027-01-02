@@ -29,6 +29,12 @@
 		public bool DriverIsActive { get; set; }
 		public decimal? AcquisitionCost { get; set; }
 		public decimal? PurchasePrice { get; set; }
+		public decimal? MonthlyPayment { get; set; }
+		public decimal? MonthlyLeasePayment { get; set; }
+		/// <summary>1 Operational, 2 Out of Service, 3 End of Life; absent when not set.</summary>
+		public short? StateId { get; set; }
+		/// <summary>Changes with each new photo; absent when the asset has none. The photo itself is read from /api/assets/{id}/photo.</summary>
+		public string? PhotoKey { get; set; }
 		public DateOnly? AcquisitionDate { get; set; }
 		public DateOnly? InServiceDate { get; set; }
 		public DateOnly? RegistrationExpires { get; set; }
