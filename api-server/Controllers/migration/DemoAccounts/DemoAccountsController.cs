@@ -20,6 +20,10 @@ namespace api_server.DemoAccounts
 		[ProducesResponseType(typeof(List<DemoProfileDto>), StatusCodes.Status200OK)]
 		public IActionResult GetDemoProfiles() => Ok(demos.Profiles());
 
+		[HttpGet(Route + "/industries")]
+		[ProducesResponseType(typeof(List<DemoSectorDto>), StatusCodes.Status200OK)]
+		public IActionResult GetDemoIndustries() => Ok(DemoSectors.All.Select(s => new DemoSectorDto { Code = s.Code, Label = s.Label, Profile = s.Profile }).ToList());
+
 		[HttpGet(Route + "/settings")]
 		[ProducesResponseType(typeof(DemoSettingsDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetDemoSettings(CancellationToken cancellationToken) => Ok(await demos.GetSettingsAsync(CompanyId, cancellationToken));

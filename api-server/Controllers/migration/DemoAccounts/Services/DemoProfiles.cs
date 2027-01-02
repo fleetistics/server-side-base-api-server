@@ -4,6 +4,35 @@ namespace api_server.DemoAccounts
 	public sealed record DemoProfile(string Code, string Label, bool Government, string[] Keywords, string NamePattern, string CustomersLabel, string[] Customers,
 		string[] Services, string Truck, string Van, string Pickup, string[] Yards);
 
+	/// <summary>An industry staff may name for a prospect; <paramref name="Profile"/> is the sample data it starts with, null where the description decides.</summary>
+	public sealed record DemoSector(string Code, string Label, string? Profile);
+
+	public static class DemoSectors
+	{
+		public const string Other = "other";
+
+		public static readonly IReadOnlyList<DemoSector> All =
+		[
+			new("bus", "Bus transportation", null),
+			new("construction", "Construction", "construction"),
+			new("emergency", "Emergency services", "public-safety"),
+			new("government", "Government fleets", "public-works"),
+			new("landscaping", "Landscaping", "landscaping"),
+			new("medical", "Medical transportation", null),
+			new("pest", "Pest control", "pest-control"),
+			new("plumbing-hvac", "Plumbing & HVAC", "hvac"),
+			new("regional", "Regional transportation", null),
+			new("waste", "Waste and recycling", "sanitation"),
+			new(Other, "Other", null),
+		];
+
+		public static DemoSector? Find(string? code) => All.FirstOrDefault(s => s.Code == code);
+
+		/// <summary>The industry as shown: the chosen one (its short text for "Other"), else the sample data profile's name.</summary>
+		public static string Shown(string? sector, string? other, string profile) =>
+			sector == Other && other != null ? other : Find(sector)?.Label ?? DemoProfiles.Find(profile)?.Label ?? profile;
+	}
+
 	/// <summary>The 14 industries of the design (demo-profiles.js). They live here only.</summary>
 	public static class DemoProfiles
 	{

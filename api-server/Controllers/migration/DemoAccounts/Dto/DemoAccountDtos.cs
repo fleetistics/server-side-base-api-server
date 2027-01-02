@@ -75,6 +75,8 @@ namespace api_server.DemoAccounts
 	{
 		public string? Description { get; set; }
 		public string? Place { get; set; }
+		/// <summary>The sample data profile's name.</summary>
+		public string SampleDataName { get; set; } = default!;
 		public int FleetSize { get; set; }
 		public List<string> Customers { get; set; } = [];
 		public List<string> Services { get; set; } = [];
@@ -118,6 +120,21 @@ namespace api_server.DemoAccounts
 		public string? ContactName { get; set; }
 		public string? ContactEmail { get; set; }
 		public string? Description { get; set; }
+		/// <summary>A code of the industry list, optional.</summary>
+		public string? Sector { get; set; }
+		public string? SectorOther { get; set; }
+		/// <summary>A contact of the caller's Contacts the prospect was picked from, optional.</summary>
+		public int? ProspectContactId { get; set; }
+		/// <summary>How long the demo is good for; the Settings length when not given.</summary>
+		public int? Days { get; set; }
+	}
+
+	public class DemoSectorDto
+	{
+		public string Code { get; set; } = default!;
+		public string Label { get; set; } = default!;
+		/// <summary>The sample data profile it starts with; null where the description decides.</summary>
+		public string? Profile { get; set; }
 	}
 
 	public class DemoVersionDto

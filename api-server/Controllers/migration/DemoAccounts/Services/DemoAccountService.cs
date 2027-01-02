@@ -1,3 +1,4 @@
+using api_server.Controllers.Contacts.Services;
 using api_server.Controllers.Join.Dto;
 using api_server.Controllers.Join.Services;
 using api_server.Inventory;
@@ -37,7 +38,7 @@ namespace api_server.DemoAccounts
 
 	/// <summary>The staff's demo accounts. Every read and change is limited to the demos the caller's company made.</summary>
 	public sealed class DemoAccountService(IRepository repository, DemoLifecycle lifecycle, DemoCalendar calendar, DemoSampleData sample, ICompanyJoinService join,
-		DemoInvitationPass pass, TimeProvider time, ILogger<DemoAccountService> logger) : IDemoAccountService
+		DemoInvitationPass pass, IContactsService contacts, TimeProvider time, ILogger<DemoAccountService> logger) : IDemoAccountService
 	{
 		private const int PageSize = 20;
 		private const int EndingSoonDays = 3;
@@ -55,8 +56,6 @@ namespace api_server.DemoAccounts
 
 		private IQueryable<DemoAccount> Own(int ownerCompanyId) => repository.GetQueryable<DemoAccount>(d => d.OwnerCompanyId == ownerCompanyId).AsNoTracking();
 
-		private static string IndustryName(string code) => DemoProfiles.Find(code)?.Label ?? code;
-
 		private static T Fill<T>(T row, DemoAccount demo, string organization, DateOnly today) where T : DemoAccountRowDto
 		{
 			row.Id = demo.Id;
@@ -64,7 +63,7 @@ namespace api_server.DemoAccounts
 			row.ContactName = demo.ContactName;
 			row.ContactEmail = demo.ContactEmail;
 			row.Industry = demo.Industry;
-			row.IndustryName = IndustryName(demo.Industry);
+			row.IndustryName = DemoSectors.Shown(demo.Sector, demo.SectorOther, demo.Industry);
 			row.State = StateNames[demo.StateId];
 			row.LastDay = demo.LastDay;
 			row.DaysLeft = demo.LastDay.DayNumber - today.DayNumber;
@@ -99,10 +98,12 @@ namespace api_server.DemoAccounts
 			{
 				var like = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 				var industries = DemoProfiles.All.Where(p => p.Label.Contains(term, StringComparison.OrdinalIgnoreCase)).Select(p => p.Code).ToList();
+				var sectors = DemoSectors.All.Where(s => s.Label.Contains(term, StringComparison.OrdinalIgnoreCase)).Select(s => s.Code).ToList();
 				// The company name has a case-insensitive collation; a pattern needs the default one.
 				joined = joined.Where(r => EF.Functions.ILike(EF.Functions.Collate(r.Name, "default"), like, "\\") || EF.Functions.ILike(r.Demo.ContactName, like, "\\")
 					|| EF.Functions.ILike(r.Demo.ContactEmail ?? "", like, "\\") || EF.Functions.ILike(r.Demo.Description ?? "", like, "\\")
-					|| industries.Contains(r.Demo.Industry));
+					|| EF.Functions.ILike(r.Demo.SectorOther ?? "", like, "\\") || sectors.Contains(r.Demo.Sector!)
+					|| (r.Demo.Sector == null && industries.Contains(r.Demo.Industry)));
 			}
 
 			result.TotalMatching = await joined.CountAsync(cancellationToken);
@@ -127,6 +128,7 @@ namespace api_server.DemoAccounts
 			var name = await repository.GetQueryable<Company>(c => c.Id == companyId).Select(c => c.Name).SingleAsync(cancellationToken);
 			var dto = Fill(new DemoAccountDetailDto(), demo, name, await calendar.TodayAsync(demo.OwnerCompanyId, cancellationToken));
 			dto.Description = demo.Description;
+			dto.SampleDataName = DemoProfiles.Find(demo.Industry)?.Label ?? demo.Industry;
 			dto.Place = demo.Place;
 			dto.FleetSize = demo.FleetSize;
 			dto.Customers = demo.Customers;
@@ -206,6 +208,9 @@ namespace api_server.DemoAccounts
 			Text("Organization", request.Organization, DemoLimits.Organization, required: true);
 			Text("Place", request.Place, DemoLimits.Place, required: false);
 			Text("Description", request.Description, DemoLimits.Description, required: false);
+			if (Clean(request.Sector) is { } sector && DemoSectors.Find(sector) == null) Bad("Sector", "Choose an industry from the list.");
+			Text("SectorOther", request.SectorOther, DemoLimits.SectorOther, required: false);
+			if (request.Days is < DemoLimits.DaysMin or > DemoLimits.DaysMax) Bad("Days", $"Enter a number from {DemoLimits.DaysMin} to {DemoLimits.DaysMax}.");
 			Text("ContactName", request.ContactName, DemoLimits.ContactName, required: true);
 			Text("ContactEmail", request.ContactEmail, DemoLimits.ContactEmail, required: false);
 			if (Clean(request.ContactEmail) is { } email && !UserEmailDestinationResolver.IsBareAddress(email)) Bad("ContactEmail", "Enter a valid email address.");
@@ -225,8 +230,17 @@ namespace api_server.DemoAccounts
 			var errors = Check(request, customers, services);
 			if (errors.Count > 0) return new(DemoOutcome.Invalid, Errors: errors);
 
+			// A picked prospect is one of the contacts this person may see; its company is read here, never taken from the request.
+			int? prospectCompanyId = null;
+			if (request.ProspectContactId is { } prospectId)
+			{
+				var prospect = (await contacts.ListPeopleAsync(ownerCompanyId, userId, cancellationToken)).FirstOrDefault(p => p.Id == prospectId && !p.IsEmployee);
+				if (prospect == null) return DemoResult<DemoAccountDetailDto>.Field("ProspectContactId", "That contact is not in your Contacts.");
+				prospectCompanyId = prospect.CompanyId;
+			}
+
 			var today = await calendar.TodayAsync(ownerCompanyId, cancellationToken);
-			var days = (await GetSettingsAsync(ownerCompanyId, cancellationToken)).Days;
+			var days = request.Days ?? (await GetSettingsAsync(ownerCompanyId, cancellationToken)).Days;
 			var demo = await StockTransactions.RunAsync<DemoAccount>(repository, async () =>
 			{
 				var now = Now();
@@ -242,6 +256,8 @@ namespace api_server.DemoAccounts
 				{
 					CompanyId = company.Id, OwnerCompanyId = ownerCompanyId, RequestKey = request.RequestKey!.Value, StateId = DemoState.Creating, Industry = request.Industry!,
 					Description = Clean(request.Description), Place = Clean(request.Place), FleetSize = request.FleetSize!.Value, Customers = customers, Services = services,
+					Sector = Clean(request.Sector), SectorOther = Clean(request.Sector) == DemoSectors.Other ? Clean(request.SectorOther) : null,
+					ProspectContactId = request.ProspectContactId, ProspectCompanyId = prospectCompanyId,
 					ContactName = Clean(request.ContactName)!, ContactEmail = Clean(request.ContactEmail), LastDay = today.AddDays(days), CreatedByUserId = userId,
 					CreationDate = now, Version = 1, LatestUpdate = now,
 				};
