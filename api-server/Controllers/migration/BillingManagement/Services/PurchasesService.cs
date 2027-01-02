@@ -163,10 +163,12 @@ namespace api_server.BillingManagement
 			var today = (await ZonesAsync([h.Doc.SellerCompanyId], cancellationToken))[h.Doc.SellerCompanyId].Today;
 			var d0 = h.Doc;
 			var salesQuote = await mRepository.GetQueryable<BillingSalesQuote>(q => q.DocumentId == id).AsNoTracking().Select(q => new { q.IsWithdrawn, q.SentByUserId }).FirstOrDefaultAsync(cancellationToken);
+			var sent = salesQuote == null ? null : await mRepository.GetQueryable<BillingQuoteRevision>(r => r.DocumentId == id).AsNoTracking().OrderByDescending(r => r.RevisionNo).Select(r => r.Content).FirstOrDefaultAsync(cancellationToken);
 			var contactId = SupplierContactId(salesQuote?.SentByUserId, d0.CreatedByUserId, d0.IsCustomerRequest);
 			var contactName = contactId is { } c0 ? (await NamesAsync([c0], cancellationToken)).GetValueOrDefault(c0) : null;
 			return PurchaseResult<PurchaseQuoteDto>.Ok(new PurchaseQuoteDto
 			{
+				AccessFeeNote = sent == null ? null : SalesContent.Read<SalesSnapshot>(sent).AccessFeeNote,
 				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, IsSalesQuote = salesQuote != null,
 				Items = lines.Select(l => new PurchaseItemDto { Quantity = l.Quantity, Name = l.Name }).ToList(), SupplierContact = contactName,
 				ShownStatus = salesQuote?.IsWithdrawn == true ? PurchaseRules.QuoteWithdrawn : PurchaseRules.QuoteShown(d0.StatusId, d0.ExpiryDate, today),

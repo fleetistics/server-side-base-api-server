@@ -218,7 +218,11 @@ namespace api_server.BillingManagement
 			}
 			var changes = new List<string>();
 			if (quote?.StatusId == BillingDocumentStatus.Sent && await LastRevisionAsync(quote.Id, cancellationToken) is { } last)
+			{
 				changes = SalesRules.Changes(SalesContent.Read<SalesSnapshot>(last.Content), p.Snapshot(quote.Number, last.RevisionNo + 1, p.Today, request));
+				var offered = await mRepository.GetQueryable<BillingSalesQuote>(s => s.DocumentId == quote.Id).AsNoTracking().Select(s => s.PaymentMethods).FirstAsync(cancellationToken);
+				if (!offered.SequenceEqual(Methods(request))) changes.Add("Payment methods offered updated");
+			}
 			return SalesResult<SalesPreviewResultDto>.Ok(new SalesPreviewResultDto
 			{
 				Lines = p.Lines.Select(ToLine).ToList(), Subtotal = p.Totals.Subtotal, TaxRate = p.TaxRate, TaxAmount = p.Totals.TaxAmount, Total = p.Totals.Total, Credit = p.Credit, CreditLeft = p.CreditLeft, Due = p.Due,
