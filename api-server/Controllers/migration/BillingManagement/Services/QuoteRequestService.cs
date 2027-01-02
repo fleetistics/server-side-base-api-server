@@ -203,8 +203,7 @@ namespace api_server.BillingManagement
 			var companyIds = rows.SelectMany(r => new[] { r.SellerCompanyId, r.BuyerCompanyId }).Distinct().ToList();
 			var companies = await repository.GetQueryable<Company>(c => companyIds.Contains(c.Id)).AsNoTracking().Select(c => new { c.Id, c.Name }).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
 			var userIds = rows.Select(r => r.RequestedByUserId).Distinct().ToList();
-			var people = (await repository.GetQueryable<User>(u => userIds.Contains(u.Id)).AsNoTracking().Select(u => new { u.Id, u.DisplayName, u.FirstName, u.LastName, u.UserName }).ToListAsync(cancellationToken))
-				.ToDictionary(u => u.Id, u => QuoteRules.PersonName(null, null, u.DisplayName, u.FirstName, u.LastName, u.UserName));
+			var people = await PersonNames.ReadAsync(repository, userIds, cancellationToken);
 			return rows.Select(r =>
 			{
 				var quote = r.QuoteId is { } q && quotes.TryGetValue(q, out var found) && found.BuyerCompanyId == r.BuyerCompanyId ? found : null;
