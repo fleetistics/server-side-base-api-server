@@ -48,6 +48,8 @@ namespace api_server.BillingManagement
 				var outcome = await StockTransactions.RunAsync<SalesOutcome>(repository, async () =>
 				{
 					await repository.DbContext.Database.ExecuteSqlAsync($"SELECT 1 FROM bill_document WHERE \"Id\" = {orderId} AND \"SellerCompanyId\" = {companyId} FOR UPDATE", cancellationToken);
+					// A cancellation made during the upload is seen here: it holds the same order row.
+					if (!await repository.GetQueryable<BillingShipment>(s => s.Id == shipmentId && s.OrderId == orderId && s.CancelledAt == null).AnyAsync(cancellationToken)) return (SalesOutcome.ShipmentNotFound, false);
 					if (await CountAsync(shipmentId, cancellationToken) >= OrderCareLimits.Photos) return (SalesOutcome.TooManyPhotos, false);
 					// The stored name is what finds the file; the name the sender used is not kept.
 					repository.Create(new BillingShipmentPhoto { ShipmentId = shipmentId, FileName = fileName, ContentType = "image/jpeg", Size = size.Value, CreatedByUserId = userId, CreationDate = time.GetUtcNow().UtcDateTime });

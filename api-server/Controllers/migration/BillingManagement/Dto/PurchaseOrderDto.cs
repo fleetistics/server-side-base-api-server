@@ -3,7 +3,7 @@ namespace api_server.BillingManagement
 	/// <summary>One order as the print view shows it.</summary>
 	public class PurchaseOrderDto : PurchaseOrderListItemDto
 	{
-		/// <summary>Null when none were entered.</summary>
+		/// <summary>Empty when there are none.</summary>
 		public List<ShipmentDto> Shipments { get; set; } = [];
 		/// <summary>Null when none were entered.</summary>
 		public SalesSiteDto? Site { get; set; }
