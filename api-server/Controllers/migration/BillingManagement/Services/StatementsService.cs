@@ -81,7 +81,7 @@ namespace api_server.BillingManagement
 			}
 			return InvoiceResult<StatementDto>.Ok(new StatementDto
 			{
-				BuyerCompanyId = buyerCompanyId, BuyerName = head.Name, AccountNumber = CompanyAccountRules.NumberOf(buyerCompanyId, head.Stored), SellerName = head.SellerName, PaymentTermName = head.TermName,
+				SellerCompanyId = companyId, BuyerCompanyId = buyerCompanyId, BuyerName = head.Name, AccountNumber = CompanyAccountRules.NumberOf(buyerCompanyId, head.Stored), SellerName = head.SellerName, PaymentTermName = head.TermName,
 				Month = first, PeriodStart = periodStart, PeriodEnd = periodEnd, AsOf = asOf, Opening = opening,
 				Charges = lines.Sum(l => l.Charge), Credits = lines.Sum(l => l.Credit), Closing = running, NextDueDate = nextDue, Lines = lines,
 				Aging = new StatementAgingDto { Current = buckets[0], Days1To30 = buckets[1], Days31To60 = buckets[2], Days61To90 = buckets[3], Over90 = buckets[4], Total = buckets.Sum() },
