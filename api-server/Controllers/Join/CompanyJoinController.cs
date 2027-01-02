@@ -2,6 +2,7 @@ using api_server.Controllers.Base;
 using api_server.Controllers.Join.Dto;
 using api_server.Controllers.Join.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace api_server.Controllers.Join
 {
@@ -139,16 +140,20 @@ namespace api_server.Controllers.Join
 			return Ok(await mJoin.ListRequestsAsync(companyId, cancellationToken));
 		}
 
-		/// <summary>Lets the person in: makes them a member with the role and group of the invitation. 409 when the request is not waiting any more.</summary>
+		/// <summary>
+		/// Lets the person in: makes them a member with the role and group of the invitation, or with those in the optional body.
+		/// 400 for a role or group the company cannot use, 409 when the request is not waiting any more.
+		/// </summary>
 		[HttpPost("/api/company/join/requests/{requestId:int}/approve")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-		public async Task<IActionResult> Approve(int requestId, CancellationToken cancellationToken)
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+		public async Task<IActionResult> Approve(int requestId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApproveJoinRequestDto? body, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			var outcome = await mJoin.ApproveAsync(companyId, UserId, requestId, cancellationToken);
+			var outcome = await mJoin.ApproveAsync(companyId, UserId, requestId, cancellationToken, body);
 			return outcome == JoinOutcome.Done ? NoContent() : Failure(outcome);
 		}
 

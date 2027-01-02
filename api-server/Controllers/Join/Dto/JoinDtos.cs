@@ -21,6 +21,22 @@ namespace api_server.Controllers.Join.Dto
 
 		/// <summary>True (the default): an admin has to approve the person after they enter the code.</summary>
 		public bool RequireAdminApproval { get; set; } = true;
+
+		/// <summary>How many days the invitation works: 1, 3, 7, 14 or 30. Left out: the server setting.</summary>
+		[AllowedValues(null, 1, 3, 7, 14, 30, ErrorMessage = "Choose 1, 3, 7, 14 or 30 days.")]
+		public int? ValidDays { get; set; }
+	}
+
+	/// <summary>What the person gets when an admin approves them. The body and every field can be left out: the invitation's own apply.</summary>
+	public class ApproveJoinRequestDto
+	{
+		public int? PermissionRoleId { get; set; }
+
+		/// <summary>Left out: the invitation's group.</summary>
+		public int? GroupId { get; set; }
+
+		/// <summary>True: no group, also when the invitation names one.</summary>
+		public bool? WithoutGroup { get; set; }
 	}
 
 	/// <summary>One invitation to a person (a User or Personal one; the company's own code is not in the list).</summary>
