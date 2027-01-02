@@ -17,24 +17,24 @@ namespace api_server.Inventory
 		public async Task<IActionResult> GetVendorOrders([FromQuery] string? search, [FromQuery] short? status, [FromQuery] string? branch, [FromQuery] int page = 1,
 			CancellationToken cancellationToken = default, [FromQuery] string? show = null) =>
 			show is not (null or "open" or "active") ? UnknownShow()
-				: Ok(await orders.ListAsync(CompanyId, new VendorOrderQuery(search, status, branch, show), Math.Clamp(page, 1, 1_000_000), cancellationToken));
+				: Ok(await orders.ListAsync(CompanyId, UserId, new VendorOrderQuery(search, status, branch, show), Math.Clamp(page, 1, 1_000_000), cancellationToken));
 
 		[HttpGet(Route + "/summary")]
 		[ProducesResponseType(typeof(VendorOrderSummaryDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetVendorOrderSummary(CancellationToken cancellationToken) => Ok(await orders.SummaryAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetVendorOrderSummary(CancellationToken cancellationToken) => Ok(await orders.SummaryAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet(Route + "/export")]
 		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "text/csv")]
 		public async Task<IActionResult> ExportVendorOrders([FromQuery] string? search, [FromQuery] short? status, [FromQuery] string? branch, CancellationToken cancellationToken,
 			[FromQuery] string? show = null) =>
 			show is not (null or "open" or "active") ? UnknownShow()
-				: File(await orders.ExportAsync(CompanyId, new VendorOrderQuery(search, status, branch, show), cancellationToken), "text/csv; charset=utf-8", "purchase-orders.csv");
+				: File(await orders.ExportAsync(CompanyId, UserId, new VendorOrderQuery(search, status, branch, show), cancellationToken), "text/csv; charset=utf-8", "purchase-orders.csv");
 
 		/// <summary>The items that can be ordered; with <c>ids</c> those items as they are now.</summary>
 		[HttpGet(Route + "/items")]
 		[ProducesResponseType(typeof(List<VendorOrderItemDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetVendorOrderItems([FromQuery] string? search, [FromQuery] int[]? ids, CancellationToken cancellationToken) =>
-			Ok(await stock.OrderItemsAsync(CompanyId, ids?.Take(100).ToList(), search, cancellationToken));
+			Ok(await stock.OrderItemsAsync(CompanyId, UserId, ids?.Take(100).ToList(), search, cancellationToken));
 
 		[HttpGet(Route + "/ship-to")]
 		[ProducesResponseType(typeof(List<string>), StatusCodes.Status200OK)]
@@ -43,7 +43,7 @@ namespace api_server.Inventory
 		[HttpGet(Route + "/{id:int}")]
 		[ProducesResponseType(typeof(VendorOrderDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-		public async Task<IActionResult> GetVendorOrder([FromRoute] int id, CancellationToken cancellationToken) => Respond(await orders.GetAsync(CompanyId, id, cancellationToken));
+		public async Task<IActionResult> GetVendorOrder([FromRoute] int id, CancellationToken cancellationToken) => Respond(await orders.GetAsync(CompanyId, UserId, id, cancellationToken));
 
 		/// <summary>Needs an <c>Idempotency-Key</c> header.</summary>
 		[Idempotent]

@@ -24,19 +24,19 @@ namespace api_server.AiAgent
 	{
 		public async Task<AgentData> AddAsync(AgentData data, int userId, int companyId, IReadOnlyCollection<short> topics, CancellationToken cancellationToken)
 		{
-			if (topics.Contains(AiAgentTopic.Inventory)) data = data with { Inventory = await InventoryAsync(companyId, cancellationToken) };
+			if (topics.Contains(AiAgentTopic.Inventory)) data = data with { Inventory = await InventoryAsync(companyId, userId, cancellationToken) };
 			if (topics.Contains(AiAgentTopic.Jobs)) data = data with { Jobs = await JobsAsync(companyId, cancellationToken) };
 			if (topics.Contains(AiAgentTopic.Cases)) data = data with { Cases = await CasesAsync(companyId, cancellationToken) };
 			if (topics.Contains(AiAgentTopic.Training)) data = data with { Training = await TrainingAsync(userId, companyId, cancellationToken) };
 			return data;
 		}
 
-		private async Task<AgentInventory> InventoryAsync(int companyId, CancellationToken cancellationToken)
+		private async Task<AgentInventory> InventoryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var summary = await stock.SummaryAsync(companyId, cancellationToken);
-			var current = await stock.CurrentAsync(companyId, cancellationToken);
+			var summary = await stock.SummaryAsync(companyId, userId, cancellationToken);
+			var current = await stock.CurrentAsync(companyId, userId, cancellationToken);
 			// The reorder rows carry the units on order and the vendor; the list rows have no reorder point.
-			var attention = (await stock.ReorderAsync(companyId, cancellationToken)).ToDictionary(r => r.Id);
+			var attention = (await stock.ReorderAsync(companyId, userId, cancellationToken)).ToDictionary(r => r.Id);
 			var points = await repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.ArchivedDate == null).AsNoTracking()
 				.Select(i => new { i.Id, i.ReorderPoint, i.MinOrder }).ToDictionaryAsync(i => i.Id, cancellationToken);
 			return new AgentInventory(summary.Items, summary.InventoryValue, current.Select(r =>

@@ -68,8 +68,8 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> CurrentInventoryAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			var items = await stock.CurrentAsync(frame.CompanyId, cancellationToken);
-			var summary = await stock.SummaryAsync(frame.CompanyId, cancellationToken);
+			var items = await stock.CurrentAsync(frame.CompanyId, frame.UserId, cancellationToken);
+			var summary = await stock.SummaryAsync(frame.CompanyId, frame.UserId, cancellationToken);
 			return new ReportTable
 			{
 				Columns = [new("name", "Name", "text"), new("partNumber", "Part number", "text"), new("type", "Type", "text"), new("location", "Location", "text"), new("branch", "Branch", "text"),
@@ -82,7 +82,7 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> InventoryReorderAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			var items = await stock.ReorderAsync(frame.CompanyId, cancellationToken);
+			var items = await stock.ReorderAsync(frame.CompanyId, frame.UserId, cancellationToken);
 			return new ReportTable
 			{
 				Columns = [new("name", "Name", "text"), new("partNumber", "Part number", "text"), new("vendor", "Vendor", "text"), new("onHand", "On hand", "number", true),

@@ -13,18 +13,18 @@ namespace api_server.Inventory
 	{
 		/// <summary>Adds or replaces the file of a kind. The body is the file itself.</summary>
 		Task<StockResult<StockFileDto>> SaveAsync(int companyId, int userId, int itemId, short kindId, Stream body, long? length, string? name, CancellationToken cancellationToken);
-		Task<StockResult<StockFileContent>> OpenAsync(int companyId, int itemId, short kindId, CancellationToken cancellationToken);
-		Task<StockResult<bool>> DeleteAsync(int companyId, int itemId, short kindId, CancellationToken cancellationToken);
+		Task<StockResult<StockFileContent>> OpenAsync(int companyId, int userId, int itemId, short kindId, CancellationToken cancellationToken);
+		Task<StockResult<bool>> DeleteAsync(int companyId, int userId, int itemId, short kindId, CancellationToken cancellationToken);
 	}
 
-	public sealed class StockFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, TimeProvider time,
+	public sealed class StockFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, api_server.OrgAccess.IOrgAccessService access,
 		ILogger<StockFilesService> logger) : IStockFilesService
 	{
 		public async Task<StockResult<StockFileDto>> SaveAsync(int companyId, int userId, int itemId, short kindId, Stream body, long? length, string? name, CancellationToken cancellationToken)
 		{
 			if (kindId is not (StockItemFileKind.Picture or StockItemFileKind.Specification)) return StockOutcome.FileNotFound;
 			if (!store.Available) return StockOutcome.FileStorageUnavailable;
-			if (!await ItemExistsAsync(companyId, itemId, cancellationToken)) return StockOutcome.StockItemNotFound;
+			if (!await ItemExistsAsync(companyId, userId, itemId, cancellationToken)) return StockOutcome.StockItemNotFound;
 			var maxSent = kindId == StockItemFileKind.Picture ? StockLimits.PictureBytes : StockLimits.PdfBytes;
 			if (length <= 0 || length > maxSent) return StockOutcome.FileRejected;
 
@@ -91,28 +91,29 @@ namespace api_server.Inventory
 			return old.FileName;
 		}
 
-		public async Task<StockResult<StockFileContent>> OpenAsync(int companyId, int itemId, short kindId, CancellationToken cancellationToken)
+		public async Task<StockResult<StockFileContent>> OpenAsync(int companyId, int userId, int itemId, short kindId, CancellationToken cancellationToken)
 		{
 			if (!store.Available) return StockOutcome.FileStorageUnavailable;
-			if (!await ItemExistsAsync(companyId, itemId, cancellationToken)) return StockOutcome.StockItemNotFound;
+			if (!await ItemExistsAsync(companyId, userId, itemId, cancellationToken)) return StockOutcome.StockItemNotFound;
 			var file = await repository.GetQueryable<StockItemFile>(f => f.CompanyId == companyId && f.ItemId == itemId && f.KindId == kindId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (file == null) return StockOutcome.FileNotFound;
 			var stream = store.OpenRead(file.FileName);
 			return stream == null ? new(StockOutcome.FileMissing) : new(StockOutcome.Done, new StockFileContent(file.OriginalName, file.ContentType, stream));
 		}
 
-		public async Task<StockResult<bool>> DeleteAsync(int companyId, int itemId, short kindId, CancellationToken cancellationToken)
+		public async Task<StockResult<bool>> DeleteAsync(int companyId, int userId, int itemId, short kindId, CancellationToken cancellationToken)
 		{
 			if (!store.Available) return StockOutcome.FileStorageUnavailable;
-			if (!await ItemExistsAsync(companyId, itemId, cancellationToken)) return StockOutcome.StockItemNotFound;
+			if (!await ItemExistsAsync(companyId, userId, itemId, cancellationToken)) return StockOutcome.StockItemNotFound;
 			var removed = await StockTransactions.RunAsync(repository, async () => (await RemoveRowAsync(companyId, itemId, kindId, cancellationToken), true), cancellationToken);
 			if (removed == null) return StockOutcome.FileNotFound;
 			TryDelete(removed, itemId);
 			return new(StockOutcome.Done, true);
 		}
 
-		private Task<bool> ItemExistsAsync(int companyId, int itemId, CancellationToken cancellationToken) =>
-			repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.Id == itemId).AsNoTracking().AnyAsync(cancellationToken);
+		private async Task<bool> ItemExistsAsync(int companyId, int userId, int itemId, CancellationToken cancellationToken) =>
+			await access.OnUnits(await access.ReachAsync(companyId, userId, cancellationToken), repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.Id == itemId), i => i.OrgUnitId)
+				.AsNoTracking().AnyAsync(cancellationToken);
 
 		private static async Task<byte[]?> ReadAllAsync(ReadOnlyMemory<byte> start, Stream rest, long limit, CancellationToken cancellationToken)
 		{

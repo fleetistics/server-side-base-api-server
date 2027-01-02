@@ -65,7 +65,7 @@ namespace api_server.Dashboard
 
 		[HttpGet("/api/dashboard/stock")]
 		[ProducesResponseType(typeof(DashboardStockDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetStock(CancellationToken cancellationToken) => Ok(await figures.StockAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetStock(CancellationToken cancellationToken) => Ok(await figures.StockAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/dashboard/aging")]
 		[ProducesResponseType(typeof(DashboardAgingDto), StatusCodes.Status200OK)]
