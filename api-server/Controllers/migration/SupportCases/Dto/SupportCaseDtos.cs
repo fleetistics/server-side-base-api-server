@@ -122,6 +122,8 @@ namespace api_server.SupportCases
 		public Guid RequestKey { get; set; }
 		/// <summary>Stored with the case.</summary>
 		public CaseReminderSaveDto? Reminder { get; set; }
+		/// <summary>The Ask Bart entry the case was opened from. It is linked when it is the caller's own, of this company and has no case yet; else it is ignored.</summary>
+		public long? AiBartEntryId { get; set; }
 	}
 
 	public sealed class SupportCaseMessageCreateDto

@@ -4,6 +4,7 @@ using api_server.Controllers.Menu.Services;
 using api_server.PortalAdminDocumentation;
 using db_model.AiAssistance;
 using db_model.Companies;
+using db_model.SupportCases;
 using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -240,6 +241,8 @@ namespace api_server.AiBart
 				.Select(r => new { r.Id, r.Model, r.InputTokens, r.OutputTokens }).ToDictionaryAsync(r => r.Id, cancellationToken);
 			var staffIds = rows.Where(r => r.Entry.CorrectionByUserId != null).Select(r => r.Entry.CorrectionByUserId!.Value).Distinct().ToList();
 			var staff = staffIds.Count == 0 ? [] : await mRepository.GetQueryable<User>(u => staffIds.Contains(u.Id)).AsNoTracking().Select(u => new { u.Id, u.DisplayName }).ToDictionaryAsync(u => u.Id, u => u.DisplayName, cancellationToken);
+			var caseIds = rows.Where(r => r.Entry.SupportCaseId != null).Select(r => r.Entry.SupportCaseId!.Value).Distinct().ToList();
+			var cases = caseIds.Count == 0 ? [] : await mRepository.GetQueryable<SupportCase>(c => caseIds.Contains(c.Id)).AsNoTracking().Select(c => new { c.Id, c.Number }).ToDictionaryAsync(c => c.Id, c => c.Number, cancellationToken);
 			return rows.Select(r =>
 			{
 				var e = r.Entry;
@@ -253,6 +256,7 @@ namespace api_server.AiBart
 					Model = call?.Model, InputTokens = call?.InputTokens ?? 0, OutputTokens = call?.OutputTokens ?? 0,
 					CorrectionText = e.CorrectionText, CorrectionBy = e.CorrectionByUserId != null && staff.TryGetValue(e.CorrectionByUserId.Value, out var name) ? name : null,
 					CorrectionDate = e.CorrectionDate, CorrectionTrain = e.CorrectionTrain, CorrectionCompanyId = e.CorrectionCompanyId,
+					SupportCaseNumber = e.SupportCaseId != null && cases.TryGetValue(e.SupportCaseId.Value, out var number) ? number : null,
 				};
 			}).ToList();
 		}
