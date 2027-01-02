@@ -86,8 +86,8 @@ namespace api_server.BillingManagement
 		public required string Sku { get; set; }
 		public required DateOnly DeliveredDate { get; set; }
 		public required int Left { get; set; }
-		/// <summary>What an unused return of one unit is charged as restocking fee.</summary>
-		public required decimal UnitFee { get; set; }
+		/// <summary>The restocking fee of an unused return of 1, 2 … <see cref="Left"/> units, in that order: what the return will store.</summary>
+		public required List<decimal> Fees { get; set; }
 		public required List<ReturnKindDto> Kinds { get; set; }
 	}
 

@@ -296,7 +296,7 @@ namespace api_server.BillingManagement
 				return new ReturnOptionDto
 				{
 					LineId = d.Item.Line.Id, ShipmentItemId = d.ShipmentItemId, Name = d.Item.Line.Name, Sku = d.Item.Line.Sku, DeliveredDate = d.DeliveredDate, Left = d.Left,
-					UnitFee = ReturnRules.Fee(ReturnRules.Net(1m, unitPrice, discount), ReturnRules.RestockPercent),
+					Fees = Enumerable.Range(1, d.Left).Select(n => ReturnRules.Fee(ReturnRules.Net(n, unitPrice, discount), ReturnRules.RestockPercent)).ToList(),
 					Kinds = ReturnRules.Kinds.Select(k => new ReturnKindDto { KindId = k, Name = ReturnRules.KindText(k), Until = ReturnRules.LastDay(k, d.DeliveredDate), Allowed = today <= ReturnRules.LastDay(k, d.DeliveredDate) }).ToList(),
 				};
 			}).ToList();
