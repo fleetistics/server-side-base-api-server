@@ -69,6 +69,7 @@ namespace api_server.core
 				.AddScoped<api_server.Controllers.Contacts.Services.IActivitiesService, api_server.Controllers.Contacts.Services.ActivitiesService>()
 				.AddScoped<api_server.Controllers.Contacts.Services.IActivityPagesService, api_server.Controllers.Contacts.Services.ActivitiesService>()
 				.AddScoped<api_server.Controllers.Contacts.Services.IContactImportService, api_server.Controllers.Contacts.Services.ContactsService>()
+				.AddScoped<api_server.Controllers.Contacts.Services.ICompanyPagesService, api_server.Controllers.Contacts.Services.ContactsService>()
 				.AddScoped<api_server.Controllers.Contacts.Services.IContactWithActivityService, api_server.Controllers.Contacts.Services.ContactWithActivityService>()
 				.AddScoped<api_server.Controllers.Contacts.Services.IContactMessagesService, api_server.Controllers.Contacts.Services.ContactMessagesService>()
 				.AddScoped<api_server.ContactsDashboard.IContactsDashboardService, api_server.ContactsDashboard.ContactsDashboardService>()
