@@ -12,6 +12,7 @@ namespace db_model.BillingManagement
 		public const short Archived = 7;
 		public const short Unarchived = 8;
 		public const short RefundRecorded = 9;
+		public const short SalesTaxChanged = 10;
 
 		public short Id { get; set; }
 		public string Name { get; set; } = default!;
