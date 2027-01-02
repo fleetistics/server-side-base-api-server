@@ -1,3 +1,5 @@
+using api_server.Inventory;
+using api_server.Notifications;
 using api_server.CompanySettings;
 using db_model.AccountManagement;
 using db_model.BillingManagement;
@@ -27,7 +29,7 @@ namespace api_server.BillingManagement
 		Task<QuoteResult<QuoteDto>> UpdateAsync(int companyId, int userId, int id, QuotePutDto request, CancellationToken cancellationToken);
 
 		/// <summary>Draft to Sent. NoCompany, QuoteNotFound, QuoteStatusChanged or QuoteChanged on failure.</summary>
-		Task<QuoteResult<QuoteDto>> SendAsync(int companyId, int id, QuoteVersionDto request, CancellationToken cancellationToken);
+		Task<QuoteResult<QuoteDto>> SendAsync(int companyId, int userId, int id, QuoteVersionDto request, CancellationToken cancellationToken);
 
 		/// <summary>Sent to Declined (also after its expiry date). NoCompany, QuoteNotFound or QuoteStatusChanged on failure.</summary>
 		Task<QuoteResult<QuoteDto>> DeclineAsync(int companyId, int id, CancellationToken cancellationToken);
@@ -133,6 +135,7 @@ namespace api_server.BillingManagement
 				};
 				mRepository.Create(doc);
 				await mRepository.SaveAsync(cancellationToken);
+				if (request.Send) await TellSentAsync(doc, userId, cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 				savedId = doc.Id;
 			});
@@ -215,6 +218,7 @@ namespace api_server.BillingManagement
 						mRepository.Create(NewLine(i, body[i], copy?.Sku ?? product!.Sku, copy?.Name ?? product!.Name, copy?.Unit ?? product!.Unit, amounts[i], recurring[i], id));
 					}
 					await mRepository.SaveAsync(cancellationToken);
+					if (request.Send) await TellSentAsync(doc, userId, cancellationToken);
 					await transaction.CommitAsync(cancellationToken);
 				});
 			}
@@ -228,7 +232,12 @@ namespace api_server.BillingManagement
 			return QuoteResult<QuoteDto>.Ok((await ReadAsync(companyId, id, cancellationToken))!);
 		}
 
-		public async Task<QuoteResult<QuoteDto>> SendAsync(int companyId, int id, QuoteVersionDto request, CancellationToken cancellationToken)
+		private async Task TellSentAsync(BillingDocument quote, int userId, CancellationToken cancellationToken) =>
+			await PageNotices.TellAsync(mRepository, NoticePage.BuyerQuotes, quote.BuyerCompanyId, userId, $"Quote {quote.Number} received",
+				[$"From {await PageNotices.CompanyAsync(mRepository, quote.SellerCompanyId, cancellationToken)}", PageNotices.Total(quote.Total)], NoticePage.BuyerQuotes.Record("quote", quote.Id),
+				mTime.GetUtcNow().UtcDateTime, cancellationToken);
+
+		public async Task<QuoteResult<QuoteDto>> SendAsync(int companyId, int userId, int id, QuoteVersionDto request, CancellationToken cancellationToken)
 		{
 			if (companyId == CompanyConsts.PublicCompanyId) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.NoCompany);
 			var db = mRepository.DbContext;
@@ -238,8 +247,19 @@ namespace api_server.BillingManagement
 			if (await SalesMarks.IsSalesQuoteAsync(mRepository, id, cancellationToken)) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.ManagedInQuotesOrders);
 			if (doc.StatusId != BillingDocumentStatus.Draft) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteStatusChanged);
 			if (request.Version != DocumentRules.VersionOf(doc.LatestUpdate)) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteChanged);
-			doc.StatusId = BillingDocumentStatus.Sent;
-			try { await mRepository.SaveAsync(cancellationToken); }
+			// The status and the buyer's notice go together. The row version of the update refuses a quote changed since the read above.
+			try
+			{
+				await StockTransactions.RunAsync<bool>(mRepository, async () =>
+				{
+					db.Attach(doc);
+					doc.StatusId = BillingDocumentStatus.Sent;
+					db.Entry(doc).Property(d => d.StatusId).IsModified = true;
+					await mRepository.SaveAsync(cancellationToken);
+					await TellSentAsync(doc, userId, cancellationToken);
+					return (true, true);
+				}, cancellationToken);
+			}
 			catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); return QuoteResult<QuoteDto>.Fail(QuoteOutcome.QuoteChanged); }
 			db.ChangeTracker.Clear();
 			return QuoteResult<QuoteDto>.Ok((await ReadAsync(companyId, id, cancellationToken))!);

@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using api_server.CompanySettings;
 using api_server.Inventory;
 using db_model.AccountManagement;
@@ -383,6 +384,8 @@ namespace api_server.BillingManagement
 			}
 			sales.EmailedTo = emailed ? p.ContactEmail : null;
 			await mRepository.SaveAsync(cancellationToken);
+			await PageNotices.TellAsync(mRepository, NoticePage.BuyerQuotes, doc.BuyerCompanyId, userId, revisionNo == 1 ? $"Quote {doc.Number} received" : $"Quote {doc.Number} revised",
+				[$"From {p.SellerName}", PageNotices.Total(p.Due)], NoticePage.BuyerQuotes.Record("quote", doc.Id), now, cancellationToken);
 			return emailed;
 		}
 
@@ -424,6 +427,8 @@ namespace api_server.BillingManagement
 				var now = mTime.GetUtcNow().UtcDateTime;
 				mRepository.Create(new BillingQuoteReminder { SellerCompanyId = companyId, QuoteId = doc.Id, SentByUserId = userId, SentAt = now, SentTo = address });
 				await mRepository.SaveAsync(cancellationToken);
+				await PageNotices.TellAsync(mRepository, NoticePage.BuyerQuotes, doc.BuyerCompanyId, userId, $"Reminder: quote {doc.Number}",
+					[$"From {seller}", PageNotices.Total(doc.Total - sales.CreditAmount)], NoticePage.BuyerQuotes.Record("quote", doc.Id), now, cancellationToken);
 				return SalesResult<SalesReminderDto>.Ok(new SalesReminderDto { SentTo = address, SentAt = now });
 			}, cancellationToken);
 

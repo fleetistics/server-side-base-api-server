@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using db_model.BillingManagement;
 using db_model.Companies;
 using db_model.UserManagement;
@@ -136,6 +137,8 @@ namespace api_server.BillingManagement
 					repository.Create(new BillingQuoteRequestItem { RequestId = row.Id, ProductId = item.ProductId, Sku = item.Sku, Name = item.Name, Quantity = item.Quantity });
 				}
 				await repository.SaveAsync(cancellationToken);
+				await PageNotices.TellAsync(repository, NoticePage.SellerQuotes, sellerId, userId, "Quote request received",
+					[$"Customer {await PageNotices.CompanyAsync(repository, buyerCompanyId, cancellationToken)}"], NoticePage.SellerQuotes.Record("request", row.Id), now, cancellationToken);
 				return (row.Id, true);
 			}, cancellationToken);
 			repository.DbContext.ChangeTracker.Clear();
@@ -184,6 +187,8 @@ namespace api_server.BillingManagement
 				row.ClosedByUserId = userId;
 				row.CloseNote = note;
 				await repository.SaveAsync(cancellationToken);
+				await PageNotices.TellAsync(repository, NoticePage.BuyerQuotes, row.BuyerCompanyId, userId, "Your quote request was closed",
+					[$"From {await PageNotices.CompanyAsync(repository, sellerCompanyId, cancellationToken)}"], NoticePage.BuyerQuotes.Record("request", row.Id), row.ClosedAt.Value, cancellationToken);
 				return (OrderOutcome.Done, true);
 			}, cancellationToken);
 			repository.DbContext.ChangeTracker.Clear();
