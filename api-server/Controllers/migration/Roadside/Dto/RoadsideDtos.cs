@@ -15,6 +15,8 @@ namespace api_server.Roadside
 		public int Id { get; set; }
 		public int Number { get; set; }
 		public int AssetId { get; set; }
+		/// <summary>The GPS unit of the event's asset, to match it to a vehicle already on the caller's map.</summary>
+		public int? GpsDeviceId { get; set; }
 		public string AssetCode { get; set; } = default!;
 		/// <summary>Year, make and model, as far as known.</summary>
 		public string? AssetName { get; set; }
