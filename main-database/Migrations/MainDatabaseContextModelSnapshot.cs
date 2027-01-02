@@ -7279,6 +7279,86 @@ namespace main_database.Migrations
                     b.ToTable("company_module_event", (string)null);
                 });
 
+            modelBuilder.Entity("db_model.CompanySettings.CompanyDocumentLogo", b =>
+                {
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("UploadedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer");
+
+                    b.HasKey("CompanyId");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.ToTable("company_document_logo", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.CompanySettings.CompanyEmailTemplate", b =>
+                {
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("UpdatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("CompanyId", "KindId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.ToTable("company_email_template", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_company_email_template_kind", "\"KindId\" BETWEEN 1 AND 5");
+                        });
+                });
+
             modelBuilder.Entity("db_model.Contacts.Activity", b =>
                 {
                     b.Property<int>("Id")
@@ -8223,8 +8303,22 @@ namespace main_database.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<int?>("ProspectCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ProspectContactId")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("RequestKey")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Sector")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("SectorOther")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.PrimitiveCollection<List<string>>("Services")
                         .IsRequired()
@@ -11625,6 +11719,53 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.Jobs.ChecklistTemplate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("AppliesId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
+                    b.PrimitiveCollection<List<string>>("Items")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("CompanyId", "IsArchived");
+
+                    b.ToTable("checklist_template", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_checklist_template_Applies", "\"AppliesId\" IN (1, 2)");
+                        });
+                });
+
             modelBuilder.Entity("db_model.Jobs.Job", b =>
                 {
                     b.Property<int>("Id")
@@ -11757,6 +11898,94 @@ namespace main_database.Migrations
 
                             t.HasCheckConstraint("CK_job_Ids", "\"KindId\" IN (1, 2) AND \"StepId\" BETWEEN 1 AND 14 AND (\"HeldFromStepId\" IS NULL OR \"HeldFromStepId\" BETWEEN 1 AND 14)");
                         });
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobChecklist", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("TemplateId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TemplateId");
+
+                    b.HasIndex("JobId", "TemplateId")
+                        .IsUnique();
+
+                    b.ToTable("job_checklist", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobChecklistItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("JobChecklistId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("TickedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("TickedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobChecklistId");
+
+                    b.HasIndex("TickedByUserId");
+
+                    b.ToTable("job_checklist_item", (string)null);
                 });
 
             modelBuilder.Entity("db_model.Jobs.JobCounter", b =>
@@ -14697,7 +14926,7 @@ namespace main_database.Migrations
 
                     b.ToTable("company_notice", null, t =>
                         {
-                            t.HasCheckConstraint("CK_company_notice_event", "\"EventId\" BETWEEN 1 AND 6");
+                            t.HasCheckConstraint("CK_company_notice_event", "\"EventId\" BETWEEN 1 AND 11");
                         });
                 });
 
@@ -24318,6 +24547,36 @@ namespace main_database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("db_model.CompanySettings.CompanyDocumentLogo", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.CompanySettings.CompanyEmailTemplate", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.Contacts.Activity", b =>
                 {
                     b.HasOne("db_model.UserManagement.User", null)
@@ -25585,6 +25844,21 @@ namespace main_database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("db_model.Jobs.ChecklistTemplate", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.Jobs.Job", b =>
                 {
                     b.HasOne("db_model.Assets.CompanyAsset", null)
@@ -25623,6 +25897,47 @@ namespace main_database.Migrations
                     b.HasOne("db_model.Jobs.JobRequest", null)
                         .WithMany()
                         .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobChecklist", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Jobs.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Jobs.ChecklistTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobChecklistItem", b =>
+                {
+                    b.HasOne("db_model.Jobs.JobChecklist", null)
+                        .WithMany("Items")
+                        .HasForeignKey("JobChecklistId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("TickedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -27570,6 +27885,11 @@ namespace main_database.Migrations
             modelBuilder.Entity("db_model.BillingManagement.Product", b =>
                 {
                     b.Navigation("Tiers");
+                });
+
+            modelBuilder.Entity("db_model.Jobs.JobChecklist", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("db_model.Messages.UserMessage", b =>
