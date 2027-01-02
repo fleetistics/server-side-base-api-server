@@ -154,6 +154,34 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasKey(e => new { e.CompanyId, e.Kind });
 				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
 			});
+
+			modelBuilder.Entity<ChecklistTemplate>(entity =>
+			{
+				entity.ToTable("checklist_template", t => t.HasCheckConstraint("CK_checklist_template_Applies", "\"AppliesId\" IN (1, 2)"));
+				entity.Property(e => e.Name).HasMaxLength(ChecklistLimits.Name);
+				entity.HasIndex(e => new { e.CompanyId, e.IsArchived });
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
+
+			modelBuilder.Entity<JobChecklist>(entity =>
+			{
+				entity.ToTable("job_checklist");
+				entity.Property(e => e.Name).HasMaxLength(ChecklistLimits.Name);
+				entity.HasIndex(e => new { e.JobId, e.TemplateId }).IsUnique();
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<Job>().WithMany().HasForeignKey(e => e.JobId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<ChecklistTemplate>().WithMany().HasForeignKey(e => e.TemplateId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasMany(e => e.Items).WithOne().HasForeignKey(e => e.JobChecklistId).OnDelete(DeleteBehavior.Cascade);
+			});
+
+			modelBuilder.Entity<JobChecklistItem>(entity =>
+			{
+				entity.ToTable("job_checklist_item");
+				entity.Property(e => e.Text).HasMaxLength(ChecklistLimits.Item);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.TickedByUserId).OnDelete(DeleteBehavior.Restrict);
+			});
 		}
 	}
 }

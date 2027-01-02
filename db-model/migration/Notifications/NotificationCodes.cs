@@ -16,6 +16,13 @@ namespace db_model.Notifications
 		public const short CheckoutReminder = 5;
 		/// <summary>A Sales quote was accepted; it goes to its owner. Only of a notice: it has no rule, state or setting.</summary>
 		public const short SalesQuoteAccepted = 6;
+
+		/// <summary>Notice-only events: one per page and side, told to those who may open the page.</summary>
+		public const short PurchasedQuotes = 7;
+		public const short PurchasedInvoices = 8;
+		public const short PurchasedOrders = 9;
+		public const short CustomerQuotes = 10;
+		public const short SalesOrders = 11;
 	}
 
 	/// <summary>What was last reported about a service or an asset.</summary>

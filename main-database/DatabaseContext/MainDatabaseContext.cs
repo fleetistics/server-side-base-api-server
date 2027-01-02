@@ -70,6 +70,7 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 			createRoadsideModel(modelBuilder);
 			createCitizenManagerModel(modelBuilder);
 			createRideshareModel(modelBuilder);
+			createCompanySettingsModel(modelBuilder);
 			createSignupReviewModel(modelBuilder);
 			createDemoAccountsModel(modelBuilder);
 			createCustomerNoticesModel(modelBuilder);

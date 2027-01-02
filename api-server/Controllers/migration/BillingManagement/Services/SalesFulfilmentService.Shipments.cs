@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using db_model.BillingManagement;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +20,8 @@ namespace api_server.BillingManagement
 			public required DateTime Now { get; init; }
 			public required int UserId { get; init; }
 			public HashSet<int> Touched { get; } = [];
+			/// <summary>What the buying company is told about this change; null when nothing.</summary>
+			public string? Tell { get; set; }
 
 			/// <summary>The items of a line in shipments that were not cancelled.</summary>
 			public List<BillingShipmentItem> Of(int lineId) => ShipmentItems.Where(i => i.LineId == lineId && Shipments.Any(s => s.Id == i.ShipmentId && s.CancelledAt == null)).ToList();
@@ -51,6 +54,9 @@ namespace api_server.BillingManagement
 				WriteProgress(step);
 				mRepository.DbContext.Entry(order).Property(d => d.Total).IsModified = true;
 				await SalesProgress.ApplyAsync(mRepository, order, step.Items, userId, step.Now, cancellationToken);
+				if (step.Tell != null)
+					await PageNotices.TellAsync(mRepository, NoticePage.BuyerOrders, order.BuyerCompanyId, userId, $"Order {order.Number}: {step.Tell}",
+						[$"From {await PageNotices.CompanyAsync(mRepository, companyId, cancellationToken)}", PageNotices.Total(order.Total)], NoticePage.BuyerOrders.Record("open", order.Id), step.Now, cancellationToken);
 				return SalesResult<int>.Ok(quoteId);
 			}, cancellationToken);
 
@@ -93,6 +99,7 @@ namespace api_server.BillingManagement
 			mRepository.Create(shipment);
 			await mRepository.SaveAsync(cancellationToken);
 			step.Shipments.Add(shipment);
+			step.Tell = "shipment created";
 			foreach (var row in rows)
 			{
 				row.ShipmentId = shipment.Id;
@@ -181,6 +188,7 @@ namespace api_server.BillingManagement
 				if (shipment!.CancelledAt != null || row.DeliveredDate != null) return Task.FromResult<SalesResult<int>?>(SalesResult<int>.Fail(SalesOutcome.OrderStatusChanged));
 				if (request.Day is not { } day || day < shipment.ShippedDate || day > step.Today) return Task.FromResult<SalesResult<int>?>(Invalid("Day", "Pick a day that is not before the step before it and not after today."));
 				row.DeliveredDate = day;
+				step.Tell = "shipment delivered";
 				step.Touched.Add(row.LineId);
 				return Task.FromResult<SalesResult<int>?>(null);
 			}, cancellationToken);
@@ -200,6 +208,7 @@ namespace api_server.BillingManagement
 				shipment.CancelledAt = step.Now;
 				shipment.CancelledByUserId = userId;
 				shipment.CancelReason = reason;
+				step.Tell = "shipment was cancelled";
 				foreach (var row in rows) step.Touched.Add(row.LineId);
 				return Task.FromResult<SalesResult<int>?>(null);
 			}, cancellationToken);

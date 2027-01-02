@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using api_server.Inventory;
 using db_model.BillingManagement;
 using db_model.Inventory;
@@ -142,6 +143,7 @@ namespace api_server.BillingManagement
 				if (fee > 0m && !settlement.NothingBilled) parts.Add($"restocking fee {Dollars(fee)}");
 				Event(row, userId, now, $"Settled: {(parts.Count == 0 ? "nothing to give back" : string.Join(", ", parts))}", row.FinalFeeAmount != null ? $"Fee lowered from {Dollars(row.FeeAmount)} to {Dollars(fee)}: {feeReason}" : null);
 				await repository.SaveAsync(cancellationToken);
+				await TellAsync(order, true, userId, "return settled", now, cancellationToken);
 				return (ReturnResult<BillingDocument>.Ok(order), true);
 			}, cancellationToken);
 			return await AnswerAsync(done, true, cancellationToken);

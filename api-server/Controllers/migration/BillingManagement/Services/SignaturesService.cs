@@ -1,3 +1,5 @@
+using api_server.CompanySettings;
+using db_model.CompanySettings;
 using api_server.FleetManagement;
 using api_server.Inventory;
 using api_server.Training;
@@ -591,9 +593,14 @@ namespace api_server.BillingManagement
 			var names = await CompanyNamesAsync([row.CompanyId, row.SignerCompanyId], cancellationToken);
 			var company = IncidentRules.Line(names.GetValueOrDefault(row.CompanyId)) ?? "";
 			var person = IncidentRules.Line(await UserNameAsync(userId, cancellationToken)) ?? "A colleague";
-			var first = reminder ? $"Reminder: {person} from {company} asked you to sign \"{row.Name}\" ({Code(row.Number)})." : $"{person} from {company} sent you \"{row.Name}\" ({Code(row.Number)}) to sign.";
-			return TryEmail(row, user, row.SignerName, reminder ? $"Reminder to sign {Code(row.Number)}" : $"{Code(row.Number)} to sign from {company}",
-				link => $"{first}\n\nBe signed in to {IncidentRules.Line(names.GetValueOrDefault(row.SignerCompanyId))} to open it:\n{link}\n", portalUrl);
+			var wording = await EmailTemplates.ForAsync(mRepository, row.CompanyId, reminder ? EmailTemplateKind.SignReminder : EmailTemplateKind.DocumentToSign,
+				row.SignerName, company, Code(row.Number), cancellationToken);
+			// A company's own text is followed by the facts the standard sentence holds.
+			var first = wording.Opening is { } opening
+				? $"{opening}\n\nFrom: {person}, {company}\nDocument: \"{row.Name}\" ({Code(row.Number)})"
+				: reminder ? $"Reminder: {person} from {company} asked you to sign \"{row.Name}\" ({Code(row.Number)})." : $"{person} from {company} sent you \"{row.Name}\" ({Code(row.Number)}) to sign.";
+			return TryEmail(row, user, row.SignerName, wording.Subject ?? (reminder ? $"Reminder to sign {Code(row.Number)}" : $"{Code(row.Number)} to sign from {company}"),
+				link => $"{first}\n\nBe signed in to {IncidentRules.Line(names.GetValueOrDefault(row.SignerCompanyId))} to open it:\n{link}\n", portalUrl, wording.ReplyTo);
 		}
 
 		private async Task EmailSenderAsync(BillingSignatureDocument row, string what, string? portalUrl, CancellationToken cancellationToken)
@@ -607,14 +614,14 @@ namespace api_server.BillingManagement
 		}
 
 		/// <summary>Adds the email to the current save; false when there is none (email off, no portal address, an unusable recipient).</summary>
-		private bool TryEmail(BillingSignatureDocument row, string? address, string toName, string subject, Func<string, string> text, string? portalUrl)
+		private bool TryEmail(BillingSignatureDocument row, string? address, string toName, string subject, Func<string, string> text, string? portalUrl, string? replyTo = null)
 		{
 			if (address == null || portalUrl == null || !IncidentRules.IsBareAddress(address)) return false;
 			try
 			{
 				mSender.CreateEmail(mRepository, new EmailMessage
 				{
-					To = address, ToName = IncidentRules.Line(toName), Subject = IncidentRules.Line(subject)!,
+					To = address, ToName = IncidentRules.Line(toName), Subject = IncidentRules.Line(subject)!, ReplyTo = replyTo,
 					Text = text($"{portalUrl}/admin/billing/e-signature?open={row.Id}"), Ref = "es-" + Guid.NewGuid().ToString("N"),
 				});
 				return true;

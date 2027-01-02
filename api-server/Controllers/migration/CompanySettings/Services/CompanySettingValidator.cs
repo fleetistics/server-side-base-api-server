@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using api_server.Services.Notifications;
 
 namespace api_server.CompanySettings
 {
@@ -40,6 +41,14 @@ namespace api_server.CompanySettings
 					CompanySettingNames.TaxRate => TaxRate(root),
 					CompanySettingNames.ExpenseApprovalRequired => Flag(root),
 					CompanySettingNames.ExpenseMileageRate => MileageRate(root),
+					CompanySettingNames.SupportEmail => Email(root),
+					CompanySettingNames.AccountOwner => root.ValueKind == JsonValueKind.Number && root.TryGetInt32(out var owner) && owner > 0
+						? CompanySettingCheck.Valid(owner.ToString(CultureInfo.InvariantCulture))
+						: CompanySettingCheck.Invalid("Choose a member of your company."),
+					CompanySettingNames.ServiceArea => ServiceArea(root),
+					CompanySettingNames.DefaultVisitMinutes => root.ValueKind == JsonValueKind.Number && root.TryGetInt32(out var minutes) && minutes is 30 or 60 or 120
+						? CompanySettingCheck.Valid(minutes.ToString(CultureInfo.InvariantCulture))
+						: CompanySettingCheck.Invalid("Choose 30 minutes, 1 hour or 2 hours."),
 					_ => CompanySettingCheck.Invalid("That setting does not exist."),
 				};
 			}
@@ -50,6 +59,28 @@ namespace api_server.CompanySettings
 			if (root.ValueKind != JsonValueKind.String) return CompanySettingCheck.Invalid(reason);
 			var text = root.GetString()!;
 			return allowed.Contains(text, StringComparer.Ordinal) ? CompanySettingCheck.Valid(JsonSerializer.Serialize(text)) : CompanySettingCheck.Invalid(reason);
+		}
+
+		private static CompanySettingCheck Email(JsonElement root)
+		{
+			const string reason = "Enter a valid email address.";
+			if (root.ValueKind != JsonValueKind.String) return CompanySettingCheck.Invalid(reason);
+			var text = root.GetString()!.Trim();
+			return text.Length is > 0 and <= 320 && UserEmailDestinationResolver.IsBareAddress(text)
+				? CompanySettingCheck.Valid(JsonSerializer.Serialize(text))
+				: CompanySettingCheck.Invalid(reason);
+		}
+
+		private static CompanySettingCheck ServiceArea(JsonElement root)
+		{
+			const string reason = "Enter a base location of at most 120 characters and pick 25, 50 or 100 miles.";
+			if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Base", out var place) || place.ValueKind != JsonValueKind.String
+				|| !root.TryGetProperty("Radius", out var miles) || miles.ValueKind != JsonValueKind.Number || !miles.TryGetInt32(out var radius))
+				return CompanySettingCheck.Invalid(reason);
+			var text = place.GetString()!.Trim();
+			return text.Length is > 0 and <= 120 && !text.Any(char.IsControl) && radius is 25 or 50 or 100
+				? CompanySettingCheck.Valid(JsonSerializer.Serialize(new { Base = text, Radius = radius }))
+				: CompanySettingCheck.Invalid(reason);
 		}
 
 		private static CompanySettingCheck TaxRate(JsonElement root)

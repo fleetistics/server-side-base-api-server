@@ -1,4 +1,5 @@
 using db_model.UserManagement;
+using db_model.Companies;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -65,6 +66,13 @@ namespace api_server.CompanySettings
 				var check = CompanySettingValidator.Validate(name, value);
 				if (!check.Ok) return CompanySettingResult<CompanySettingDto>.Fail(CompanySettingOutcome.InvalidSettingValue, check.Reason);
 				canonical = check.Canonical;
+				if (name == CompanySettingNames.AccountOwner)
+				{
+					var ownerId = int.Parse(canonical!, System.Globalization.CultureInfo.InvariantCulture);
+					if (!await mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && m.UserId == ownerId
+						&& (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)).AnyAsync(cancellationToken))
+						return CompanySettingResult<CompanySettingDto>.Fail(CompanySettingOutcome.InvalidSettingValue, "Choose a member of your company.");
+				}
 			}
 
 			var rows = await mRepository.GetQueryable<UserSettings>(e => e.UserId == null && e.CompanyId == companyId && e.Name == name

@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using api_server.CompanySettings;
 using db_model.BillingManagement;
 using db_model.Companies;
@@ -143,6 +144,8 @@ namespace api_server.BillingManagement
 				};
 				mRepository.Create(quote);
 				await mRepository.SaveAsync(cancellationToken);
+				await PageNotices.TellAsync(mRepository, NoticePage.SellerQuickOrders, sellerId, userId, $"Quote request {number} received",
+					[$"Customer {await PageNotices.CompanyAsync(mRepository, callerCompanyId, cancellationToken)}", PageNotices.Total(quote.Total)], NoticePage.SellerQuickOrders.Record("quote", quote.Id), now.UtcDateTime, cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 				quoteNumber = number;
 				quoteId = quote.Id;

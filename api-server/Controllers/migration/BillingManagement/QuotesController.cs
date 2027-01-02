@@ -78,7 +78,7 @@ namespace api_server.BillingManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> SendQuote([FromRoute] int id, [FromBody] QuoteVersionDto body, CancellationToken cancellationToken)
 		{
-			var result = await mQuotes.SendAsync(CompanyId, id, body, cancellationToken);
+			var result = await mQuotes.SendAsync(CompanyId, UserId, id, body, cancellationToken);
 			return result.Outcome == QuoteOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 

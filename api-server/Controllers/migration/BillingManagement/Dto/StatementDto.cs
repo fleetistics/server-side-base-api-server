@@ -3,6 +3,8 @@ namespace api_server.BillingManagement
 	/// <summary>The seller's statement of one buyer account for one month. Void invoices and void payments are left out.</summary>
 	public class StatementDto
 	{
+		/// <summary>The company whose statement this is; the print reads its letterhead.</summary>
+		public required int SellerCompanyId { get; set; }
 		public required int BuyerCompanyId { get; set; }
 		public required string BuyerName { get; set; }
 		public required string AccountNumber { get; set; }

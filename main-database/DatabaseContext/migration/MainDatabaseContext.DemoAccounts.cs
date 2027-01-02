@@ -15,6 +15,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 				entity.HasKey(e => new { e.Id });
 				entity.Property(e => e.Id).ValueGeneratedOnAdd();
 				entity.Property(e => e.Industry).HasMaxLength(DemoLimits.Industry);
+				entity.Property(e => e.Sector).HasMaxLength(DemoLimits.Industry);
+				entity.Property(e => e.SectorOther).HasMaxLength(DemoLimits.SectorOther);
 				entity.Property(e => e.Description).HasMaxLength(DemoLimits.Description);
 				entity.Property(e => e.Place).HasMaxLength(DemoLimits.Place);
 				entity.Property(e => e.ContactName).HasMaxLength(DemoLimits.ContactName);

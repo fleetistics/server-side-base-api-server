@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using api_server.CompanySettings;
 using api_server.Inventory;
 using db_model.BillingManagement;
@@ -95,6 +96,7 @@ namespace api_server.BillingManagement
 				await repository.SaveAsync(cancellationToken);
 				Event(row, userId, now, $"Return of {request.Quantity} × {delivery.Item.Line.Name} asked for: {reason}", outside || installed ? $"Allowed outside the policy: {exception}" : null);
 				await repository.SaveAsync(cancellationToken);
+				if (!forSeller) await TellAsync(order, false, userId, "return asked", now, cancellationToken);
 				return (ReturnResult<BillingDocument>.Ok(order), true);
 			}, cancellationToken);
 			return await AnswerAsync(done, forSeller, cancellationToken);
@@ -226,8 +228,22 @@ namespace api_server.BillingManagement
 				var allowed = forSeller ? ReturnRules.SellerActions(row) : ReturnRules.BuyerActions(row);
 				if (version != DocumentRules.VersionOf(row.LatestUpdate) || !allowed.Contains(action)) return (ReturnResult<BillingDocument>.Fail(ReturnOutcome.Changed), false);
 				var context = await ReturnContext.ReadAsync(repository, order, cancellationToken);
-				if (change(row, context, await TodayAsync(order.SellerCompanyId, cancellationToken), time.GetUtcNow().UtcDateTime) is { } failed) return (failed, false);
+				var now = time.GetUtcNow().UtcDateTime;
+				if (change(row, context, await TodayAsync(order.SellerCompanyId, cancellationToken), now) is { } failed) return (failed, false);
 				await repository.SaveAsync(cancellationToken);
+				// The other side is told: the buyer of what the seller decides, the seller of what the customer does.
+				string? told = (forSeller, action) switch
+				{
+					(true, "approve") => "return approved",
+					(true, "refuse") => "return refused",
+					(true, "reject") => "return not accepted",
+					(true, "receive") => "return received",
+					(true, "replacement") => "replacement sent",
+					(false, "withdraw") => "return withdrawn",
+					(false, "tracking") => "return tracking added",
+					_ => null,
+				};
+				if (told != null) await TellAsync(order, forSeller, userId, told, now, cancellationToken);
 				return (ReturnResult<BillingDocument>.Ok(order), true);
 			}, cancellationToken);
 			return await AnswerAsync(done, forSeller, cancellationToken);
@@ -241,6 +257,14 @@ namespace api_server.BillingManagement
 			if (carrier is { Length: > ReturnLimits.Carrier }) errors["Carrier"] = [$"At most {ReturnLimits.Carrier} characters."];
 			if (tracking.Length == 0 || tracking.Length > ReturnLimits.TrackingNumber) errors["TrackingNumber"] = [$"Enter the tracking number, at most {ReturnLimits.TrackingNumber} characters."];
 			return (carrier, tracking, errors);
+		}
+
+		private async Task TellAsync(BillingDocument order, bool tellBuyer, int userId, string what, DateTime now, CancellationToken cancellationToken)
+		{
+			var page = tellBuyer ? NoticePage.BuyerOrders : NoticePage.SellerOrders;
+			var other = await PageNotices.CompanyAsync(repository, tellBuyer ? order.SellerCompanyId : order.BuyerCompanyId, cancellationToken);
+			await PageNotices.TellAsync(repository, page, tellBuyer ? order.BuyerCompanyId : order.SellerCompanyId, userId, $"Order {order.Number}: {what}",
+				[tellBuyer ? $"From {other}" : $"Customer {other}"], page.Record("open", tellBuyer ? order.Id : order.SourceQuoteId!.Value), now, cancellationToken);
 		}
 
 		private void Close(BillingReturn row, DateTime now)

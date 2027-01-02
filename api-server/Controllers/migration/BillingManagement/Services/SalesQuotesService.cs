@@ -1,3 +1,5 @@
+using api_server.Notifications;
+using db_model.CompanySettings;
 using api_server.CompanySettings;
 using api_server.Inventory;
 using db_model.AccountManagement;
@@ -367,11 +369,13 @@ namespace api_server.BillingManagement
 			{
 				try
 				{
+					var wording = await EmailTemplates.ForAsync(mRepository, doc.SellerCompanyId, revisionNo == 1 ? EmailTemplateKind.NewQuote : EmailTemplateKind.RevisedQuote,
+						p.ContactName, p.SellerName, doc.Number, cancellationToken);
 					mSender.CreateEmail(mRepository, new EmailMessage
 					{
-						To = address, ToName = p.ContactName,
-						Subject = revisionNo == 1 ? $"Quote {doc.Number} from {p.SellerName}" : $"Quote {doc.Number} from {p.SellerName} was revised",
-						Text = EmailText(p, doc.Number, revisionNo, input.ExpiryDate!.Value, $"{portalUrl}/admin/billing/quotes?view=purchased&quote={doc.Id}"),
+						To = address, ToName = p.ContactName, ReplyTo = wording.ReplyTo,
+						Subject = wording.Subject ?? (revisionNo == 1 ? $"Quote {doc.Number} from {p.SellerName}" : $"Quote {doc.Number} from {p.SellerName} was revised"),
+						Text = EmailText(p, doc.Number, revisionNo, input.ExpiryDate!.Value, $"{portalUrl}/admin/billing/quotes?view=purchased&quote={doc.Id}", wording.Opening),
 					});
 					emailed = true;
 				}
@@ -383,6 +387,8 @@ namespace api_server.BillingManagement
 			}
 			sales.EmailedTo = emailed ? p.ContactEmail : null;
 			await mRepository.SaveAsync(cancellationToken);
+			await PageNotices.TellAsync(mRepository, NoticePage.BuyerQuotes, doc.BuyerCompanyId, userId, revisionNo == 1 ? $"Quote {doc.Number} received" : $"Quote {doc.Number} revised",
+				[$"From {p.SellerName}", PageNotices.Total(p.Due)], NoticePage.BuyerQuotes.Record("quote", doc.Id), now, cancellationToken);
 			return emailed;
 		}
 
@@ -405,15 +411,18 @@ namespace api_server.BillingManagement
 				if (portalUrl == null) return SalesResult<SalesReminderDto>.Fail(SalesOutcome.CannotSend, "The portal address is not set up, so no reminder can be sent.");
 
 				var seller = await mRepository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => c.Name).FirstAsync(cancellationToken);
-				var lines = new List<string> { $"{seller} reminds you of quote {doc.Number}.", "", $"One-time total: {SalesRules.Money(doc.Total - sales.CreditAmount)}" };
+				var name = (await NamesAsync([contactId], cancellationToken)).GetValueOrDefault(contactId ?? 0);
+				var wording = await EmailTemplates.ForAsync(mRepository, companyId, EmailTemplateKind.QuoteReminder, name, seller, doc.Number, cancellationToken);
+				var lines = new List<string> { wording.Opening ?? $"{seller} reminds you of quote {doc.Number}.", "" };
+				if (wording.Opening != null) lines.Add($"From: {seller}");
+				lines.Add($"One-time total: {SalesRules.Money(doc.Total - sales.CreditAmount)}");
 				if (doc.RecurringMonthly > 0) lines.Add($"Monthly: {SalesRules.Money(doc.RecurringMonthly)}");
 				lines.Add($"Valid until: {SalesRules.Day(doc.ExpiryDate!.Value)}");
 				lines.Add("");
 				lines.Add($"Sign in to read and sign it: {portalUrl}/admin/billing/quotes?view=purchased&quote={doc.Id}");
-				var name = (await NamesAsync([contactId], cancellationToken)).GetValueOrDefault(contactId ?? 0);
 				try
 				{
-					mSender.CreateEmail(mRepository, new EmailMessage { To = address, ToName = name, Subject = $"Reminder: quote {doc.Number} from {seller}", Text = string.Join('\n', lines) + "\n" });
+					mSender.CreateEmail(mRepository, new EmailMessage { To = address, ToName = name, ReplyTo = wording.ReplyTo, Subject = wording.Subject ?? $"Reminder: quote {doc.Number} from {seller}", Text = string.Join('\n', lines) + "\n" });
 				}
 				// Only the kind is logged: the message may hold the address. Nothing is stored.
 				catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException)
@@ -424,17 +433,17 @@ namespace api_server.BillingManagement
 				var now = mTime.GetUtcNow().UtcDateTime;
 				mRepository.Create(new BillingQuoteReminder { SellerCompanyId = companyId, QuoteId = doc.Id, SentByUserId = userId, SentAt = now, SentTo = address });
 				await mRepository.SaveAsync(cancellationToken);
+				await PageNotices.TellAsync(mRepository, NoticePage.BuyerQuotes, doc.BuyerCompanyId, userId, $"Reminder: quote {doc.Number}",
+					[$"From {seller}", PageNotices.Total(doc.Total - sales.CreditAmount)], NoticePage.BuyerQuotes.Record("quote", doc.Id), now, cancellationToken);
 				return SalesResult<SalesReminderDto>.Ok(new SalesReminderDto { SentTo = address, SentAt = now });
 			}, cancellationToken);
 
-		private static string EmailText(SalesPricing p, string number, int revisionNo, DateOnly lastDay, string link)
+		private static string EmailText(SalesPricing p, string number, int revisionNo, DateOnly lastDay, string link, string? opening)
 		{
-			var lines = new List<string>
-			{
-				revisionNo == 1 ? $"{p.SellerName} sent you quote {number}." : $"{p.SellerName} revised quote {number}.",
-				"",
-				$"One-time total: {SalesRules.Money(p.Due)}",
-			};
+			var lines = new List<string> { opening ?? (revisionNo == 1 ? $"{p.SellerName} sent you quote {number}." : $"{p.SellerName} revised quote {number}."), "" };
+			// A company's own text may leave its name out, so who it is from is then said with the facts.
+			if (opening != null) lines.Add($"From: {p.SellerName}");
+			lines.Add($"One-time total: {SalesRules.Money(p.Due)}");
 			if (p.Totals.RecurringMonthly > 0) lines.Add($"Monthly: {SalesRules.Money(p.Totals.RecurringMonthly)}");
 			lines.Add($"Valid until: {SalesRules.Day(lastDay)}");
 			lines.Add("");

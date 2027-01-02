@@ -1,4 +1,5 @@
-﻿using api_server.CompanySettings;
+﻿using api_server.Notifications;
+using api_server.CompanySettings;
 using api_server.Jobs;
 using db_model.AccountManagement;
 using db_model.BillingManagement;
@@ -618,8 +619,13 @@ namespace api_server.BillingManagement
 			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Issued, userId, now));
 			await mRepository.SaveAsync(cancellationToken);
+			await TellIssuedAsync(companyId, doc.BuyerCompanyId, doc.Id, doc.Number, doc.Total, userId, now, cancellationToken);
 			return doc;
 		}
+
+		private async Task TellIssuedAsync(int sellerId, int buyerId, int invoiceId, string number, decimal total, int userId, DateTime now, CancellationToken cancellationToken) =>
+			await PageNotices.TellAsync(mRepository, NoticePage.BuyerInvoices, buyerId, userId, $"Invoice {number} issued",
+				[$"From {await PageNotices.CompanyAsync(mRepository, sellerId, cancellationToken)}", PageNotices.Total(total)], NoticePage.BuyerInvoices.Record("open", invoiceId), now, cancellationToken);
 
 		private static BillingDocument OrderDraft(int companyId, int userId, DateTime now, DateOnly today, string number, BillingDocument order, List<BillingDocumentLine> oneTime, DocumentRules.DocumentTotals totals) =>
 			NewDraft(companyId, userId, now, today, number, order.BuyerCompanyId, order.BuyerContactUserId, order.TaxRate, order.PaymentTermId!.Value, totals, oneTime.Select((l, i) => new BillingDocumentLine
@@ -792,6 +798,7 @@ namespace api_server.BillingManagement
 				if (doc.SourceOrderId is { } sourceOrder)
 					await SalesMarks.UseCreditAsync(mRepository, mNumbers, companyId, sourceOrder, id, userId, issueDate, today, now, cancellationToken);
 				await mRepository.SaveAsync(cancellationToken);
+				await TellIssuedAsync(companyId, doc.BuyerCompanyId, id, doc.Number, doc.Total, userId, now, cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 			});
 			db.ChangeTracker.Clear();

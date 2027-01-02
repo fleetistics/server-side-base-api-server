@@ -1,3 +1,4 @@
+using api_server.Notifications;
 using api_server.Inventory;
 using db_model.BillingManagement;
 using exs.Database.Commons.Interfaces;
@@ -76,6 +77,7 @@ namespace api_server.BillingManagement
 					foreach (var row in waiting) row.DeliveredDate = day;
 					step.Touched.Add(lineId);
 				}
+				step.Tell = "shipment delivered";
 				return Answer(null);
 			}, cancellationToken);
 

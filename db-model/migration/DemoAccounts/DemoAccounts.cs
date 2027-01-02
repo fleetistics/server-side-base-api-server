@@ -7,6 +7,7 @@ namespace db_model.DemoAccounts
 		public const int Place = 120;
 		public const int Description = 2000;
 		public const int ListEntry = 100;
+		public const int SectorOther = 100;
 		public const int ListEntries = 20;
 		public const int ContactName = 200;
 		public const int ContactEmail = 320;
@@ -55,6 +56,13 @@ namespace db_model.DemoAccounts
 		public List<string> Services { get; set; } = [];
 		public string ContactName { get; set; } = default!;
 		public string? ContactEmail { get; set; }
+		/// <summary>The industry staff chose for the prospect (a code of <c>DemoSectors</c>); <see cref="Industry"/> stays the sample data profile.</summary>
+		public string? Sector { get; set; }
+		/// <summary>The short text of the industry "Other".</summary>
+		public string? SectorOther { get; set; }
+		/// <summary>The contact and company of Contacts the prospect was picked from.</summary>
+		public int? ProspectContactId { get; set; }
+		public int? ProspectCompanyId { get; set; }
 		/// <summary>The demo ends when this day, in the staff company's time zone, is over.</summary>
 		public DateOnly LastDay { get; set; }
 		public int CreatedByUserId { get; set; }

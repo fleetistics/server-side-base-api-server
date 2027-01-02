@@ -19,7 +19,17 @@ namespace api_server.CompanySettings
 		/// <summary>Dollars per mile, above 0 and below 100, at most 3 decimals. 0.70 when not set.</summary>
 		public const string ExpenseMileageRate = "expenseMileageRate";
 
-		public static readonly IReadOnlyList<string> All = [Units, TimeZone, DateFormat, BusinessHours, TaxRate, ExpenseApprovalRequired, ExpenseMileageRate];
+		/// <summary>The address customers answer to; printed on documents and the reply address of customer emails.</summary>
+		public const string SupportEmail = "supportEmail";
+		/// <summary>The user id of the member who owns the account. Information only.</summary>
+		public const string AccountOwner = "accountOwner";
+		/// <summary>{ Base, Radius }: where the company works from and how many miles around; printed on quotes.</summary>
+		public const string ServiceArea = "serviceArea";
+
+		/// <summary>Minutes a new customer job is planned for: 30, 60 or 120.</summary>
+		public const string DefaultVisitMinutes = "defaultVisitMinutes";
+
+		public static readonly IReadOnlyList<string> All = [Units, TimeZone, DateFormat, BusinessHours, TaxRate, ExpenseApprovalRequired, ExpenseMileageRate, SupportEmail, AccountOwner, ServiceArea, DefaultVisitMinutes];
 
 		public static bool IsKnown(string name) => All.Contains(name, StringComparer.Ordinal);
 	}
