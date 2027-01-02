@@ -28,8 +28,9 @@ namespace api_server.Training
 
 	public sealed class TrainingLearnerService : ITrainingLearnerService
 	{
-		public TrainingLearnerService(IRepository repository, ITrainingAccess access, TimeProvider time)
+		public TrainingLearnerService(IRepository repository, ITrainingAccess access, TimeProvider time, api_server.OrgAccess.IOrgAccessService orgAccess)
 		{
+			mOrgAccess = orgAccess;
 			mRepository = repository;
 			mAccess = access;
 			mTime = time;
@@ -184,6 +185,9 @@ namespace api_server.Training
 				if (target == null) return TrainingResult<TrainingPersonRecordDto>.Fail(TrainingOutcome.PersonNotFound);
 				var caller = await mAccess.GetCallerAsync(userId, companyId, cancellationToken);
 				if (!TrainingRules.CanReadPerson(caller.IsAdmin, userId, targetUserId, true)) return TrainingResult<TrainingPersonRecordDto>.Fail(TrainingOutcome.TrainingAdminOnly);
+				// A person outside the caller's level answers like one who is not there.
+				var reach = await mOrgAccess.ReachAsync(companyId, userId, cancellationToken);
+				if (!await mOrgAccess.SeesPersonAsync(reach, targetUserId, cancellationToken)) return TrainingResult<TrainingPersonRecordDto>.Fail(TrainingOutcome.PersonNotFound);
 			}
 			else if (target == null)
 			{
@@ -287,6 +291,7 @@ namespace api_server.Training
 			return new TrainingAttemptResultDto { ScorePercent = attempt.ScorePercent ?? 0, Passed = attempt.Passed, PassPercent = course.PassPercent, FinishedAt = attempt.FinishedAt ?? attempt.LastActivityAt, Missed = missed };
 		}
 
+		private readonly api_server.OrgAccess.IOrgAccessService mOrgAccess;
 		private readonly IRepository mRepository;
 		private readonly ITrainingAccess mAccess;
 		private readonly TimeProvider mTime;
