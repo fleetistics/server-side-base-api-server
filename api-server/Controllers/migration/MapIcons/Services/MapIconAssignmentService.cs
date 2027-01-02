@@ -27,6 +27,12 @@ namespace api_server.MapIcons
 		/// </summary>
 		Task<MapIconResult<int>> DeleteAsync(int userId, int companyId, int assignmentId, CancellationToken cancellationToken);
 
+		/// <summary>
+		/// Deletes every assignment of the caller's company in one transaction ("reset all"): one log row per slot, as the single reset, and one
+		/// version bump. Returns how many there were; none is not an error and bumps nothing. Platform rows are never touched.
+		/// </summary>
+		Task<MapIconResult<int>> ResetCompanyAsync(int userId, int companyId, CancellationToken cancellationToken);
+
 		/// <summary>Runs the resolution chain for the caller's company and says what the map would draw. The caller must be an Active member.</summary>
 		Task<MapIconResult<MapIconResolveResponseData>> ResolveAsync(int userId, int companyId, string category, string? kind, string? state, CancellationToken cancellationToken);
 	}
@@ -202,21 +208,43 @@ namespace api_server.MapIcons
 					}
 
 					var targetCompany = row.CompanyId;
-					mRepository.Create(new MapIconChangeLog
-					{
-						CreationDate = now,
-						UserId = userId,
-						CompanyId = targetCompany,
-						ActionId = MapIconChangeAction.AssignmentReset,
-						IconId = row.IconId,
-						ColorId = row.ColorId,
-						// The row goes away, so the log keeps its slot in the details rather than a dangling AssignmentId.
-						Details = JsonSerializer.Serialize(new { row.CategoryId, row.KindId, row.StateId }),
-					});
+					mRepository.Create(ResetLog(row, userId, now));
 					mRepository.Delete(row);
 					await mRepository.SaveAsync(token);
 					await MapIconConfigVersions.BumpAsync(mRepository.DbContext, targetCompany, token);
 					return MapIconResult<int>.Ok(assignmentId);
+				}, cancellationToken);
+			}
+			catch (DbUpdateException)
+			{
+				return MapIconResult<int>.Fail(MapIconOutcome.Conflict);
+			}
+		}
+
+		public async Task<MapIconResult<int>> ResetCompanyAsync(int userId, int companyId, CancellationToken cancellationToken)
+		{
+			if (!await MayAsync(userId, companyId, CompanyScope, cancellationToken))
+			{
+				return MapIconResult<int>.Fail(MapIconOutcome.NotAllowed);
+			}
+			var now = mTime.GetUtcNow().UtcDateTime;
+			try
+			{
+				return await MapIconTransaction.RunAsync(mRepository.DbContext, async token =>
+				{
+					var rows = await mRepository.GetQueryable<MapIconAssignment>(a => a.CompanyId == companyId).ToListAsync(token);
+					if (rows.Count == 0)
+					{
+						return MapIconResult<int>.Ok(0);
+					}
+					foreach (var row in rows)
+					{
+						mRepository.Create(ResetLog(row, userId, now));
+						mRepository.Delete(row);
+					}
+					await mRepository.SaveAsync(token);
+					await MapIconConfigVersions.BumpAsync(mRepository.DbContext, companyId, token);
+					return MapIconResult<int>.Ok(rows.Count);
 				}, cancellationToken);
 			}
 			catch (DbUpdateException)
@@ -257,6 +285,18 @@ namespace api_server.MapIcons
 		}
 
 		// ---- helpers ------------------------------------------------------------------------------------------------------------
+
+		private static MapIconChangeLog ResetLog(MapIconAssignment row, int userId, DateTime now) => new()
+		{
+			CreationDate = now,
+			UserId = userId,
+			CompanyId = row.CompanyId,
+			ActionId = MapIconChangeAction.AssignmentReset,
+			IconId = row.IconId,
+			ColorId = row.ColorId,
+			// The row goes away, so the log keeps its slot in the details rather than a dangling AssignmentId.
+			Details = JsonSerializer.Serialize(new { row.CategoryId, row.KindId, row.StateId }),
+		};
 
 		private static MapIconResult<MapIconAssignmentDto> Invalid(string field, string message) =>
 			MapIconResult<MapIconAssignmentDto>.Fields(new Dictionary<string, string[]> { [field] = [message] });

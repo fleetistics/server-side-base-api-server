@@ -228,5 +228,8 @@ namespace api_server.Controllers.Contacts.Dto
 
 		/// <summary>Create only: makes this company first (as for a new company contact) and adds the person to it; <see cref="CompanyId"/> is then ignored.</summary>
 		public SaveContactCompanyDto? NewCompany { get; set; }
+
+		/// <summary>Create only: a UserStatus, 1 Active (also when not sent) or 13 Suspended.</summary>
+		public short? StatusId { get; set; }
 	}
 }

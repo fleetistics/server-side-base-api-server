@@ -51,7 +51,7 @@ namespace api_server.Controllers.Contacts.Services
 		Task<ContactResult<ActivityDto>> CancelAsync(int ownerCompanyId, int userId, int activityId, ActivityScope scope, CancellationToken cancellationToken);
 	}
 
-	public sealed class ActivitiesService : IActivitiesService
+	public sealed partial class ActivitiesService : IActivitiesService
 	{
 		private const int MaxOccurrences = 100;
 		private const int DefaultLimit = 500;
@@ -119,7 +119,10 @@ namespace api_server.Controllers.Contacts.Services
 			if (error == null && request.TypeId == ActivityType.Message && !allowMessage) error = "A message activity is made by sending a message.";
 			if (error != null) return ContactResult<ActivityDto>.Invalid(error);
 			if (request.Log && request.Recurrence != null) return ContactResult<ActivityDto>.Invalid("A logged activity cannot repeat.");
-			if (request.Log && start > now.AddMinutes(5)) return ContactResult<ActivityDto>.Invalid("A logged activity has already happened: pick a time that is not in the future.");
+			var completedAt = request.Log && request.CompletedAt is DateTime done ? AsUtc(done) : (DateTime?)null;
+			if (completedAt is { Year: < 2000 }) return ContactResult<ActivityDto>.Invalid("Enter the completion date and time.");
+			// With a completion time, that is what has happened; the start is then when it was due.
+			if (request.Log && (completedAt ?? start) > now.AddMinutes(5)) return ContactResult<ActivityDto>.Invalid("A logged activity has already happened: pick a time that is not in the future.");
 
 			var target = await ResolveTargetAsync(ownerCompanyId, userId, request, cancellationToken);
 			if (target.Error != null) return ContactResult<ActivityDto>.Invalid(target.Error);
@@ -167,7 +170,7 @@ namespace api_server.Controllers.Contacts.Services
 						CreatedByUserId = userId,
 						StartAt = at,
 						DurationMinutes = request.DurationMinutes,
-						CompletedAt = request.Log ? at : null,
+						CompletedAt = request.Log ? completedAt ?? at : null,
 						SeriesId = series?.Id,
 						CreationDate = now,
 						LatestUpdate = now,
