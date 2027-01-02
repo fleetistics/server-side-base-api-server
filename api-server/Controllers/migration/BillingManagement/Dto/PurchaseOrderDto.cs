@@ -4,6 +4,8 @@ namespace api_server.BillingManagement
 	public class PurchaseOrderDto : PurchaseOrderListItemDto
 	{
 		/// <summary>Null when none were entered.</summary>
+		public List<ShipmentDto> Shipments { get; set; } = [];
+		/// <summary>Null when none were entered.</summary>
 		public SalesSiteDto? Site { get; set; }
 		/// <summary>"required", "optional" or "none"; null for an order that is not a sales order.</summary>
 		public string? SiteMode { get; set; }

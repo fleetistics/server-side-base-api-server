@@ -274,6 +274,8 @@ namespace api_server.BillingManagement
 		public SalesSiteDto? Site { get; set; }
 		/// <summary>"required", "optional" or "none".</summary>
 		public string? SiteMode { get; set; }
+		/// <summary>Oldest first, cancelled ones included.</summary>
+		public List<ShipmentDto> Shipments { get; set; } = [];
 		public required int Id { get; set; }
 		public required string Number { get; set; }
 		public required short StatusId { get; set; }

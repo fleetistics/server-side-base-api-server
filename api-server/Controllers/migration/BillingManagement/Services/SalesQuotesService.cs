@@ -117,6 +117,7 @@ namespace api_server.BillingManagement
 				var orderId = await mRepository.GetQueryable<BillingDocument>(o => o.SellerCompanyId == companyId && o.DocumentTypeId == BillingDocumentType.Order && o.SourceQuoteId == id).AsNoTracking().Select(o => o.Id).FirstAsync(cancellationToken);
 				order.Site = await OrderSites.ReadAsync(mRepository, orderId, cancellationToken);
 				order.SiteMode = (await OrderSites.ModeAsync(mRepository, orderId, cancellationToken)).Mode;
+				order.Shipments = await ShipmentReader.ReadAsync(mRepository, orderId, forSeller: true, cancellationToken);
 			}
 			var names = await NamesAsync(revisions.Select(r => (int?)r.SentByUserId).Append(d.BuyerContactUserId).Append(d.CreatedByUserId).Append(signature?.UserId), cancellationToken);
 

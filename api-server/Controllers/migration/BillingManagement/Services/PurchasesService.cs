@@ -237,12 +237,13 @@ namespace api_server.BillingManagement
 									l.DocumentId, l.Quantity, l.Name, Hardware = !l.IsRecurring && s != null && s.CategoryId == ProductCategory.Hardware,
 									Shipped = p != null && p.ShippedDate != null, Delivered = p != null && p.DeliveredDate != null,
 								}).ToListAsync(cancellationToken)).ToLookup(l => l.DocumentId);
+			var partly = (await mRepository.GetQueryable<BillingShipment>(s => ids.Contains(s.OrderId) && s.CancelledAt == null).AsNoTracking().Select(s => s.OrderId).ToListAsync(cancellationToken)).ToHashSet();
 			string? Stage(OrderRow r)
 			{
 				if (!r.IsSales || r.StatusId != BillingDocumentStatus.Open) return null;
 				var hardware = lines[r.Id].Where(l => l.Hardware).ToList();
 				if (hardware.Count == 0) return null;
-				return hardware.All(l => l.Delivered) ? "delivered" : hardware.All(l => l.Shipped) ? "shipped" : null;
+				return hardware.All(l => l.Delivered) ? "delivered" : hardware.All(l => l.Shipped) ? "shipped" : partly.Contains(r.Id) || hardware.Any(l => l.Shipped) ? "partlyShipped" : null;
 			}
 			return new PurchaseOrderListDto
 			{
@@ -306,14 +307,15 @@ namespace api_server.BillingManagement
 			string? siteMode = isSales ? (await OrderSites.ModeAsync(mRepository, d0.Id, cancellationToken)).Mode : null;
 			return PurchaseResult<PurchaseOrderDto>.Ok(new PurchaseOrderDto
 			{
-				Site = site, SiteMode = siteMode,
+				Site = site, SiteMode = siteMode, Shipments = isSales ? await ShipmentReader.ReadAsync(mRepository, d0.Id, forSeller: false, cancellationToken) : [],
 				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.OrderShown(d0.StatusId), IssueDate = d0.IssueDate,
 				SourceQuoteId = d0.SourceQuoteId!.Value, SourceQuoteNumber = h.QuoteNumber, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, InvoiceId = h.InvoiceId, InvoiceNumber = h.InvoiceNumber,
 				BuyerContactName = h.HasContact ? QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.Display, h.First, h.Last, h.UserName) : null, BuyerContactEmail = h.Email,
 				TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, DiscountPercent = d0.DiscountPercent ?? 0m, DiscountAmount = d0.DiscountAmount ?? 0m, ShippingMethodName = h.MethodName, ShippingCost = d0.ShippingCost ?? 0m,
 				ShipToAddress = d0.ShipToAddress, TaxAmount = d0.TaxAmount, PaymentTermName = h.TermName, CustomerNotes = d0.CustomerNote, ClosedAt = d0.ClosedAt, Lines = orderLines,
 				Today = today, Invoices = history, IsSalesOrder = isSales, Items = lines.Select(l => new PurchaseItemDto { Quantity = l.Quantity, Name = l.Name }).ToList(),
-				Stage = !isSales || d0.StatusId != BillingDocumentStatus.Open || stageOf.Count == 0 ? null : stageOf.All(l => l.DeliveredDate != null) ? "delivered" : stageOf.All(l => l.ShippedDate != null) ? "shipped" : null,
+				Stage = !isSales || d0.StatusId != BillingDocumentStatus.Open || stageOf.Count == 0 ? null : stageOf.All(l => l.DeliveredDate != null) ? "delivered" : stageOf.All(l => l.ShippedDate != null) ? "shipped"
+					: stageOf.Any(l => l.ShippedDate != null) || await mRepository.GetQueryable<BillingShipment>(s => s.OrderId == d0.Id && s.CancelledAt == null).AnyAsync(cancellationToken) ? "partlyShipped" : null,
 			});
 		}
 

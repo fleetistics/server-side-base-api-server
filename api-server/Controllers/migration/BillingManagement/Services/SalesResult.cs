@@ -28,6 +28,16 @@ namespace api_server.BillingManagement
 		OrderInvoiced,
 		/// <summary>409 <c>OrderShipped</c>: something of the order is already shipped.</summary>
 		OrderShipped,
+		/// <summary>404 <c>ShipmentNotFound</c>.</summary>
+		ShipmentNotFound,
+		/// <summary>409 <c>ShipmentDelivered</c>: something of it was delivered, so it can't be cancelled.</summary>
+		ShipmentDelivered,
+		/// <summary>409 <c>TooManyPhotos</c>.</summary>
+		TooManyPhotos,
+		/// <summary>400 <c>FileRejected</c>: empty, too large or not a JPEG, PNG or WebP picture.</summary>
+		FileRejected,
+		/// <summary>503 <c>FileStorageUnavailable</c>.</summary>
+		FileStorageUnavailable,
 		/// <summary>409 <c>ContentChanged</c>: a stored copy no longer matches its SHA-256.</summary>
 		ContentChanged,
 		// Signing, the customer's side.
