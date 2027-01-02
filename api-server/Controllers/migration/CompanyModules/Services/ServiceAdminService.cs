@@ -101,7 +101,9 @@ namespace api_server.CompanyModules
 								 join d in repository.GetQueryable<BillingDocument>(d => d.StatusId != BillingDocumentStatus.Cancelled).AsNoTracking() on l.DocumentId equals d.Id
 								 join c0 in repository.GetQueryable<BillingRecurringCharge>().AsNoTracking() on l.Id equals c0.OrderLineId into charges
 								 from c in charges.DefaultIfEmpty()
-								 where c == null || c.StoppedFrom == null || c.StoppedFrom > today
+								 join p0 in repository.GetQueryable<BillingOrderLineProgress>().AsNoTracking() on l.Id equals p0.LineId into progresses
+								 from p in progresses.DefaultIfEmpty()
+								 where (c != null || p == null || p.ReturnedUnits < l.Quantity) && (c == null || c.StoppedFrom == null || c.StoppedFrom > today)
 								 select new { g.ServiceKey, g.CompanyId }).Distinct().ToListAsync(cancellationToken);
 			return new(ServiceAdminOutcome.Done, new ServiceOffersDto
 			{
@@ -136,6 +138,21 @@ namespace api_server.CompanyModules
 				WHERE NOT EXISTS (SELECT 1 FROM demo_account d WHERE d.""CompanyId"" = c.""Id"" AND d.""EndedDate"" IS NULL AND d.""LastDay"" >= {today})
 				AND COALESCE((SELECT e.""IsOn"" FROM company_module_event e WHERE e.""CompanyId"" = c.""Id"" AND e.""ModuleKey"" = {key} ORDER BY e.""Id"" DESC LIMIT 1), TRUE)
 				AND NOT EXISTS (SELECT 1 FROM company_service s WHERE s.""CompanyId"" = c.""Id"" AND s.""ServiceKey"" = {key} AND s.""BasisId"" = {CompanyServiceBasis.NoCharge} AND s.""EndedDate"" IS NULL)", cancellationToken);
+
+		/// <summary>
+		/// The orders this seller already has for the product give the service too: a customer who pays is not told that it is free. No charge and no switch is touched.
+		/// </summary>
+		private Task<int> LinkExistingOrdersAsync(int ownerId, string key, int productId, DateOnly today, int userId, DateTime now, CancellationToken cancellationToken) =>
+			repository.DbContext.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO company_service (""CompanyId"", ""ServiceKey"", ""BasisId"", ""OrderLineId"", ""CreationDate"", ""CreatedByUserId"")
+				SELECT DISTINCT d.""BuyerCompanyId"", {key}, {CompanyServiceBasis.Order}, l.""Id"", {now}, {userId} FROM bill_document_line l
+				JOIN bill_document d ON d.""Id"" = l.""DocumentId""
+				LEFT JOIN bill_recurring_charge c ON c.""OrderLineId"" = l.""Id""
+				LEFT JOIN bill_order_line_progress p ON p.""LineId"" = l.""Id""
+				WHERE d.""SellerCompanyId"" = {ownerId} AND d.""DocumentTypeId"" = {BillingDocumentType.Order} AND d.""StatusId"" <> {BillingDocumentStatus.Cancelled}
+				AND l.""ProductId"" = {productId} AND l.""IsRecurring""
+				AND (c.""Id"" IS NULL OR c.""StoppedFrom"" IS NULL OR c.""StoppedFrom"" > {today})
+				AND (c.""Id"" IS NOT NULL OR p.""Id"" IS NULL OR p.""ReturnedUnits"" < l.""Quantity"")
+				AND NOT EXISTS (SELECT 1 FROM company_service s WHERE s.""OrderLineId"" = l.""Id"" AND s.""BasisId"" = {CompanyServiceBasis.Order})", cancellationToken);
 
 		public async Task<ServiceAdminResult<ServicePricingPreviewDto>> PricingPreviewAsync(int callerCompanyId, string key, int productId, CancellationToken cancellationToken)
 		{
@@ -192,6 +209,7 @@ namespace api_server.CompanyModules
 					string Describe(int id, bool offered, int days) => $"{products.GetValueOrDefault(id)?.Name ?? id.ToString()}, {(offered ? "offered" : "not offered")}, trial {days} days";
 					var before = offer == null ? null : Describe(offer.ProductId, offer.IsOffered, offer.TrialDays);
 					if (offer != null && offer.ProductId == productId && offer.IsOffered == request.IsOffered && offer.TrialDays == request.TrialDays) return (null, false);
+					var newProduct = offer?.ProductId != productId || first;
 					if (offer == null)
 					{
 						offer = new CompanyServiceOffer { ServiceKey = key, OwnerCompanyId = ownerId };
@@ -203,9 +221,12 @@ namespace api_server.CompanyModules
 					offer.PricedAt ??= now;
 					var after = Describe(productId, offer.IsOffered, offer.TrialDays);
 					var given = first ? await GiveNoChargeAsync(key, today, caller.UserId, now, cancellationToken) : 0;
-					Log(ownerId, null, key, null, CompanyServiceChangeKind.Offer, before, first ? $"{after}; {given} companies included at no charge" : after, caller.UserId, now);
+					var linked = newProduct ? await LinkExistingOrdersAsync(ownerId, key, productId, today, caller.UserId, now, cancellationToken) : 0;
+					var logged = after + (first ? $"; {given} companies included at no charge" : "") + (newProduct ? $"; {linked} existing order lines linked" : "");
+					Log(ownerId, null, key, null, CompanyServiceChangeKind.Offer, before, logged, caller.UserId, now);
 					PaymentSettings.Audit(repository, caller.UserId, ownerId, caller.SessionId, now, AuditActionTypeSeed.ServicePricingChanged,
-						$"{ModuleList.NameOf(key)}: {(first ? "first price" : "pricing changed")}", new { service = ModuleList.NameOf(key), old = before, @new = after, includedAtNoCharge = given });
+						$"{ModuleList.NameOf(key)}: {(first ? "first price" : "pricing changed")}{(linked > 0 ? $", {linked} existing order lines linked" : "")}",
+						new { service = ModuleList.NameOf(key), old = before, @new = after, includedAtNoCharge = given, existingOrderLines = linked });
 					await repository.SaveAsync(cancellationToken);
 					return (null, true);
 				}, cancellationToken);

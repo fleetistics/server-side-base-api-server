@@ -54,6 +54,7 @@ namespace api_server.CompanyModules
 		private static void Changed(CompanyModuleDto card, CompanyModuleEvent? row, IReadOnlyDictionary<int, string> names)
 		{
 			card.ChangedDate = row?.ChangedDate;
+			card.ChangedIsOn = row?.IsOn;
 			card.ChangedByName = row == null ? null : names.GetValueOrDefault(row.ChangedByUserId);
 		}
 

@@ -61,6 +61,9 @@ namespace api_server.CompanyModules
 			var requested = await OpenRequestsAsync(companyId, offers, cancellationToken);
 			var now = time.GetUtcNow().UtcDateTime;
 			var zones = new Dictionary<int, TimeZoneInfo>();
+			var chargeIds = states.SelectMany(s => s.Orders).Where(o => o.ChargeId != null).Select(o => o.ChargeId!.Value).Distinct().ToList();
+			var charges = await repository.GetQueryable<BillingRecurringCharge>(c => chargeIds.Contains(c.Id)).AsNoTracking()
+				.Select(c => new RunningCharge(c.Id, c.SellerCompanyId, c.Quantity, c.Unit, c.MonthlyAmount)).ToDictionaryAsync(c => c.Id, cancellationToken);
 
 			var cards = new List<CompanyModuleDto>();
 			foreach (var state in states)
@@ -71,6 +74,7 @@ namespace api_server.CompanyModules
 				{
 					Key = state.Key, IsOn = state.IsOn, IsAvailable = state.IsAvailable, Basis = state.Basis, IsPriced = state.IsPriced,
 					PackageName = state.PackageId is { } packageId ? packageNames.GetValueOrDefault(packageId) : null, IsPaid = state.Orders.Count > 0,
+					PaidMonthly = ChargesOf(state, charges) is { Count: > 0 } own ? own.Sum(c => c.MonthlyAmount) : null,
 					StopAskedAt = asked.Where(a => a.ServiceKey == state.Key).Select(a => (DateTime?)DateTime.SpecifyKind(a.CreationDate, DateTimeKind.Utc)).Max(),
 					IncludedIn = packages.Where(p => p.ServiceKeys.Contains(state.Key)).OrderBy(p => p.Name)
 						.Select(p => new ServicePackageOfferDto { Id = p.Id, Name = p.Name, Price = products.GetValueOrDefault(p.ProductId)?.Price, Unit = products.GetValueOrDefault(p.ProductId)?.Unit, MinLicences = p.MinLicences }).ToList(),
@@ -100,21 +104,27 @@ namespace api_server.CompanyModules
 				}
 				cards.Add(card);
 			}
-			return (cards, await CheaperAsync(states, offers, packages, products, books, cancellationToken));
+			return (cards, Cheaper(states, charges, packages, products, books));
 		}
 
-		private async Task<CheaperPackageDto?> CheaperAsync(List<ServiceState> states, List<CompanyServiceOffer> offers, List<CompanyServicePackage> packages,
-			Dictionary<int, ServiceProduct> products, List<CustomerBooks.Book> books, CancellationToken cancellationToken)
+		private sealed record RunningCharge(int Id, int SellerCompanyId, decimal Quantity, string Unit, decimal MonthlyAmount);
+
+		private static List<RunningCharge> ChargesOf(ServiceState state, Dictionary<int, RunningCharge> charges) =>
+			state.Orders.Where(o => o.ChargeId != null && charges.ContainsKey(o.ChargeId.Value)).Select(o => charges[o.ChargeId!.Value]).ToList();
+
+		private static CheaperPackageDto? Cheaper(List<ServiceState> states, Dictionary<int, RunningCharge> running, List<CompanyServicePackage> packages,
+			Dictionary<int, ServiceProduct> products, List<CustomerBooks.Book> books)
 		{
 			var paid = states.Where(s => s.Orders.Count > 0).ToList();
 			// Only when every needed figure exists: a charge that has not started has none yet.
 			if (paid.Count == 0 || paid.Any(s => s.Orders.Any(o => o.ChargeId == null))) return null;
-			var chargeIds = paid.SelectMany(s => s.Orders).Select(o => o.ChargeId!.Value).Distinct().ToList();
-			var charges = await repository.GetQueryable<BillingRecurringCharge>(c => chargeIds.Contains(c.Id)).AsNoTracking().Select(c => new { c.SellerCompanyId, c.Quantity, c.Unit, c.MonthlyAmount }).ToListAsync(cancellationToken);
+			var charges = paid.SelectMany(s => ChargesOf(s, running)).DistinctBy(c => c.Id).ToList();
+			if (charges.Count == 0) return null;
 			var units = charges.Select(c => c.Unit.Trim().ToLowerInvariant()).Distinct().ToList();
 			if (units.Count != 1) return null;
 			var monthly = charges.Sum(c => c.MonthlyAmount);
-			var licences = (int)Math.Ceiling(charges.Max(c => c.Quantity));
+			// The quantities of one service add up (several orders); the package needs as many as the largest service.
+			var licences = (int)Math.Ceiling(paid.Max(s => ChargesOf(s, running).DistinctBy(c => c.Id).Sum(c => c.Quantity)));
 			var has = states.Where(s => s.PackageId != null).Select(s => s.PackageId!.Value).ToHashSet();
 			return packages
 				.Where(p => !has.Contains(p.Id) && books.Any(b => b.SellerCompanyId == p.OwnerCompanyId) && charges.All(c => c.SellerCompanyId == p.OwnerCompanyId) && paid.All(s => p.ServiceKeys.Contains(s.Key)))
@@ -233,10 +243,14 @@ namespace api_server.CompanyModules
 			var context = await quickOrder.GetContextAsync(companyId, userId, offer.OwnerCompanyId, cancellationToken);
 			if (context.Outcome == OrderOutcome.NotAnAccount) return ServiceOutcome.NotAnAccount;
 			var contact = context.Value!.Contact;
+			// Never the sign-in name: this person does not see what is sent.
+			var name = (await PersonNames.ReadAsync(repository, [userId], cancellationToken)).GetValueOrDefault(userId) ?? "Name not given";
+			// This call skips the checks of the request model, so the contact is cut to its limits here.
+			static string Cut(string? value, int limit) => value?.Trim() is { Length: var length } text ? length > limit ? text[..limit] : text : "";
 			var answer = await quickOrder.SubmitAsync(companyId, userId, new QuickOrderCreateDto
 			{
 				SellerCompanyId = offer.OwnerCompanyId, ProductId = offer.ProductId, Quantity = quantity,
-				ContactName = contact.Name, ContactEmail = contact.Email ?? "", ContactPhone = contact.Phone, Notes = $"Requested on Connections: {ModuleList.NameOf(key)}",
+				ContactName = Cut(name, OrderLimits.QuickContactName), ContactEmail = Cut(contact.Email, OrderLimits.QuickEmail), ContactPhone = Cut(contact.Phone, OrderLimits.QuickPhone), Notes = $"Requested on Connections: {ModuleList.NameOf(key)}",
 			}, cancellationToken);
 			return answer.Outcome switch
 			{

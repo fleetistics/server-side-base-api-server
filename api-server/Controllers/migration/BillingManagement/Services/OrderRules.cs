@@ -83,7 +83,9 @@ namespace api_server.BillingManagement
 		/// <summary>The customer note of a Quick Order draft: "Customer request", the contact, then the location and notes when given, one per line.</summary>
 		public static string CustomerRequestNote(string contactName, string contactEmail, string? phone, string? company, string? location, string? notes)
 		{
-			var lines = new List<string> { "Customer request", $"Contact: {contactName}, {contactEmail}" + (phone == null ? "" : $", {phone}") };
+			// A request from Connections may come without an email or a phone number.
+			var contact = string.Join(", ", new[] { contactName, contactEmail, phone }.Where(part => !string.IsNullOrEmpty(part)));
+			var lines = new List<string> { "Customer request", $"Contact: {contact}" };
 			// The longest note (all fields at their limits) stays under QuoteLimits.Notes.
 			if (company != null) lines.Add($"Company: {company}");
 			if (location != null) lines.Add($"Location: {location}");

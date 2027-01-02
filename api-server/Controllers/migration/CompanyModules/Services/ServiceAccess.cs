@@ -26,6 +26,10 @@ namespace api_server.CompanyModules
 			await repository.DbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({Company}, {companyId})", cancellationToken);
 		}
 
+		/// <summary>Only keeps a first price or a product change from running at the same time.</summary>
+		public static Task PricingSharedAsync(IRepository repository, CancellationToken cancellationToken) =>
+			repository.DbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared({Pricing}, 0)", cancellationToken);
+
 		public static Task PricingAsync(IRepository repository, CancellationToken cancellationToken) =>
 			repository.DbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({Pricing}, 0)", cancellationToken);
 
@@ -146,6 +150,10 @@ namespace api_server.CompanyModules
 							  join d in repository.GetQueryable<BillingDocument>(d => d.StatusId != BillingDocumentStatus.Cancelled).AsNoTracking() on l.DocumentId equals d.Id
 							  join c0 in repository.GetQueryable<BillingRecurringCharge>().AsNoTracking() on l.Id equals c0.OrderLineId into charges
 							  from c in charges.DefaultIfEmpty()
+							  join p0 in repository.GetQueryable<BillingOrderLineProgress>().AsNoTracking() on l.Id equals p0.LineId into progresses
+							  from p in progresses.DefaultIfEmpty()
+							  // A line without a charge whose units all came back will never get one.
+							  where c != null || p == null || p.ReturnedUnits < l.Quantity
 							  select new { g.ServiceKey, LineId = l.Id, d.SellerCompanyId, d.SourceQuoteId, ChargeId = c == null ? (int?)null : c.Id, StoppedFrom = c == null ? null : c.StoppedFrom })
 				.ToListAsync(cancellationToken);
 			var today = new Dictionary<int, DateOnly>();
@@ -184,6 +192,8 @@ namespace api_server.CompanyModules
 		{
 			var lines = order.Lines.Where(l => l.IsRecurring && l.ProductId != null).ToList();
 			if (lines.Count == 0) return;
+			// Taken before the offers are read, so that a price set at the same moment cannot miss this order.
+			await ServiceLocks.PricingSharedAsync(repository, cancellationToken);
 			var ids = lines.Select(l => (int)l.ProductId!).ToList();
 			var sellerId = order.SellerCompanyId;
 			var offers = await repository.GetQueryable<CompanyServiceOffer>(o => o.OwnerCompanyId == sellerId && o.PricedAt != null && ids.Contains(o.ProductId)).AsNoTracking()

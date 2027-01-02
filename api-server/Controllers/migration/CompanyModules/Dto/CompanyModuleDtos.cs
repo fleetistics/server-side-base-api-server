@@ -7,6 +7,8 @@ namespace api_server.CompanyModules
 		/// <summary>Of the last change; absent when the module was never switched.</summary>
 		public DateTime? ChangedDate { get; set; }
 		public string? ChangedByName { get; set; }
+		/// <summary>What the last change did. Differs from <see cref="IsOn"/> when the company no longer has the service.</summary>
+		public bool? ChangedIsOn { get; set; }
 
 		public bool IsAvailable { get; set; }
 		/// <summary>demo, noCharge, package, order, trial, free (never priced) or none.</summary>
@@ -34,6 +36,8 @@ namespace api_server.CompanyModules
 		public DateTime? RequestedAt { get; set; }
 		/// <summary>An order charges for the service, or will.</summary>
 		public bool IsPaid { get; set; }
+		/// <summary>The monthly sum of the running charges of the service; absent without one.</summary>
+		public decimal? PaidMonthly { get; set; }
 		/// <summary>The last time the company asked to stop the charge, within the last 24 hours.</summary>
 		public DateTime? StopAskedAt { get; set; }
 	}
