@@ -31,7 +31,7 @@ namespace api_server.FleetManagement
 		/// the bucket size is not allowed. <paramref name="branch"/> limits the device set before anything is computed: empty = all, "none" = devices whose asset has no branch or that have no asset,
 		/// a unit id = devices of the assets on that branch (another company's id matches nothing); anything else is <see cref="FleetFuelOutcome.BranchInvalid"/>. A company without such a device gets empty lists and DeviceCount 0, not an error.
 		/// </summary>
-		Task<FleetFuelResult> GetAsync(int companyId, long fromUnix, long toUnix, int bucketDays, string? branch, CancellationToken cancellationToken);
+		Task<FleetFuelResult> GetAsync(int companyId, int userId, long fromUnix, long toUnix, int bucketDays, string? branch, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -42,16 +42,18 @@ namespace api_server.FleetManagement
 	{
 		private readonly IRepository mRepository;
 		private readonly IFleetAssetsService mFleetAssets;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly FuelEconomyOptions mOptions;
 
-		public FleetFuelService(IRepository repository, IOptions<FuelEconomyOptions> options, IFleetAssetsService fleetAssets)
+		public FleetFuelService(IRepository repository, IOptions<FuelEconomyOptions> options, IFleetAssetsService fleetAssets, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mFleetAssets = fleetAssets;
 			mOptions = options.Value;
 		}
 
-		public async Task<FleetFuelResult> GetAsync(int companyId, long fromUnix, long toUnix, int bucketDays, string? branch, CancellationToken cancellationToken)
+		public async Task<FleetFuelResult> GetAsync(int companyId, int userId, long fromUnix, long toUnix, int bucketDays, string? branch, CancellationToken cancellationToken)
 		{
 			if (!FleetFuelPeriod.TryCreate(fromUnix, toUnix, bucketDays, mOptions.MaxPeriodDays, out var period, out var message))
 			{
@@ -68,6 +70,12 @@ namespace api_server.FleetManagement
 					&& (d.StatusId == GpsDeviceStatus.Active || d.StatusId == GpsDeviceStatus.MobileLogOutInactive)
 					&& d.ProviderId != GpsDeviceProvider.Mobile)
 				.AsNoTracking();
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (!reach.IsAll)
+			{
+				var visible = mAccess.DeviceIds(reach);
+				devices = devices.Where(d => visible.Contains(d.Id));
+			}
 			// The branch limits the device set here, before the hourly rows, the totals, the buckets and the device rows are computed.
 			if (onlyNoBranch) devices = devices.Where(d => !assetRows.Any(f => f.GpsDeviceId == d.Id && f.OrgUnitId != null));
 			else if (branchId != null) devices = devices.Where(d => assetRows.Any(f => f.GpsDeviceId == d.Id && f.OrgUnitId == branchId));

@@ -24,13 +24,14 @@ namespace api_server.FleetManagement
 	{
 		/// <summary>The body is the file itself; it is read only when the expense can take one more.</summary>
 		Task<ExpenseFileResult> AddAsync(int companyId, int userId, int expenseId, Stream body, long? length, string? name, CancellationToken cancellationToken);
-		Task<ExpenseFileResult> OpenAsync(int companyId, int expenseId, int fileId, CancellationToken cancellationToken);
+		Task<ExpenseFileResult> OpenAsync(int companyId, int userId, int expenseId, int fileId, CancellationToken cancellationToken);
 	}
 
 	public sealed class ExpenseFilesService : IExpenseFilesService
 	{
-		public ExpenseFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, ILogger<ExpenseFilesService> logger)
+		public ExpenseFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, api_server.OrgAccess.IOrgAccessService access, TimeProvider time, ILogger<ExpenseFilesService> logger)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mStore = store;
 			mProcessor = processor;
@@ -41,7 +42,7 @@ namespace api_server.FleetManagement
 		public async Task<ExpenseFileResult> AddAsync(int companyId, int userId, int expenseId, Stream body, long? length, string? name, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(ExpenseFileOutcome.FileStorageUnavailable);
-			if (!await ExpenseExistsAsync(companyId, expenseId, cancellationToken)) return new(ExpenseFileOutcome.ExpenseNotFound);
+			if (!await ExpenseExistsAsync(companyId, userId, expenseId, cancellationToken)) return new(ExpenseFileOutcome.ExpenseNotFound);
 			// Asked here before anything is read, and again under the lock, which decides.
 			if (await CountAsync(expenseId, cancellationToken) >= ExpenseLimits.Files) return new(ExpenseFileOutcome.TooManyFiles);
 			if (length is <= 0 or > ExpenseLimits.FileBytes) return new(ExpenseFileOutcome.FileRejected);
@@ -149,10 +150,10 @@ namespace api_server.FleetManagement
 			}
 		}
 
-		public async Task<ExpenseFileResult> OpenAsync(int companyId, int expenseId, int fileId, CancellationToken cancellationToken)
+		public async Task<ExpenseFileResult> OpenAsync(int companyId, int userId, int expenseId, int fileId, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(ExpenseFileOutcome.FileStorageUnavailable);
-			if (!await ExpenseExistsAsync(companyId, expenseId, cancellationToken)) return new(ExpenseFileOutcome.ExpenseNotFound);
+			if (!await ExpenseExistsAsync(companyId, userId, expenseId, cancellationToken)) return new(ExpenseFileOutcome.ExpenseNotFound);
 			var file = await mRepository.GetQueryable<FleetExpenseFile>(f => f.Id == fileId && f.ExpenseId == expenseId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (file == null) return new(ExpenseFileOutcome.FileNotFound);
 			var stream = mStore.OpenRead(file.FileName);
@@ -187,8 +188,11 @@ namespace api_server.FleetManagement
 			}
 		}
 
-		private Task<bool> ExpenseExistsAsync(int companyId, int expenseId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<FleetExpense>(i => i.Id == expenseId && i.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+		private async Task<bool> ExpenseExistsAsync(int companyId, int userId, int expenseId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await ExpenseReach.Seen(mRepository, mAccess, reach, mRepository.GetQueryable<FleetExpense>(i => i.Id == expenseId && i.CompanyId == companyId)).AsNoTracking().AnyAsync(cancellationToken);
+		}
 
 		private Task<int> CountAsync(int expenseId, CancellationToken cancellationToken) =>
 			mRepository.GetQueryable<FleetExpenseFile>(f => f.ExpenseId == expenseId).AsNoTracking().CountAsync(cancellationToken);
@@ -202,6 +206,7 @@ namespace api_server.FleetManagement
 		}
 
 		private readonly IRepository mRepository;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly IIncidentFileStore mStore;
 		private readonly IWorkOrderPhotoProcessor mProcessor;
 		private readonly TimeProvider mTime;

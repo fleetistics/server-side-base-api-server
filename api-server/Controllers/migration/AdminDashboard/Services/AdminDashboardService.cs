@@ -12,11 +12,11 @@ namespace api_server.AdminDashboard
 	{
 		Task<AdminUsersDto> UsersAsync(int companyId, CancellationToken cancellationToken);
 		Task<AdminBillingDto> BillingAsync(int companyId, CancellationToken cancellationToken);
-		Task<AdminOrganizationDto> OrganizationAsync(int companyId, CancellationToken cancellationToken);
+		Task<AdminOrganizationDto> OrganizationAsync(int companyId, int userId, CancellationToken cancellationToken);
 	}
 
 	/// <summary>Numbers only, counted in the database with the conditions of the pages they link to.</summary>
-	public sealed class AdminDashboardService(IRepository repository, IPurchasesService purchases, IPurchaseInvoicesService invoices, IPurchaseAccountService account, TimeProvider time) : IAdminDashboardService
+	public sealed class AdminDashboardService(IRepository repository, IPurchasesService purchases, IPurchaseInvoicesService invoices, IPurchaseAccountService account, TimeProvider time, api_server.OrgAccess.IOrgAccessService access) : IAdminDashboardService
 	{
 		private const int OldInvitationDays = 7;
 		private const int Months = 12;
@@ -66,13 +66,14 @@ namespace api_server.AdminDashboard
 			};
 		}
 
-		public async Task<AdminOrganizationDto> OrganizationAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<AdminOrganizationDto> OrganizationAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var units = await repository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId && u.IsActive).AsNoTracking()
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var units = await access.OnUnits(reach, repository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId && u.IsActive), u => (int?)u.Id).AsNoTracking()
 				.GroupBy(u => u.OrgUnitLevelId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 			short[] adminRoles = [OrgRole.SystemAdmin, OrgRole.DivisionAdmin, OrgRole.RegionAdmin, OrgRole.BranchAdmin];
 			// The join of the assignment list: an assignment of a missing user is not listed there either.
-			var admins = await (from a in repository.GetQueryable<User2OrgUnit>(a => a.CompanyId == companyId && adminRoles.Contains(a.OrgRoleId)).AsNoTracking()
+			var admins = await (from a in access.OnUnits(reach, repository.GetQueryable<User2OrgUnit>(a => a.CompanyId == companyId && adminRoles.Contains(a.OrgRoleId)), a => (int?)a.OrgUnitId).AsNoTracking()
 				join u in repository.GetQueryable<User>().AsNoTracking() on a.UserId equals u.Id
 				select a.Id).CountAsync(cancellationToken);
 			return new AdminOrganizationDto

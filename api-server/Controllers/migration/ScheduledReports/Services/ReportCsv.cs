@@ -12,12 +12,12 @@ namespace api_server.ScheduledReports
 	/// <summary>
 	/// The CSV of a report: what the page's own Export gives with no filter set, made on the server. The rows come from the page's service; the columns, names and
 	/// texts are those of the portal (WorkOrdersPage, PendingTab, ExpensesPage, fuel-card-model and export-csv), so a change there belongs here too. Units are the
-	/// company's, because a run has no user.
+	/// company's, because a run has no user. The rows are those of the level of the schedule's responsible person.
 	/// </summary>
 	public interface IReportCsvService
 	{
 		/// <summary>From and To are used only by a report with a period.</summary>
-		Task<ReportFile> BuildAsync(int companyId, short reportId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken);
+		Task<ReportFile> BuildAsync(int companyId, int userId, short reportId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken);
 	}
 
 	public sealed class ReportCsvService(IWorkOrdersService workOrders, IServiceSchedulesService schedules, IExpensesService expenses,
@@ -35,18 +35,18 @@ namespace api_server.ScheduledReports
 		private static readonly string[] ExpenseStatuses = ["Awaiting approval", "Approved", "Rejected"];
 		private static readonly string[] Dispositions = ["Pending", "Approved", "Flagged", "Fraud"];
 
-		public async Task<ReportFile> BuildAsync(int companyId, short reportId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken) => reportId switch
+		public async Task<ReportFile> BuildAsync(int companyId, int userId, short reportId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken) => reportId switch
 		{
-			ScheduledReportKind.MaintenanceOrders => await OrdersAsync(companyId, cancellationToken),
-			ScheduledReportKind.ServiceSchedules => await PendingAsync(companyId, cancellationToken),
-			ScheduledReportKind.Expenses => await ExpensesAsync(companyId, from, to, cancellationToken),
-			ScheduledReportKind.FuelTransactions => await FuelAsync(companyId, from, to, cancellationToken),
+			ScheduledReportKind.MaintenanceOrders => await OrdersAsync(companyId, userId, cancellationToken),
+			ScheduledReportKind.ServiceSchedules => await PendingAsync(companyId, userId, cancellationToken),
+			ScheduledReportKind.Expenses => await ExpensesAsync(companyId, userId, from, to, cancellationToken),
+			ScheduledReportKind.FuelTransactions => await FuelAsync(companyId, userId, from, to, cancellationToken),
 			_ => throw new ArgumentOutOfRangeException(nameof(reportId)),
 		};
 
-		private async Task<ReportFile> OrdersAsync(int companyId, CancellationToken cancellationToken)
+		private async Task<ReportFile> OrdersAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var export = await workOrders.ExportAsync(companyId, new WorkOrderQuery(null, null, "number", true, null), cancellationToken);
+			var export = await workOrders.ExportAsync(companyId, userId, new WorkOrderQuery(null, null, "number", true, null), cancellationToken);
 			return Csv(["Maintenance Order", "Asset", "Title", "Priority", "Assigned", "Source", "Due", "Status"], export.Items.Select(o => new[]
 			{
 				$"WO-{o.Number}", o.AssetCode, o.Title, Name(Priorities, o.PriorityId), o.AssigneeName ?? "Unassigned", Name(Sources, o.SourceId),
@@ -54,10 +54,10 @@ namespace api_server.ScheduledReports
 			}));
 		}
 
-		private async Task<ReportFile> PendingAsync(int companyId, CancellationToken cancellationToken)
+		private async Task<ReportFile> PendingAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
 			var metric = await MetricAsync(companyId, cancellationToken);
-			var export = await schedules.ExportAsync(companyId, new ServiceScheduleQuery("pending", null, null, "due", false), cancellationToken);
+			var export = await schedules.ExportAsync(companyId, userId, new ServiceScheduleQuery("pending", null, null, "due", false), cancellationToken);
 			return Csv(["ID", "Asset", "Task", "Trigger", "Due", "Priority", "Maintenance Order"], export.Items.Select(r => new[]
 			{
 				$"S-{r.Number}", r.AssetCode, r.Task, r.Trigger == 1 ? "Recurring" : "Meter", DueText(r, metric), Name(Priorities, r.PriorityId),
@@ -65,9 +65,9 @@ namespace api_server.ScheduledReports
 			}));
 		}
 
-		private async Task<ReportFile> ExpensesAsync(int companyId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
+		private async Task<ReportFile> ExpensesAsync(int companyId, int userId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
 		{
-			var export = await expenses.ExportAsync(companyId, new ExpenseQuery(null, null, null, null, from, to, "date", true), cancellationToken);
+			var export = await expenses.ExportAsync(companyId, userId, new ExpenseQuery(null, null, null, null, from, to, "date", true), cancellationToken);
 			return Csv(["Number", "Date", "Item", "Vendor", "Category", "Assets", "Job", "By", "Amount", "Tip", "Tax", "Total", "Reimbursable", "Kind", "Status", "Reason"],
 				export.Items.Select(r => new[]
 				{
@@ -77,13 +77,13 @@ namespace api_server.ScheduledReports
 				}));
 		}
 
-		private async Task<ReportFile> FuelAsync(int companyId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
+		private async Task<ReportFile> FuelAsync(int companyId, int userId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
 		{
 			var metric = await MetricAsync(companyId, cancellationToken);
 			var unit = metric ? "L" : "gal";
 			var perUnit = metric ? 1 : 1 / LitresPerGallon;
 			string Volume(double? litres) => litres is { } value ? (metric ? value : value / LitresPerGallon).ToString("F3", Invariant) : "";
-			var export = await fuel.ExportAsync(companyId, new FuelTransactionQuery(from, to, null, null, "date", true), cancellationToken);
+			var export = await fuel.ExportAsync(companyId, userId, new FuelTransactionQuery(from, to, null, null, "date", true), cancellationToken);
 			return Csv(["Number", "Disposition", "Date", "Time", "Driver", "Card", "Asset", "Station", $"Fuel volume ({unit})", $"Price per {unit}", "Fuel amount",
 				$"DEF volume ({unit})", "DEF amount", "Non-fuel amount", "Start %", "End %", $"Over Cap ({unit})"], export.Items.Select(r => new[]
 			{

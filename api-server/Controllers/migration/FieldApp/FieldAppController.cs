@@ -31,7 +31,7 @@ namespace api_server.FieldApp
 
 		[HttpGet(Route + "/alerts")]
 		[ProducesResponseType(typeof(List<FieldAppAlertDto>), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetFieldAppAlerts(CancellationToken cancellationToken) => Ok(await records.OpenAlertsAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetFieldAppAlerts(CancellationToken cancellationToken) => Ok(await records.OpenAlertsAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpPost(Route + "/alerts/{id:int}/acknowledge")]
 		[ProducesResponseType(typeof(FieldAppAlertDto), StatusCodes.Status200OK)]

@@ -45,6 +45,10 @@ namespace api_server.FleetManagement
 		ServiceOnOtherOrder,
 		/// <summary>The asset of an order that covers services cannot change.</summary>
 		WorkOrderHasServices,
+		/// <summary>With the new asset the caller would no longer see the order.</summary>
+		AssetLosesView,
+		/// <summary>With the new assignee the caller would no longer see the order.</summary>
+		AssigneeLosesView,
 	}
 
 	/// <summary>Detail: the text for the caller when it names a service or an order.</summary>
@@ -56,21 +60,21 @@ namespace api_server.FleetManagement
 	public interface IWorkOrdersService
 	{
 		/// <summary>One page of the matching orders.</summary>
-		Task<WorkOrderPageDto> ListAsync(int companyId, WorkOrderQuery query, int page, int pageSize, CancellationToken cancellationToken);
+		Task<WorkOrderPageDto> ListAsync(int companyId, int userId, WorkOrderQuery query, int page, int pageSize, CancellationToken cancellationToken);
 
 		/// <summary>All matching orders, never cut off.</summary>
-		Task<WorkOrderExportDto> ExportAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken);
+		Task<WorkOrderExportDto> ExportAsync(int companyId, int userId, WorkOrderQuery query, CancellationToken cancellationToken);
 
 		/// <summary>The count of every status, not affected by search.</summary>
-		Task<WorkOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
+		Task<WorkOrderSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
 		/// <summary>Every order that is neither completed nor archived, by number.</summary>
-		Task<List<OpenWorkOrder>> OpenAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<OpenWorkOrder>> OpenAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>WorkOrderNotFound on failure.</summary>
-		Task<WorkOrderResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<WorkOrderResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 
 		/// <summary>Null when the company has no such asset.</summary>
-		Task<WorkOrderAssetDto?> AssetAsync(int companyId, int assetId, CancellationToken cancellationToken);
+		Task<WorkOrderAssetDto?> AssetAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken);
 
 		Task<WorkOrderResult> CreateAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken);
 
@@ -91,8 +95,9 @@ namespace api_server.FleetManagement
 
 	public sealed partial class WorkOrdersService : IWorkOrdersService
 	{
-		public WorkOrdersService(IRepository repository, IOrgAssignmentsService assignments, IFleetAssetsService fleetAssets, TimeProvider time, ICompanySettingsService settings)
+		public WorkOrdersService(IRepository repository, IOrgAssignmentsService assignments, IFleetAssetsService fleetAssets, TimeProvider time, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSettings = settings;
 			mAssignments = assignments;
@@ -108,7 +113,10 @@ namespace api_server.FleetManagement
 			public string? AssigneeName { get; init; }
 		}
 
-		private IQueryable<Joined> Orders(int companyId) => Orders(mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking());
+		private IQueryable<Joined> Orders(api_server.OrgAccess.OrgReach reach) => Orders(Seen(reach).AsNoTracking());
+
+		private IQueryable<FleetWorkOrder> Seen(api_server.OrgAccess.OrgReach reach) =>
+			WorkOrderReach.Seen(mAccess, reach, mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == reach.CompanyId));
 
 		private IQueryable<Joined> Orders(IQueryable<FleetWorkOrder> orders) =>
 			from o in orders
@@ -117,9 +125,10 @@ namespace api_server.FleetManagement
 			from u in users.DefaultIfEmpty()
 			select new Joined { Order = o, AssetCode = a.AssetCode, AssigneeName = u == null ? null : u.DisplayName };
 
-		private async Task<IQueryable<Joined>> MatchingAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken)
+		private async Task<IQueryable<Joined>> MatchingAsync(int companyId, int userId, WorkOrderQuery query, CancellationToken cancellationToken)
 		{
-			var orders = mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking();
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var orders = Seen(reach).AsNoTracking();
 			if (query.Due == WorkOrderRules.DueRisk)
 				orders = orders.Where(WorkOrderRules.SlaRisk(CompanyToday.In(await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken), mTime.GetUtcNow(), out _)));
 			if (query.AssetId is { } asset) orders = orders.Where(o => o.CompanyAssetId == asset);
@@ -197,9 +206,9 @@ namespace api_server.FleetManagement
 				return x.Row;
 			}).ToList();
 
-		public async Task<WorkOrderPageDto> ListAsync(int companyId, WorkOrderQuery query, int page, int pageSize, CancellationToken cancellationToken)
+		public async Task<WorkOrderPageDto> ListAsync(int companyId, int userId, WorkOrderQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
-			var matching = await MatchingAsync(companyId, query, cancellationToken);
+			var matching = await MatchingAsync(companyId, userId, query, cancellationToken);
 			var total = await matching.CountAsync(cancellationToken);
 			var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
 			var items = await ToRowsAsync(Sorted(matching, query.Sort, query.Descending).Skip(skip).Take(pageSize), cancellationToken);
@@ -208,18 +217,19 @@ namespace api_server.FleetManagement
 			return new WorkOrderPageDto { Items = items, TotalMatching = total, OpenMatching = open };
 		}
 
-		public async Task<WorkOrderExportDto> ExportAsync(int companyId, WorkOrderQuery query, CancellationToken cancellationToken) =>
-			new() { Items = await ToRowsAsync(Sorted(await MatchingAsync(companyId, query, cancellationToken), query.Sort, query.Descending), cancellationToken) };
+		public async Task<WorkOrderExportDto> ExportAsync(int companyId, int userId, WorkOrderQuery query, CancellationToken cancellationToken) =>
+			new() { Items = await ToRowsAsync(Sorted(await MatchingAsync(companyId, userId, query, cancellationToken), query.Sort, query.Descending), cancellationToken) };
 
-		public Task<List<OpenWorkOrder>> OpenAsync(int companyId, CancellationToken cancellationToken) =>
-			Orders(companyId).Where(r => r.Order.StatusId != WorkOrderStatus.Completed && r.Order.StatusId != WorkOrderStatus.Archived).OrderBy(r => r.Order.Number)
+		public async Task<List<OpenWorkOrder>> OpenAsync(int companyId, int userId, CancellationToken cancellationToken) =>
+			await Orders(await mAccess.ReachAsync(companyId, userId, cancellationToken)).Where(r => r.Order.StatusId != WorkOrderStatus.Completed && r.Order.StatusId != WorkOrderStatus.Archived).OrderBy(r => r.Order.Number)
 				.Select(r => new OpenWorkOrder(r.Order.Id, r.Order.Number, r.AssetCode, r.Order.Title, r.Order.StatusId, r.Order.PriorityId, r.AssigneeName, r.Order.DueDate,
 					r.Order.CreationDate, r.Order.IsOutOfService))
 				.ToListAsync(cancellationToken);
 
-		public async Task<WorkOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<WorkOrderSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var counts = await mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking()
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var counts = await Seen(reach).AsNoTracking()
 				.GroupBy(o => o.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 			return new WorkOrderSummaryDto
 			{
@@ -228,9 +238,10 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<WorkOrderResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<WorkOrderResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var row = await Orders(companyId).Where(r => r.Order.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var row = await Orders(reach).Where(r => r.Order.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return new(WorkOrderOutcome.WorkOrderNotFound);
 			var photos = await mRepository.GetQueryable<FleetWorkOrderPhoto>(p => p.WorkOrderId == id).AsNoTracking().OrderBy(p => p.Id)
 				.Select(p => new WorkOrderPhotoDto { Id = p.Id, Name = p.OriginalName, SizeBytes = p.SizeBytes }).ToListAsync(cancellationToken);
@@ -252,19 +263,20 @@ namespace api_server.FleetManagement
 			});
 		}
 
-		public async Task<WorkOrderAssetDto?> AssetAsync(int companyId, int assetId, CancellationToken cancellationToken)
+		public async Task<WorkOrderAssetDto?> AssetAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken)
 		{
-			var asset = await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var asset = await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId)).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (asset == null) return null;
 			var readings = await mFleetAssets.ReadDeviceMetersAsync(companyId, new DeviceMeterScope(AssetId: assetId), cancellationToken);
 			var device = readings.ByAsset.GetValueOrDefault(assetId);
 			var odometer = AssetWarrantyRules.Choose(device?.OdometerMeters, device?.OdometerDate, asset.ManualOdometerMeters, asset.MeterReadingDate);
 			var engine = AssetWarrantyRules.Choose(device?.EngineSeconds, device?.EngineDate, asset.ManualEngineSeconds, asset.MeterReadingDate);
 
-			var own = Orders(companyId).Where(r => r.Order.CompanyAssetId == assetId);
+			var own = Orders(reach).Where(r => r.Order.CompanyAssetId == assetId);
 			var total = await own.CountAsync(cancellationToken);
 			var open = await own.CountAsync(r => r.Order.StatusId != WorkOrderStatus.Completed && r.Order.StatusId != WorkOrderStatus.Archived, cancellationToken);
-			var last = await mRepository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId && o.CompanyAssetId == assetId && o.CompletedDate != null).AsNoTracking()
+			var last = await Seen(reach).Where(o => o.CompanyAssetId == assetId && o.CompletedDate != null).AsNoTracking()
 				.OrderByDescending(o => o.CompletedDate).ThenByDescending(o => o.Number).Select(o => new { o.CompletedDate, o.Number }).FirstOrDefaultAsync(cancellationToken);
 			var orders = await ToRowsAsync(own.OrderBy(r => r.Order.StatusId == WorkOrderStatus.Completed || r.Order.StatusId == WorkOrderStatus.Archived)
 				.ThenByDescending(r => r.Order.Number).Take(WorkOrderLimits.AssetOrders), cancellationToken);
@@ -278,7 +290,7 @@ namespace api_server.FleetManagement
 
 		public async Task<WorkOrderResult> CreateAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken)
 		{
-			var refused = await CheckCreateAsync(companyId, request, cancellationToken);
+			var refused = await CheckCreateAsync(companyId, userId, request, cancellationToken);
 			if (refused != WorkOrderOutcome.Done) return new(refused);
 
 			var id = 0;
@@ -287,22 +299,23 @@ namespace api_server.FleetManagement
 				id = (await InsertAsync(companyId, userId, request, cancellationToken)).Id;
 				return WorkOrderOutcome.Done;
 			}, cancellationToken);
-			return await GetAsync(companyId, id, cancellationToken);
+			return await GetAsync(companyId, userId, id, cancellationToken);
 		}
 
 		public async Task<(WorkOrderOutcome Outcome, int Id)> CreateInTransactionAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken)
 		{
 			if (mRepository.DbContext.Database.CurrentTransaction == null) throw new InvalidOperationException("CreateInTransactionAsync must be called inside the caller's transaction.");
-			var refused = await CheckCreateAsync(companyId, request, cancellationToken);
+			var refused = await CheckCreateAsync(companyId, userId, request, cancellationToken);
 			return refused != WorkOrderOutcome.Done ? (refused, 0) : (WorkOrderOutcome.Done, (await InsertAsync(companyId, userId, request, cancellationToken)).Id);
 		}
 
 		/// <summary>What a new order must pass before it is saved.</summary>
-		private async Task<WorkOrderOutcome> CheckCreateAsync(int companyId, WorkOrderCreateDto request, CancellationToken cancellationToken)
+		private async Task<WorkOrderOutcome> CheckCreateAsync(int companyId, int userId, WorkOrderCreateDto request, CancellationToken cancellationToken)
 		{
-			var refused = await CheckAssetAsync(companyId, request.AssetId!.Value, cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var refused = await CheckAssetAsync(reach, request.AssetId!.Value, cancellationToken);
 			if (refused != WorkOrderOutcome.Done) return refused;
-			if (request.AssigneeUserId is { } assignee && !await mAssignments.IsActiveMemberAsync(companyId, assignee, cancellationToken)) return WorkOrderOutcome.AssigneeNotMember;
+			if (request.AssigneeUserId is { } assignee && !await IsAssignableAsync(reach, assignee, cancellationToken)) return WorkOrderOutcome.AssigneeNotMember;
 			return request.ScheduledTime != null && request.ScheduledDate == null ? WorkOrderOutcome.TimeWithoutDate : WorkOrderOutcome.Done;
 		}
 
@@ -371,7 +384,7 @@ namespace api_server.FleetManagement
 				mRepository.DbContext.ChangeTracker.Clear();
 				return new(WorkOrderOutcome.ServiceOnOtherOrder, Detail: "A service of this order is on another open order.");
 			}
-			return outcome == WorkOrderOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : new(outcome, Detail: detail);
+			return outcome == WorkOrderOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : new(outcome, Detail: detail);
 		}
 
 		/// <summary>Applies a change and saves it. Runs inside the caller's transaction.</summary>
@@ -379,7 +392,8 @@ namespace api_server.FleetManagement
 		{
 			// Orders are locked before their schedules everywhere, so generating and completing cannot block each other.
 			await LockOrdersAsync(companyId, [id], cancellationToken);
-			var order = await mRepository.GetQueryable<FleetWorkOrder>(o => o.Id == id && o.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var order = await Seen(reach).Where(o => o.Id == id).AsTracking().SingleOrDefaultAsync(cancellationToken);
 			if (order == null) return (WorkOrderOutcome.WorkOrderNotFound, null);
 			if (WorkOrderRules.Version(order.LatestUpdate) != request.Version!.Trim()) return (WorkOrderOutcome.WorkOrderChanged, null);
 			var statusBefore = order.StatusId;
@@ -387,17 +401,28 @@ namespace api_server.FleetManagement
 			var told = OrderSnapshot.Of(order);
 			var services = await mRepository.GetQueryable<FleetWorkOrderService>(l => l.WorkOrderId == id).AsTracking().ToListAsync(cancellationToken);
 
+			var assetBefore = order.CompanyAssetId;
+			var assigneeBefore = order.AssigneeUserId;
+
 			if (request.AssetId.IsSet && request.AssetId.Value != order.CompanyAssetId)
 			{
 				if (services.Count > 0) return (WorkOrderOutcome.WorkOrderHasServices, null);
-				var refused = await CheckAssetAsync(companyId, request.AssetId.Value, cancellationToken);
+				var refused = await CheckAssetAsync(reach, request.AssetId.Value, cancellationToken);
 				if (refused != WorkOrderOutcome.Done) return (refused, null);
 				order.CompanyAssetId = request.AssetId.Value;
 			}
 			if (request.AssigneeUserId.IsSet && request.AssigneeUserId.Value != order.AssigneeUserId)
 			{
-				if (request.AssigneeUserId.Value is { } next && !await mAssignments.IsActiveMemberAsync(companyId, next, cancellationToken)) return (WorkOrderOutcome.AssigneeNotMember, null);
+				if (request.AssigneeUserId.Value is { } next && !await IsAssignableAsync(reach, next, cancellationToken)) return (WorkOrderOutcome.AssigneeNotMember, null);
 				order.AssigneeUserId = request.AssigneeUserId.Value;
+			}
+			var assetChanged = order.CompanyAssetId != assetBefore;
+			if (!reach.IsAll && (assetChanged || order.AssigneeUserId != assigneeBefore))
+			{
+				// The area's rule on the values the save would leave: nothing is written that takes the order out of the caller's level.
+				var after = mRepository.GetQueryable<FleetWorkOrder>(o => o.Id == id && o.CompanyId == companyId)
+					.Select(o => new FleetWorkOrder { CompanyAssetId = order.CompanyAssetId, AssigneeUserId = order.AssigneeUserId, CreatedByUserId = o.CreatedByUserId });
+				if (!await WorkOrderReach.Seen(mAccess, reach, after).AnyAsync(cancellationToken)) return (assetChanged ? WorkOrderOutcome.AssetLosesView : WorkOrderOutcome.AssigneeLosesView, null);
 			}
 			Apply(order, request);
 
@@ -495,10 +520,12 @@ namespace api_server.FleetManagement
 			var rows = request.Rows!.Select(r => r!).ToList();
 			// Looked up in batches, not per row.
 			var codes = rows.Select(r => WorkOrderRules.Text(r.Asset)).OfType<string>().Distinct().ToList();
-			var assetRows = await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && codes.Contains(a.AssetCode)).AsNoTracking()
+			// Assets and people outside the caller's level are unknown to the file.
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var assetRows = await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && codes.Contains(a.AssetCode))).AsNoTracking()
 				.Select(a => new { a.Id, a.AssetCode, a.StatusId }).ToListAsync(cancellationToken);
 			var assets = assetRows.ToDictionary(a => a.AssetCode, StringComparer.OrdinalIgnoreCase);
-			var members = rows.Any(r => WorkOrderRules.Text(r.AssignedTo) != null) ? await ActiveMembersAsync(companyId, cancellationToken) : [];
+			var members = rows.Any(r => WorkOrderRules.Text(r.AssignedTo) != null) ? await ActiveMembersAsync(reach, cancellationToken) : [];
 			var byName = members.ToLookup(m => m.Name, m => m.Id, StringComparer.OrdinalIgnoreCase);
 			var byEmail = members.Where(m => m.Email != null).ToLookup(m => m.Email!, m => m.Id, StringComparer.OrdinalIgnoreCase);
 
@@ -571,15 +598,19 @@ namespace api_server.FleetManagement
 		private sealed record Member(int Id, string Name, string? Email);
 
 		// The same people IOrgAssignmentsService.IsActiveMemberAsync accepts: an active membership of an active user.
-		private async Task<List<Member>> ActiveMembersAsync(int companyId, CancellationToken cancellationToken) =>
-			(await (from m in mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)).AsNoTracking()
+		private async Task<List<Member>> ActiveMembersAsync(api_server.OrgAccess.OrgReach reach, CancellationToken cancellationToken) =>
+			(await (from m in mAccess.People(reach, mRepository.GetQueryable<User2Company>(m => m.CompanyId == reach.CompanyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)), m => (int?)m.UserId).AsNoTracking()
 					join u in mRepository.GetQueryable<User>(u => u.StatusId == UserStatus.Active).AsNoTracking() on m.UserId equals u.Id
 					select new { u.Id, u.DisplayName, u.Email }).ToListAsync(cancellationToken))
 			.Select(u => new Member(u.Id, u.DisplayName.Trim(), u.Email?.Trim())).ToList();
 
-		private async Task<WorkOrderOutcome> CheckAssetAsync(int companyId, int assetId, CancellationToken cancellationToken)
+		/// <summary>An active member the caller's level has.</summary>
+		private async Task<bool> IsAssignableAsync(api_server.OrgAccess.OrgReach reach, int userId, CancellationToken cancellationToken) =>
+			await mAssignments.IsActiveMemberAsync(reach.CompanyId, userId, cancellationToken) && await mAccess.SeesPersonAsync(reach, userId, cancellationToken);
+
+		private async Task<WorkOrderOutcome> CheckAssetAsync(api_server.OrgAccess.OrgReach reach, int assetId, CancellationToken cancellationToken)
 		{
-			var status = await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId).AsNoTracking()
+			var status = await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == reach.CompanyId && a.Id == assetId)).AsNoTracking()
 				.Select(a => (short?)a.StatusId).SingleOrDefaultAsync(cancellationToken);
 			return status == null ? WorkOrderOutcome.AssetNotFound : status == AssetStatus.Sold ? WorkOrderOutcome.AssetSold : WorkOrderOutcome.Done;
 		}
@@ -623,5 +654,6 @@ namespace api_server.FleetManagement
 		private readonly IFleetAssetsService mFleetAssets;
 		private readonly TimeProvider mTime;
 		private readonly ICompanySettingsService mSettings;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 	}
 }

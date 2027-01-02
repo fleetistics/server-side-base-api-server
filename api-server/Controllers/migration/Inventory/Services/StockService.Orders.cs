@@ -5,11 +5,11 @@ namespace api_server.Inventory
 	public sealed partial class StockService
 	{
 		/// <summary>With ids: exactly those items, archived ones included. Without: the first ones that can be ordered, services among them.</summary>
-		public async Task<List<VendorOrderItemDto>> OrderItemsAsync(int companyId, IReadOnlyCollection<int>? ids, string? search, CancellationToken cancellationToken)
+		public async Task<List<VendorOrderItemDto>> OrderItemsAsync(int companyId, int userId, IReadOnlyCollection<int>? ids, string? search, CancellationToken cancellationToken)
 		{
 			var rows = ids is { Count: > 0 }
 				? Rows(companyId).Where(r => ids.Contains(r.Item.Id))
-				: Ordered(Filtered(companyId, new StockQuery(search, null, null, null, null, null, false, false))).Take(Options);
+				: Ordered(Filtered(await access.ReachAsync(companyId, userId, cancellationToken), new StockQuery(search, null, null, null, null, null, false, false))).Take(Options);
 			var found = await rows.ToListAsync(cancellationToken);
 			return found.Select(r => new VendorOrderItemDto
 			{

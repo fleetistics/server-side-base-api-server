@@ -15,25 +15,25 @@ namespace api_server.Inventory
 		[ProducesResponseType(typeof(CheckoutPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetCheckouts([FromQuery] string? status, [FromQuery] int? person, [FromQuery] string? branch, [FromQuery] string? search,
 			[FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await checkouts.ListAsync(CompanyId, new CheckoutQuery(status, person, branch, search), Math.Clamp(page, 1, 1_000_000), cancellationToken));
+			Ok(await checkouts.ListAsync(CompanyId, UserId, new CheckoutQuery(status, person, branch, search), Math.Clamp(page, 1, 1_000_000), cancellationToken));
 
 		[HttpGet("/api/inventory/checkouts/summary")]
 		[ProducesResponseType(typeof(CheckoutSummaryDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetCheckoutSummary(CancellationToken cancellationToken) => Ok(await checkouts.SummaryAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetCheckoutSummary(CancellationToken cancellationToken) => Ok(await checkouts.SummaryAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/inventory/checkouts/people")]
 		[ProducesResponseType(typeof(List<CheckoutPersonDto>), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetCheckoutPeople(CancellationToken cancellationToken) => Ok(await checkouts.PeopleAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetCheckoutPeople(CancellationToken cancellationToken) => Ok(await checkouts.PeopleAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/inventory/checkouts/items")]
 		[ProducesResponseType(typeof(List<CheckoutItemOptionDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetCheckoutItems([FromQuery] string? search, CancellationToken cancellationToken) =>
-			Ok(await stock.CheckoutItemsAsync(CompanyId, search, cancellationToken));
+			Ok(await stock.CheckoutItemsAsync(CompanyId, UserId, search, cancellationToken));
 
 		[HttpGet("/api/inventory/checkouts/{id:int}")]
 		[ProducesResponseType(typeof(CheckoutDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-		public async Task<IActionResult> GetCheckout([FromRoute] int id, CancellationToken cancellationToken) => Respond(await checkouts.GetAsync(CompanyId, id, cancellationToken));
+		public async Task<IActionResult> GetCheckout([FromRoute] int id, CancellationToken cancellationToken) => Respond(await checkouts.GetAsync(CompanyId, UserId, id, cancellationToken));
 
 		/// <summary>Needs an <c>Idempotency-Key</c> header.</summary>
 		[Idempotent]
@@ -50,7 +50,7 @@ namespace api_server.Inventory
 		[HttpPost("/api/inventory/checkouts/remind-due")]
 		[ProducesResponseType(typeof(CheckoutRemindResultDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> RemindDueCheckouts(CancellationToken cancellationToken) =>
-			Ok(await reminders.RemindDueAsync(CompanyId, PortalAddress.Of(HttpContext), cancellationToken));
+			Ok(await reminders.RemindDueAsync(CompanyId, UserId, PortalAddress.Of(HttpContext), cancellationToken));
 
 		/// <summary>Reminds the person of this check-out now. Needs an <c>Idempotency-Key</c> header.</summary>
 		[Idempotent]
@@ -72,7 +72,7 @@ namespace api_server.Inventory
 
 		private async Task<IActionResult> CheckoutAsync(StockResult<bool> result, int id, CancellationToken cancellationToken) =>
 			result.Outcome == StockOutcome.Done
-				? Respond(await checkouts.GetAsync(CompanyId, id, cancellationToken))
+				? Respond(await checkouts.GetAsync(CompanyId, UserId, id, cancellationToken))
 				: Failure(result.Outcome, result.Errors, result.Message);
 
 		[HttpPost("/api/inventory/checkouts/{id:int}/return")]

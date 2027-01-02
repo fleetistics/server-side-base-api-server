@@ -20,39 +20,41 @@ namespace api_server.Inventory
 
 	public interface IStockService
 	{
-		Task<StockPageDto> ListAsync(int companyId, StockQuery query, int page, CancellationToken cancellationToken);
-		Task<StockSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
+		Task<StockPageDto> ListAsync(int companyId, int userId, StockQuery query, int page, CancellationToken cancellationToken);
+		Task<StockSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
 		/// <summary>Every item that is not archived, by name.</summary>
-		Task<List<StockRowDto>> CurrentAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<StockRowDto>> CurrentAsync(int companyId, int userId, CancellationToken cancellationToken);
 		/// <summary>The items that need attention, by name: exactly those of the list's "attention" filter.</summary>
-		Task<List<StockReorderItem>> ReorderAsync(int companyId, CancellationToken cancellationToken);
-		Task<byte[]> ExportAsync(int companyId, StockQuery query, CancellationToken cancellationToken);
-		Task<StockResult<StockItemDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<List<StockReorderItem>> ReorderAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<byte[]> ExportAsync(int companyId, int userId, StockQuery query, CancellationToken cancellationToken);
+		Task<StockResult<StockItemDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<StockResult<CreateStockItemResultDto>> CreateAsync(int companyId, int userId, CreateStockItemDto request, CancellationToken cancellationToken);
 		Task<StockResult<StockItemDto>> UpdateAsync(int companyId, int userId, int id, UpdateStockItemDto request, CancellationToken cancellationToken);
-		Task<StockResult<StockItemDto>> ArchiveAsync(int companyId, int id, int version, bool archive, CancellationToken cancellationToken);
+		Task<StockResult<StockItemDto>> ArchiveAsync(int companyId, int userId, int id, int version, bool archive, CancellationToken cancellationToken);
 		Task<StockResult<AdjustStockResultDto>> AdjustAsync(int companyId, int userId, int id, AdjustStockDto request, CancellationToken cancellationToken);
 		/// <summary>The movements of one item, or with no item the adjustments log of the company.</summary>
-		Task<StockResult<StockMovementPageDto>> MovementsAsync(int companyId, int? itemId, int page, CancellationToken cancellationToken);
+		Task<StockResult<StockMovementPageDto>> MovementsAsync(int companyId, int userId, int? itemId, int page, CancellationToken cancellationToken);
 		Task<List<StockProductOptionDto>> ProductsAsync(int companyId, string? search, CancellationToken cancellationToken);
 		Task<List<StockVendorOptionDto>> VendorsAsync(int companyId, int userId, string? search, CancellationToken cancellationToken);
 		Task<List<StockLocationDto>> LocationsAsync(int companyId, CancellationToken cancellationToken);
 		/// <summary>Adds a location, or renames the one with <paramref name="id"/>.</summary>
 		Task<StockResult<StockLocationDto>> SaveLocationAsync(int companyId, int? id, SaveStockLocationDto request, CancellationToken cancellationToken);
 		/// <summary>The not archived items per status, and those with the highest value.</summary>
-		Task<(Dictionary<short, int> Statuses, List<StockRowDto> HighestValue)> BreakdownAsync(int companyId, int top, CancellationToken cancellationToken);
-		Task<StockFleetAssetPageDto> FleetAssetsAsync(int companyId, string? search, int page, CancellationToken cancellationToken);
+		Task<(Dictionary<short, int> Statuses, List<StockRowDto> HighestValue)> BreakdownAsync(int companyId, int userId, int top, CancellationToken cancellationToken);
+		Task<StockFleetAssetPageDto> FleetAssetsAsync(int companyId, int userId, string? search, int page, CancellationToken cancellationToken);
+		/// <summary>Whether every one of the items is of the caller's level.</summary>
+		Task<bool> SeesItemsAsync(int companyId, int userId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken);
 		/// <summary>The company's items with these ids, archived ones included.</summary>
 		Task<Dictionary<int, StockItemInfo>> ItemsAsync(int companyId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken);
 		/// <summary>The first items that can be checked out: not archived and not a service.</summary>
-		Task<List<CheckoutItemOptionDto>> CheckoutItemsAsync(int companyId, string? search, CancellationToken cancellationToken);
+		Task<List<CheckoutItemOptionDto>> CheckoutItemsAsync(int companyId, int userId, string? search, CancellationToken cancellationToken);
 		/// <summary>With ids: exactly those items, archived ones included. Without: the first ones that can be ordered, services among them.</summary>
-		Task<List<VendorOrderItemDto>> OrderItemsAsync(int companyId, IReadOnlyCollection<int>? ids, string? search, CancellationToken cancellationToken);
+		Task<List<VendorOrderItemDto>> OrderItemsAsync(int companyId, int userId, IReadOnlyCollection<int>? ids, string? search, CancellationToken cancellationToken);
 		/// <summary>The name of a vendor the user can choose, or null.</summary>
 		Task<string?> VendorNameAsync(int companyId, int userId, int vendorId, CancellationToken cancellationToken);
 	}
 
-	public sealed partial class StockService(IRepository repository, IStockMovementService movements, IOrgAssetsService orgAssets, TimeProvider time) : IStockService
+	public sealed partial class StockService(IRepository repository, IStockMovementService movements, IOrgAssetsService orgAssets, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IStockService
 	{
 		public const int PageSize = 50;
 		private const int MovementPageSize = 20;
@@ -74,11 +76,15 @@ namespace api_server.Inventory
 			public bool HasPicture { get; set; }
 		}
 
-		/// <summary>Every item of the company; a linked one takes name, part number and description from its product.</summary>
-		private IQueryable<Row> Rows(int companyId)
+		/// <summary>The stored items of the caller's level.</summary>
+		private IQueryable<StockItem> Items(api_server.OrgAccess.OrgReach reach) =>
+			access.OnUnits(reach, repository.GetQueryable<StockItem>(i => i.CompanyId == reach.CompanyId), i => i.OrgUnitId).AsNoTracking();
+
+		/// <summary>Every item of the company, or with a reach only those of the caller's level; a linked one takes name, part number and description from its product.</summary>
+		private IQueryable<Row> Rows(int companyId, api_server.OrgAccess.OrgReach? reach = null)
 		{
 			var files = repository.GetQueryable<StockItemFile>(f => f.CompanyId == companyId && f.KindId == StockItemFileKind.Picture);
-			return from i in repository.GetQueryable<StockItem>(i => i.CompanyId == companyId).AsNoTracking()
+			return from i in (reach == null ? repository.GetQueryable<StockItem>(i => i.CompanyId == companyId).AsNoTracking() : Items(reach))
 				join p in repository.GetQueryable<Product>(p => p.SellerCompanyId == companyId) on i.ProductId equals (int?)p.Id into products
 				from p in products.DefaultIfEmpty()
 				join l in repository.GetQueryable<StockLocation>(l => l.CompanyId == companyId) on i.LocationId equals (int?)l.Id into locations
@@ -116,9 +122,9 @@ namespace api_server.Inventory
 
 		private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-		private IQueryable<Row> Filtered(int companyId, StockQuery query)
+		private IQueryable<Row> Filtered(api_server.OrgAccess.OrgReach reach, StockQuery query)
 		{
-			var rows = Rows(companyId);
+			var rows = Rows(reach.CompanyId, reach);
 			rows = query.Archived ? rows.Where(r => r.Item.ArchivedDate != null) : rows.Where(r => r.Item.ArchivedDate == null);
 			if (Clean(query.Search) is { } search)
 			{
@@ -144,25 +150,27 @@ namespace api_server.Inventory
 			StatusId = r.Item.StatusId, StateId = r.Item.StateId, NeedsAttention = NeedsAttention(r.Item), IsArchived = r.Item.ArchivedDate != null, HasPicture = r.HasPicture,
 		};
 
-		public async Task<StockPageDto> ListAsync(int companyId, StockQuery query, int page, CancellationToken cancellationToken)
+		public async Task<StockPageDto> ListAsync(int companyId, int userId, StockQuery query, int page, CancellationToken cancellationToken)
 		{
-			var rows = Filtered(companyId, query);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var rows = Filtered(reach, query);
 			var total = await rows.CountAsync(cancellationToken);
 			var items = await Ordered(rows).Skip((page - 1) * PageSize).Take(PageSize).ToListAsync(cancellationToken);
 			return new StockPageDto
 			{
 				Items = items.Select(ToRow).ToList(),
 				Total = total,
-				All = await repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.ArchivedDate == null).CountAsync(cancellationToken),
+				All = await Items(reach).Where(i => i.ArchivedDate == null).CountAsync(cancellationToken),
 			};
 		}
 
-		public async Task<List<StockRowDto>> CurrentAsync(int companyId, CancellationToken cancellationToken) =>
-			(await Ordered(Filtered(companyId, new StockQuery(null, null, null, null, null, null, false, false))).ToListAsync(cancellationToken)).Select(ToRow).ToList();
+		public async Task<List<StockRowDto>> CurrentAsync(int companyId, int userId, CancellationToken cancellationToken) =>
+			(await Ordered(Filtered(await access.ReachAsync(companyId, userId, cancellationToken), new StockQuery(null, null, null, null, null, null, false, false))).ToListAsync(cancellationToken)).Select(ToRow).ToList();
 
-		public async Task<List<StockReorderItem>> ReorderAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<List<StockReorderItem>> ReorderAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var rows = await Ordered(Attention(Rows(companyId))).ToListAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var rows = await Ordered(Attention(Rows(companyId, reach))).ToListAsync(cancellationToken);
 			var vendorIds = rows.Where(r => r.Item.VendorCompanyId != null).Select(r => r.Item.VendorCompanyId!.Value).Distinct().ToList();
 			var vendors = await repository.GetQueryable<Company>(c => vendorIds.Contains(c.Id)).AsNoTracking().Select(c => new { c.Id, c.Name }).ToListAsync(cancellationToken);
 			var names = vendors.ToDictionary(c => c.Id, c => (string?)c.Name);
@@ -171,24 +179,26 @@ namespace api_server.Inventory
 				r.Item.ReorderPoint, onOrder.GetValueOrDefault(r.Item.Id), r.Item.MinOrder, r.Item.UnitCost, r.Item.StatusId == StockItemStatus.OnBackorder)).ToList();
 		}
 
-		public async Task<StockSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<StockSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var items = repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.ArchivedDate == null).AsNoTracking();
-			var current = Rows(companyId).Where(r => r.Item.ArchivedDate == null);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var items = Items(reach).Where(i => i.ArchivedDate == null);
+			var current = Rows(companyId, reach).Where(r => r.Item.ArchivedDate == null);
 			return new StockSummaryDto
 			{
 				Items = await items.CountAsync(cancellationToken),
 				UnitsOnHand = await Shown(current, "on-hand").SumAsync(r => (long)(r.Item.Quantity ?? 0), cancellationToken),
 				InventoryValue = await Shown(current, "valued").SumAsync(r => (r.Item.Quantity ?? 0) * r.Item.UnitCost, cancellationToken),
-				NeedsAttention = await Attention(Rows(companyId)).CountAsync(cancellationToken),
+				NeedsAttention = await Attention(Rows(companyId, reach)).CountAsync(cancellationToken),
 			};
 		}
 
-		public async Task<(Dictionary<short, int> Statuses, List<StockRowDto> HighestValue)> BreakdownAsync(int companyId, int top, CancellationToken cancellationToken)
+		public async Task<(Dictionary<short, int> Statuses, List<StockRowDto> HighestValue)> BreakdownAsync(int companyId, int userId, int top, CancellationToken cancellationToken)
 		{
-			var statuses = await repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.ArchivedDate == null).AsNoTracking()
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var statuses = await Items(reach).Where(i => i.ArchivedDate == null)
 				.GroupBy(i => i.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
-			var highest = await Rows(companyId).Where(r => r.Item.ArchivedDate == null && r.Item.Quantity > 0 && r.Item.UnitCost > 0)
+			var highest = await Rows(companyId, reach).Where(r => r.Item.ArchivedDate == null && r.Item.Quantity > 0 && r.Item.UnitCost > 0)
 				.OrderByDescending(r => r.Item.Quantity * r.Item.UnitCost).ThenBy(r => r.Item.Id).Take(top).ToListAsync(cancellationToken);
 			return (statuses, highest.Select(ToRow).ToList());
 		}
@@ -204,9 +214,10 @@ namespace api_server.Inventory
 			return s.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
 		}
 
-		public async Task<byte[]> ExportAsync(int companyId, StockQuery query, CancellationToken cancellationToken)
+		public async Task<byte[]> ExportAsync(int companyId, int userId, StockQuery query, CancellationToken cancellationToken)
 		{
-			var rows = await Ordered(Filtered(companyId, query)).ToListAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var rows = await Ordered(Filtered(reach, query)).ToListAsync(cancellationToken);
 			var csv = new StringBuilder("Name,Type,Description,Part Number,Cost,Quantity,Value,Location,Branch,Status,State\r\n");
 			foreach (var r in rows.Select(ToRow))
 			{
@@ -221,9 +232,10 @@ namespace api_server.Inventory
 			return [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(csv.ToString())];
 		}
 
-		public async Task<StockResult<StockItemDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<StockResult<StockItemDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var row = await Rows(companyId).Where(r => r.Item.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var row = await Rows(companyId, reach).Where(r => r.Item.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return StockOutcome.StockItemNotFound;
 			var item = row.Item;
 			var vendor = item.VendorCompanyId == null ? null
@@ -263,6 +275,8 @@ namespace api_server.Inventory
 			if (d.BundleQuantity is < 0 or > StockLimits.Count) Bad("BundleQuantity", $"Enter a number from 0 to {StockLimits.Count:N0}.");
 			if (d.LocationId is { } location && !await repository.GetQueryable<StockLocation>(l => l.CompanyId == companyId && l.Id == location).AnyAsync(cancellationToken))
 				Bad("LocationId", "Choose a location of your company.");
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			if (!reach.IsAll && !reach.SeesUnit(d.OrgUnitId)) Bad("OrgUnitId", "Choose a branch or department of your level.");
 			// A branch that is not changed may stay, inactive or not.
 			if (d.OrgUnitId is { } unit && unit != currentUnit && await orgAssets.CheckBranchAsync(companyId, unit, true, cancellationToken) != BranchCheck.Ok)
 				Bad("OrgUnitId", "Choose an active branch of your company.");
@@ -374,7 +388,7 @@ namespace api_server.Inventory
 			var result = await StockTransactions.RunAsync<StockResult<StockItemDto>>(repository, async () =>
 			{
 				var item = await LockItemAsync(companyId, id, cancellationToken);
-				if (item == null) return (StockOutcome.StockItemNotFound, false);
+				if (item == null || !(await access.ReachAsync(companyId, userId, cancellationToken)).SeesUnit(item.OrgUnitId)) return (StockOutcome.StockItemNotFound, false);
 				if (item.Version != request.Version) return (StockOutcome.ItemChanged, false);
 				var own = item.ProductId == null;
 				var errors = await CheckAsync(companyId, userId, request, own, item.VendorCompanyId, item.OrgUnitId, cancellationToken);
@@ -400,15 +414,15 @@ namespace api_server.Inventory
 				await repository.SaveAsync(cancellationToken);
 				return (StockOutcome.Done, true);
 			}, cancellationToken);
-			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : result;
+			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 		}
 
-		public async Task<StockResult<StockItemDto>> ArchiveAsync(int companyId, int id, int version, bool archive, CancellationToken cancellationToken)
+		public async Task<StockResult<StockItemDto>> ArchiveAsync(int companyId, int userId, int id, int version, bool archive, CancellationToken cancellationToken)
 		{
 			var result = await StockTransactions.RunAsync<StockResult<StockItemDto>>(repository, async () =>
 			{
 				var item = await LockItemAsync(companyId, id, cancellationToken);
-				if (item == null) return (StockOutcome.StockItemNotFound, false);
+				if (item == null || !(await access.ReachAsync(companyId, userId, cancellationToken)).SeesUnit(item.OrgUnitId)) return (StockOutcome.StockItemNotFound, false);
 				if (item.Version != version) return (StockOutcome.ItemChanged, false);
 				if (archive == (item.ArchivedDate != null)) return (StockOutcome.Done, false);
 				if (archive && await CheckoutStock.UnitsOutAsync(repository, companyId, id, cancellationToken) is > 0 and var units)
@@ -421,7 +435,7 @@ namespace api_server.Inventory
 				await repository.SaveAsync(cancellationToken);
 				return (StockOutcome.Done, true);
 			}, cancellationToken);
-			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : result;
+			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 		}
 
 		public async Task<StockResult<AdjustStockResultDto>> AdjustAsync(int companyId, int userId, int id, AdjustStockDto request, CancellationToken cancellationToken)
@@ -434,6 +448,7 @@ namespace api_server.Inventory
 
 			return await StockTransactions.RunAsync<StockResult<AdjustStockResultDto>>(repository, async () =>
 			{
+				if (!await SeesItemsAsync(companyId, userId, [id], cancellationToken)) return (StockOutcome.StockItemNotFound, false);
 				var moved = await movements.MoveAsync(companyId, userId, [new StockMove(id, change, request.TypeId, "Adjustment", Note: note)], cancellationToken);
 				return moved.Outcome switch
 				{
@@ -445,12 +460,18 @@ namespace api_server.Inventory
 			}, cancellationToken);
 		}
 
-		public async Task<StockResult<StockMovementPageDto>> MovementsAsync(int companyId, int? itemId, int page, CancellationToken cancellationToken)
+		public async Task<StockResult<StockMovementPageDto>> MovementsAsync(int companyId, int userId, int? itemId, int page, CancellationToken cancellationToken)
 		{
-			if (itemId is { } wanted && !await repository.GetQueryable<StockItem>(i => i.CompanyId == companyId && i.Id == wanted).AnyAsync(cancellationToken))
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			if (itemId is { } wanted && !await Items(reach).Where(i => i.Id == wanted).AnyAsync(cancellationToken))
 				return StockOutcome.StockItemNotFound;
 			var movementsOf = repository.GetQueryable<StockMovement>(m => m.CompanyId == companyId).AsNoTracking();
 			movementsOf = itemId is { } one ? movementsOf.Where(m => m.ItemId == one) : movementsOf.Where(m => m.TypeId != StockMovementType.Opening && m.TypeId <= StockMovementType.Slippage);
+			if (!reach.IsAll)
+			{
+				var seen = Items(reach).Select(i => i.Id);
+				movementsOf = movementsOf.Where(m => seen.Contains(m.ItemId));
+			}
 			var total = await movementsOf.CountAsync(cancellationToken);
 			var rows = await (from m in movementsOf
 							  join i in repository.GetQueryable<StockItem>(i => i.CompanyId == companyId) on m.ItemId equals i.Id
@@ -533,9 +554,10 @@ namespace api_server.Inventory
 			}, cancellationToken);
 		}
 
-		public async Task<StockFleetAssetPageDto> FleetAssetsAsync(int companyId, string? search, int page, CancellationToken cancellationToken)
+		public async Task<StockFleetAssetPageDto> FleetAssetsAsync(int companyId, int userId, string? search, int page, CancellationToken cancellationToken)
 		{
-			var assets = repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking();
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var assets = access.Vehicles(reach, repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold)).AsNoTracking();
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);

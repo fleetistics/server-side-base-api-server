@@ -46,6 +46,14 @@ namespace api_server.BillingManagement
 		/// </summary>
 		public static Address Read(string text)
 		{
+			var read = Parse(text);
+			// "Washington 20001" is the district, not the state: its ZIP codes start with 200 or 202 to 205 (201 is Virginia).
+			var district = read.Zip is { Length: >= 3 } zip && zip[..3] is "200" or "202" or "203" or "204" or "205";
+			return district && read.State is null or "WA" ? read with { State = "DC" } : read;
+		}
+
+		private static Address Parse(string text)
+		{
 			var rest = text.Trim();
 			string? zip = null;
 			var match = ZipAtEnd().Match(rest);

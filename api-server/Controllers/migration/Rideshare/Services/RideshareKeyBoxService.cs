@@ -33,7 +33,7 @@ namespace api_server.Rideshare
 		Task<RideshareKeyResult<bool>> SaveBreakdownAsync(int companyId, int userId, RideshareBreakdownSaveDto request, CancellationToken cancellationToken);
 	}
 
-	public sealed class RideshareKeyBoxService(IRepository repository, ICompanySettingsService settings, TimeProvider time) : IRideshareKeyBoxService
+	public sealed class RideshareKeyBoxService(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IRideshareKeyBoxService
 	{
 		private const string PagePath = "rideshare/index";
 		private static readonly string[] ManagerRoles = ["Administrator", "Fleet Manager"];
@@ -59,7 +59,8 @@ namespace api_server.Rideshare
 		{
 			if (!await CanManageAsync(companyId, userId, cancellationToken)) return Forbidden<RideshareKeyBoxListDto>();
 			var now = time.GetUtcNow().UtcDateTime;
-			var boxes = await Boxes(companyId).AsNoTracking().OrderBy(b => b.SerialKey)
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var boxes = await Seen(reach).AsNoTracking().OrderBy(b => b.SerialKey)
 				.Select(b => new { b.Id, b.Serial, b.CompanyAssetId, b.LatestUpdate }).ToListAsync(cancellationToken);
 			var assetIds = boxes.Where(b => b.CompanyAssetId != null).Select(b => b.CompanyAssetId!.Value).ToList();
 			var assets = await RideshareCommon.Assets(repository, companyId).Where(a => assetIds.Contains(a.Id)).Select(a => new { a.Id, a.AssetCode, a.Year, a.Make, a.Model })
@@ -92,7 +93,7 @@ namespace api_server.Rideshare
 		public async Task<RideshareKeyResult<RideshareKeyBoxCodeDto>> CodeAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
 			if (!await CanManageAsync(companyId, userId, cancellationToken)) return Forbidden<RideshareKeyBoxCodeDto>();
-			var code = await Boxes(companyId).AsNoTracking().Where(b => b.Id == id).Select(b => b.Code).SingleOrDefaultAsync(cancellationToken);
+			var code = await Seen(await access.ReachAsync(companyId, userId, cancellationToken)).AsNoTracking().Where(b => b.Id == id).Select(b => b.Code).SingleOrDefaultAsync(cancellationToken);
 			return code == null ? NotFound<RideshareKeyBoxCodeDto>() : new(new RideshareKeyBoxCodeDto { Code = code });
 		}
 
@@ -110,17 +111,20 @@ namespace api_server.Rideshare
 			return await OnCompanyLockAsync<bool>(companyId, async () =>
 			{
 				if (!await CanManageAsync(companyId, userId, cancellationToken)) return Forbidden<bool>();
+				var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 				var target = request.CompanyAssetId;
+				// A box without a vehicle has no place in the organization: a limited person could not see it any more.
+				if (!reach.IsAll && target == null) return Invalid(new Dictionary<string, string[]> { ["CompanyAssetId"] = ["Choose a vehicle of your level."] });
 				RideshareKeyBox? box = null;
 				if (id != null)
 				{
-					box = await Boxes(companyId).AsTracking().SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
+					box = await Seen(reach).AsTracking().SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
 					if (box == null) return NotFound<bool>();
 					if (WorkOrderRules.Version(box.LatestUpdate) != request.Version) return Changed<bool>("Someone else changed this key box.");
 				}
 				// A box does not newly go onto a sold asset; one that is already there can still be edited.
 				var stays = box != null && box.CompanyAssetId == target;
-				if (target != null && !await RideshareCommon.Assets(repository, companyId).AnyAsync(a => a.Id == target && (stays || a.StatusId != AssetStatus.Sold), cancellationToken))
+				if (target != null && !await access.Vehicles(reach, RideshareCommon.Assets(repository, companyId)).AnyAsync(a => a.Id == target && (stays || a.StatusId != AssetStatus.Sold), cancellationToken))
 					return new(Status: StatusCodes.Status404NotFound, Code: "AssetNotFound", Detail: "There is no such asset.");
 				var key = serial.ToUpperInvariant();
 				if (await Boxes(companyId).AnyAsync(b => b.SerialKey == key && b.Id != (id ?? 0), cancellationToken))
@@ -167,7 +171,7 @@ namespace api_server.Rideshare
 			return await OnCompanyLockAsync<bool>(companyId, async () =>
 			{
 				if (!await CanManageAsync(companyId, userId, cancellationToken)) return Forbidden<bool>();
-				var box = await Boxes(companyId).AsTracking().SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
+				var box = await Seen(await access.ReachAsync(companyId, userId, cancellationToken)).AsTracking().SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
 				if (box == null) return NotFound<bool>();
 				if (WorkOrderRules.Version(box.LatestUpdate) != version) return Changed<bool>("Someone else changed this key box.");
 				var now = time.GetUtcNow().UtcDateTime;
@@ -239,6 +243,15 @@ namespace api_server.Rideshare
 				await repository.SaveAsync(cancellationToken);
 				return new(true);
 			}, cancellationToken);
+		}
+
+		/// <summary>The boxes on the vehicles the caller sees.</summary>
+		private IQueryable<RideshareKeyBox> Seen(api_server.OrgAccess.OrgReach reach)
+		{
+			var boxes = Boxes(reach.CompanyId);
+			if (reach.IsAll) return boxes;
+			var vehicles = access.VehicleIds(reach);
+			return boxes.Where(b => b.CompanyAssetId != null && vehicles.Contains(b.CompanyAssetId.Value));
 		}
 
 		private IQueryable<RideshareKeyBox> Boxes(int companyId) => repository.GetQueryable<RideshareKeyBox>(b => b.CompanyId == companyId && b.RemovedDate == null);

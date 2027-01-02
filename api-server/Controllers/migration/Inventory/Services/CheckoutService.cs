@@ -15,16 +15,16 @@ namespace api_server.Inventory
 
 	public interface ICheckoutService
 	{
-		Task<CheckoutPageDto> ListAsync(int companyId, CheckoutQuery query, int page, CancellationToken cancellationToken);
-		Task<CheckoutSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
-		Task<StockResult<CheckoutDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<CheckoutPageDto> ListAsync(int companyId, int userId, CheckoutQuery query, int page, CancellationToken cancellationToken);
+		Task<CheckoutSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<StockResult<CheckoutDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<StockResult<CreateCheckoutResultDto>> CreateAsync(int companyId, int userId, CreateCheckoutDto request, CancellationToken cancellationToken, string? portalUrl = null);
 		Task<StockResult<CheckoutDto>> ReturnAsync(int companyId, int userId, int id, ReturnCheckoutDto request, CancellationToken cancellationToken);
 		/// <summary>The members of the company, and those who left and still have a check-out on record.</summary>
-		Task<List<CheckoutPersonDto>> PeopleAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<CheckoutPersonDto>> PeopleAsync(int companyId, int userId, CancellationToken cancellationToken);
 	}
 
-	public sealed class CheckoutService(IRepository repository, IStockService stock, IStockMovementService movements, ICompanySettingsService settings, TimeProvider time) : ICheckoutService
+	public sealed class CheckoutService(IRepository repository, IStockService stock, IStockMovementService movements, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : ICheckoutService
 	{
 		public const int PageSize = 50;
 		private const string Source = "Check-out";
@@ -43,14 +43,15 @@ namespace api_server.Inventory
 		private async Task<DateOnly> TodayAsync(int companyId, CancellationToken cancellationToken) =>
 			CompanyToday.In(await settings.GetTimeZoneIdAsync(companyId, cancellationToken), time.GetUtcNow(), out _);
 
-		private IQueryable<StockCheckout> Checkouts(int companyId) => repository.GetQueryable<StockCheckout>(c => c.CompanyId == companyId).AsNoTracking();
+		private IQueryable<StockCheckout> Checkouts(api_server.OrgAccess.OrgReach reach) => CheckoutStock.Seen(repository, access, reach).AsNoTracking();
 
 		/// <summary>The branch of a check-out is the one its item or kit has now.</summary>
-		private IQueryable<Row> Rows(int companyId)
+		private IQueryable<Row> Rows(api_server.OrgAccess.OrgReach reach)
 		{
+			var companyId = reach.CompanyId;
 			var parts = repository.GetQueryable<StockCheckoutPart>();
 			var pictures = repository.GetQueryable<StockItemFile>(f => f.CompanyId == companyId && f.KindId == StockItemFileKind.Picture);
-			return from c in Checkouts(companyId)
+			return from c in Checkouts(reach)
 				join i in repository.GetQueryable<StockItem>(i => i.CompanyId == companyId) on c.ItemId equals (int?)i.Id into items
 				from i in items.DefaultIfEmpty()
 				join a in repository.GetQueryable<StockAssembly>(a => a.CompanyId == companyId) on c.AssemblyId equals (int?)a.Id into assemblies
@@ -66,6 +67,12 @@ namespace api_server.Inventory
 					PartCount = parts.Count(p => p.CheckoutId == c.Id),
 					UnitsPerOne = parts.Where(p => p.CheckoutId == c.Id).Sum(p => p.Quantity),
 				};
+		}
+
+		private async Task<List<TrainingMember>> SeenMembersAsync(api_server.OrgAccess.OrgReach reach, IEnumerable<TrainingMember> members, CancellationToken cancellationToken)
+		{
+			var persons = (await access.PersonIds(reach).ToListAsync(cancellationToken)).ToHashSet();
+			return members.Where(m => m.UserId == reach.UserId || persons.Contains(m.UserId)).ToList();
 		}
 
 		private async Task<Dictionary<int, TrainingMember>> MembersAsync(int companyId, CancellationToken cancellationToken) =>
@@ -103,11 +110,12 @@ namespace api_server.Inventory
 
 		private static string Like(string value) => "%" + value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
-		public async Task<CheckoutPageDto> ListAsync(int companyId, CheckoutQuery query, int page, CancellationToken cancellationToken)
+		public async Task<CheckoutPageDto> ListAsync(int companyId, int userId, CheckoutQuery query, int page, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var today = await TodayAsync(companyId, cancellationToken);
-			var rows = Rows(companyId);
-			var dueSoon = DueSoon(Checkouts(companyId), today).Select(c => c.Id);
+			var rows = Rows(reach);
+			var dueSoon = DueSoon(Checkouts(reach), today).Select(c => c.Id);
 			rows = query.Status switch
 			{
 				"due-soon" => rows.Where(r => dueSoon.Contains(r.Checkout.Id)),
@@ -137,7 +145,7 @@ namespace api_server.Inventory
 			{
 				Items = found.Select(r => ToDto(r, members, reminders)).ToList(),
 				Total = total,
-				All = await Checkouts(companyId).CountAsync(cancellationToken),
+				All = await Checkouts(reach).CountAsync(cancellationToken),
 				Today = today,
 			};
 		}
@@ -149,24 +157,26 @@ namespace api_server.Inventory
 			return checkouts.Where(c => c.ReturnedDate == null && c.DueDate >= today && c.DueDate <= last);
 		}
 
-		public async Task<CheckoutSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<CheckoutSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var today = await TodayAsync(companyId, cancellationToken);
-			var open = Checkouts(companyId).Where(c => c.ReturnedDate == null);
+			var open = Checkouts(reach).Where(c => c.ReturnedDate == null);
 			return new CheckoutSummaryDto
 			{
 				Active = await open.CountAsync(cancellationToken),
 				UnitsOut = await (from c in open
 								  join p in repository.GetQueryable<StockCheckoutPart>() on c.Id equals p.CheckoutId
 								  select (long)p.Quantity * c.Quantity).SumAsync(cancellationToken),
-				DueSoon = await DueSoon(Checkouts(companyId), today).CountAsync(cancellationToken),
+				DueSoon = await DueSoon(Checkouts(reach), today).CountAsync(cancellationToken),
 				Overdue = await open.CountAsync(c => c.DueDate < today, cancellationToken),
 			};
 		}
 
-		public async Task<StockResult<CheckoutDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<StockResult<CheckoutDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var row = await Rows(companyId).Where(r => r.Checkout.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var row = await Rows(reach).Where(r => r.Checkout.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return StockOutcome.CheckoutNotFound;
 			var c = row.Checkout;
 			var parts = await repository.GetQueryable<StockCheckoutPart>(p => p.CheckoutId == id).AsNoTracking().ToListAsync(cancellationToken);
@@ -208,7 +218,8 @@ namespace api_server.Inventory
 			if (assetJob?.Length > CheckoutLimits.AssetJob) Bad("AssetJob", $"At most {CheckoutLimits.AssetJob} characters.");
 			if (note?.Length > CheckoutLimits.Note) Bad("Note", $"At most {CheckoutLimits.Note} characters.");
 			var person = (await MembersAsync(companyId, cancellationToken)).GetValueOrDefault(request.PersonUserId);
-			if (person == null) Bad("PersonUserId", "Choose an active member of your company.");
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			if (person == null || !await access.SeesPersonAsync(reach, person.UserId, cancellationToken)) Bad("PersonUserId", "Choose an active member of your company.");
 			if (request.Reminder is { } wanted && !CheckoutReminderLimits.DaysBefore.Contains(wanted.DaysBefore)) Bad("Reminder.DaysBefore", "Choose 1, 2, 3 or 7 days.");
 			if (errors.Count > 0) return new(StockOutcome.Invalid, Errors: errors);
 
@@ -230,6 +241,9 @@ namespace api_server.Inventory
 				if (parts.Any(p => (long)p.Quantity * request.Quantity > CheckoutLimits.PartUnits))
 					return (StockResult<CreateCheckoutResultDto>.Field("Quantity", $"At most {CheckoutLimits.PartUnits:N0} units of an item at a time."), false);
 				// Before the rows that refer to the items: they would otherwise hold a share of the rows that the movement needs alone.
+				// A kit of the caller's level, or else the item itself, must be theirs to hand out.
+				if (kit != null ? !reach.SeesUnit(kit.OrgUnitId) : !await stock.SeesItemsAsync(companyId, userId, [request.ItemId!.Value], cancellationToken))
+					return (kit != null ? StockOutcome.AssemblyNotFound : StockOutcome.StockItemNotFound, false);
 				var locked = await CheckoutStock.LockItemsAsync(repository, companyId, parts.Select(p => p.ItemId), cancellationToken);
 				if (locked.Count != parts.Count) return (StockOutcome.StockItemNotFound, false);
 				var items = await stock.ItemsAsync(companyId, locked, cancellationToken);
@@ -287,7 +301,8 @@ namespace api_server.Inventory
 					SELECT "Id" AS "Value" FROM stock_checkout WHERE "Id" = {id} AND "CompanyId" = {companyId} FOR UPDATE
 					""").ToListAsync(cancellationToken);
 				var checkout = await repository.GetQueryable<StockCheckout>(c => c.Id == id && c.CompanyId == companyId).SingleOrDefaultAsync(cancellationToken);
-				if (checkout == null) return (StockOutcome.CheckoutNotFound, false);
+				if (checkout == null || !await CheckoutStock.Seen(repository, access, await access.ReachAsync(companyId, userId, cancellationToken)).AnyAsync(c => c.Id == id, cancellationToken))
+					return (StockOutcome.CheckoutNotFound, false);
 				if (checkout.ReturnedDate != null) return (StockOutcome.AlreadyReturned, false);
 				if (date < checkout.OutDate || date > today) return (StockResult<CheckoutDto>.Field("Date", "From the day it went out to today."), false);
 
@@ -313,14 +328,21 @@ namespace api_server.Inventory
 				await repository.SaveAsync(cancellationToken);
 				return (StockOutcome.Done, true);
 			}, cancellationToken);
-			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : result;
+			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 		}
 
-		public async Task<List<CheckoutPersonDto>> PeopleAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<List<CheckoutPersonDto>> PeopleAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var members = await MembersAsync(companyId, cancellationToken);
-			var recorded = await Checkouts(companyId).GroupBy(c => c.PersonUserId).Select(g => new { UserId = g.Key, Name = g.Max(c => c.PersonName)! }).ToListAsync(cancellationToken);
-			return members.Values.Select(m => new CheckoutPersonDto { UserId = m.UserId, Name = m.Name, Role = m.Role })
+			var recorded = await Checkouts(reach).GroupBy(c => c.PersonUserId).Select(g => new { UserId = g.Key, Name = g.Max(c => c.PersonName)! }).ToListAsync(cancellationToken);
+			if (!reach.IsAll)
+			{
+				var persons = (await access.PersonIds(reach).ToListAsync(cancellationToken)).ToHashSet();
+				recorded = recorded.Where(r => !members.ContainsKey(r.UserId) || persons.Contains(r.UserId)).ToList();
+			}
+			var offered = reach.IsAll ? members.Values.ToList() : await SeenMembersAsync(reach, members.Values, cancellationToken);
+			return offered.Select(m => new CheckoutPersonDto { UserId = m.UserId, Name = m.Name, Role = m.Role })
 				.Concat(recorded.Where(r => !members.ContainsKey(r.UserId)).Select(r => new CheckoutPersonDto { UserId = r.UserId, Name = r.Name, Left = true }))
 				.OrderBy(p => p.Left).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.UserId).ToList();
 		}

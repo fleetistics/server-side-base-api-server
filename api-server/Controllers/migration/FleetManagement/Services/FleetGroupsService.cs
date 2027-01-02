@@ -22,22 +22,22 @@ namespace api_server.FleetManagement
 	public interface IFleetGroupsService
 	{
 		/// <summary>The company's groups by id, each with its asset ids.</summary>
-		Task<List<FleetGroupDto>> ListAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<FleetGroupDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>Never fails for a valid body. A repeat is caught by the idempotency filter, not here.</summary>
 		Task<FleetGroupDto> CreateAsync(int companyId, FleetGroupCreateDto request, CancellationToken cancellationToken);
 
 		/// <summary>FleetGroupNotFound or FleetGroupChanged on failure. An empty body answers the unchanged group and writes nothing.</summary>
-		Task<FleetGroupResult> PatchAsync(int companyId, int groupId, FleetGroupPatchDto request, CancellationToken cancellationToken);
+		Task<FleetGroupResult> PatchAsync(int companyId, int userId, int groupId, FleetGroupPatchDto request, CancellationToken cancellationToken);
 
 		/// <summary>FleetGroupNotFound (also a repeated delete). The assets of the group become unassigned in the same statement.</summary>
-		Task<FleetGroupOutcome> DeleteAsync(int companyId, int groupId, CancellationToken cancellationToken);
+		Task<FleetGroupOutcome> DeleteAsync(int companyId, int userId, int groupId, CancellationToken cancellationToken);
 
 		/// <summary>Puts the asset in the group, taking it out of any other. FleetGroupNotFound or AssetNotFound on failure; Done when it is already there.</summary>
-		Task<FleetGroupOutcome> AssignAsync(int companyId, int groupId, int assetId, CancellationToken cancellationToken);
+		Task<FleetGroupOutcome> AssignAsync(int companyId, int userId, int groupId, int assetId, CancellationToken cancellationToken);
 
 		/// <summary>Takes the asset out of its group. AssetNotFound on failure; Done when it is in none.</summary>
-		Task<FleetGroupOutcome> UnassignAsync(int companyId, int assetId, CancellationToken cancellationToken);
+		Task<FleetGroupOutcome> UnassignAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -46,15 +46,23 @@ namespace api_server.FleetManagement
 	/// </summary>
 	public sealed class FleetGroupsService : IFleetGroupsService
 	{
-		public FleetGroupsService(IRepository repository)
+		public FleetGroupsService(IRepository repository, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 		}
 
-		public async Task<List<FleetGroupDto>> ListAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<List<FleetGroupDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var groups = await mRepository.GetQueryable<FleetGroup>(g => g.CompanyId == companyId).AsNoTracking().OrderBy(g => g.Id).ToListAsync(cancellationToken);
-			var links = await (from l in mRepository.GetQueryable<FleetGroup2CompanyAsset>().AsNoTracking()
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var groups = await mAccess.Groups(reach, mRepository.GetQueryable<FleetGroup>(g => g.CompanyId == companyId)).AsNoTracking().OrderBy(g => g.Id).ToListAsync(cancellationToken);
+			var linked = mRepository.GetQueryable<FleetGroup2CompanyAsset>().AsNoTracking();
+			if (!reach.IsAll)
+			{
+				var vehicles = mAccess.VehicleIds(reach);
+				linked = linked.Where(l => vehicles.Contains(l.CompanyAssetId));
+			}
+			var links = await (from l in linked
 					join g in mRepository.GetQueryable<FleetGroup>(g => g.CompanyId == companyId).AsNoTracking() on l.FleetGroupId equals g.Id
 					orderby l.CompanyAssetId
 					select new { l.FleetGroupId, l.CompanyAssetId })
@@ -77,9 +85,10 @@ namespace api_server.FleetManagement
 			return ToDto(row, []);
 		}
 
-		public async Task<FleetGroupResult> PatchAsync(int companyId, int groupId, FleetGroupPatchDto request, CancellationToken cancellationToken)
+		public async Task<FleetGroupResult> PatchAsync(int companyId, int userId, int groupId, FleetGroupPatchDto request, CancellationToken cancellationToken)
 		{
-			var row = await mRepository.GetQueryable<FleetGroup>(g => g.Id == groupId && g.CompanyId == companyId).SingleOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var row = await mAccess.Groups(reach, mRepository.GetQueryable<FleetGroup>(g => g.Id == groupId && g.CompanyId == companyId)).AsTracking().SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return new(FleetGroupOutcome.FleetGroupNotFound);
 
 			// A value equal to the stored one is not a change, so EF issues no UPDATE.
@@ -95,19 +104,39 @@ namespace api_server.FleetManagement
 				mRepository.DbContext.ChangeTracker.Clear();
 				return new(FleetGroupOutcome.FleetGroupChanged);
 			}
-			var assets = await mRepository.GetQueryable<FleetGroup2CompanyAsset>(l => l.FleetGroupId == groupId).AsNoTracking()
+			var kept = mRepository.GetQueryable<FleetGroup2CompanyAsset>(l => l.FleetGroupId == groupId).AsNoTracking();
+			if (!reach.IsAll)
+			{
+				var vehicles = mAccess.VehicleIds(reach);
+				kept = kept.Where(l => vehicles.Contains(l.CompanyAssetId));
+			}
+			var assets = await kept
 				.OrderBy(l => l.CompanyAssetId).Select(l => l.CompanyAssetId).ToListAsync(cancellationToken);
 			return new(FleetGroupOutcome.Done, ToDto(row, assets));
 		}
 
-		public async Task<FleetGroupOutcome> DeleteAsync(int companyId, int groupId, CancellationToken cancellationToken)
+		public async Task<FleetGroupOutcome> DeleteAsync(int companyId, int userId, int groupId, CancellationToken cancellationToken)
 		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (!reach.IsAll)
+			{
+				if (!await mAccess.Groups(reach, mRepository.GetQueryable<FleetGroup>(g => g.Id == groupId && g.CompanyId == companyId)).AnyAsync(cancellationToken))
+					return FleetGroupOutcome.FleetGroupNotFound;
+				// A group shared with other levels keeps their assets: only the caller's leave it, and it stays for the others.
+				var vehicles = mAccess.VehicleIds(reach);
+				await mRepository.GetQueryable<FleetGroup2CompanyAsset>(l => l.FleetGroupId == groupId).Where(l => vehicles.Contains(l.CompanyAssetId)).ExecuteDeleteAsync(cancellationToken);
+				if (await mRepository.GetQueryable<FleetGroup2CompanyAsset>(l => l.FleetGroupId == groupId).AnyAsync(cancellationToken)) return FleetGroupOutcome.Done;
+			}
 			var deleted = await mRepository.GetQueryable<FleetGroup>(g => g.Id == groupId && g.CompanyId == companyId).ExecuteDeleteAsync(cancellationToken);
 			return deleted == 0 ? FleetGroupOutcome.FleetGroupNotFound : FleetGroupOutcome.Done;
 		}
 
-		public async Task<FleetGroupOutcome> AssignAsync(int companyId, int groupId, int assetId, CancellationToken cancellationToken)
+		public async Task<FleetGroupOutcome> AssignAsync(int companyId, int userId, int groupId, int assetId, CancellationToken cancellationToken)
 		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (!await mAccess.SeesVehicleAsync(reach, assetId, cancellationToken)) return FleetGroupOutcome.AssetNotFound;
+			if (!reach.IsAll && !await mAccess.Groups(reach, mRepository.GetQueryable<FleetGroup>(g => g.Id == groupId && g.CompanyId == companyId)).AnyAsync(cancellationToken))
+				return FleetGroupOutcome.FleetGroupNotFound;
 			int affected;
 			try
 			{
@@ -130,9 +159,10 @@ namespace api_server.FleetManagement
 				: FleetGroupOutcome.FleetGroupNotFound;
 		}
 
-		public async Task<FleetGroupOutcome> UnassignAsync(int companyId, int assetId, CancellationToken cancellationToken)
+		public async Task<FleetGroupOutcome> UnassignAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken)
 		{
-			if (!await mRepository.GetQueryable<CompanyAsset>(a => a.Id == assetId && a.CompanyId == companyId).AnyAsync(cancellationToken))
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (!await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.Id == assetId && a.CompanyId == companyId)).AnyAsync(cancellationToken))
 				return FleetGroupOutcome.AssetNotFound;
 			await mRepository.GetQueryable<FleetGroup2CompanyAsset>(l => l.CompanyAssetId == assetId).ExecuteDeleteAsync(cancellationToken);
 			return FleetGroupOutcome.Done;
@@ -146,5 +176,6 @@ namespace api_server.FleetManagement
 		};
 
 		private readonly IRepository mRepository;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 	}
 }

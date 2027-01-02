@@ -26,6 +26,8 @@ namespace db_model.AiAssistance
 		public string SkillKeys { get; set; } = default!;
 		/// <summary>The answer shown to the user, as JSON, with the real (unmasked) names. Null until the question is Done. Personal data: only the company's own users and staff see it.</summary>
 		public string? AnswerJson { get; set; }
+		/// <summary>The organization units its content was made with; null for the whole company.</summary>
+		public int[]? ReachUnitIds { get; set; }
 		/// <summary>The shared request log row (the question as typed, tokens, time); null for a Released row.</summary>
 		public long? AiRequestId { get; set; }
 		public DateTime LatestUpdate { get; set; }

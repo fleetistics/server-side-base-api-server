@@ -10,15 +10,15 @@ namespace api_server.Inventory
 {
 	public interface IAssemblyService
 	{
-		Task<AssemblyPageDto> ListAsync(int companyId, string? search, string? branch, int page, CancellationToken cancellationToken);
-		Task<StockResult<AssemblyDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<AssemblyPageDto> ListAsync(int companyId, int userId, string? search, string? branch, int page, CancellationToken cancellationToken);
+		Task<StockResult<AssemblyDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<StockResult<CreateAssemblyResultDto>> CreateAsync(int companyId, int userId, CreateAssemblyDto request, CancellationToken cancellationToken);
-		Task<StockResult<AssemblyDto>> UpdateAsync(int companyId, int id, UpdateAssemblyDto request, CancellationToken cancellationToken);
+		Task<StockResult<AssemblyDto>> UpdateAsync(int companyId, int userId, int id, UpdateAssemblyDto request, CancellationToken cancellationToken);
 		/// <summary>A kit that was ever checked out is archived; another one is deleted with its parts.</summary>
-		Task<StockOutcome> DeleteAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<StockOutcome> DeleteAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 	}
 
-	public sealed partial class AssemblyService(IRepository repository, IStockService stock, IOrgAssetsService orgAssets, TimeProvider time) : IAssemblyService
+	public sealed partial class AssemblyService(IRepository repository, IStockService stock, IOrgAssetsService orgAssets, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IAssemblyService
 	{
 		public const int PageSize = 50;
 		/// <summary>The advisory lock of a company's kit codes.</summary>
@@ -28,15 +28,18 @@ namespace api_server.Inventory
 		private static partial Regex CodePattern();
 
 		/// <summary>The kits of the company that are not archived.</summary>
+		private IQueryable<StockAssembly> Kits(api_server.OrgAccess.OrgReach reach) => access.OnUnits(reach, Kits(reach.CompanyId), a => a.OrgUnitId);
+
 		private IQueryable<StockAssembly> Kits(int companyId) => repository.GetQueryable<StockAssembly>(a => a.CompanyId == companyId && a.ArchivedDate == null).AsNoTracking();
 
 		private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
 		private static string Like(string value) => "%" + value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
-		public async Task<AssemblyPageDto> ListAsync(int companyId, string? search, string? branch, int page, CancellationToken cancellationToken)
+		public async Task<AssemblyPageDto> ListAsync(int companyId, int userId, string? search, string? branch, int page, CancellationToken cancellationToken)
 		{
-			var kits = Kits(companyId);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var kits = Kits(reach);
 			if (Clean(search) is { } text)
 			{
 				var like = Like(text);
@@ -50,13 +53,14 @@ namespace api_server.Inventory
 			{
 				Items = await ToDtosAsync(companyId, found, cancellationToken),
 				Total = total,
-				All = await Kits(companyId).CountAsync(cancellationToken),
+				All = await Kits(reach).CountAsync(cancellationToken),
 			};
 		}
 
-		public async Task<StockResult<AssemblyDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<StockResult<AssemblyDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var kit = await Kits(companyId).Where(a => a.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var kit = await Kits(reach).Where(a => a.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (kit == null) return StockOutcome.AssemblyNotFound;
 			return new(StockOutcome.Done, (await ToDtosAsync(companyId, [kit], cancellationToken))[0]);
 		}
@@ -101,7 +105,7 @@ namespace api_server.Inventory
 
 		private sealed record Fields(string Name, string? Code, string? Note, List<AssemblyPartWriteDto> Parts);
 
-		private async Task<(Fields Fields, Dictionary<string, string[]> Errors)> CheckAsync(int companyId, CreateAssemblyDto d, int? currentUnit, CancellationToken cancellationToken)
+		private async Task<(Fields Fields, Dictionary<string, string[]> Errors)> CheckAsync(int companyId, int userId, CreateAssemblyDto d, int? currentUnit, IReadOnlyCollection<int> kept, CancellationToken cancellationToken)
 		{
 			var errors = new Dictionary<string, string[]>();
 			void Bad(string field, string message) => errors.TryAdd(field, [message]);
@@ -123,6 +127,11 @@ namespace api_server.Inventory
 			}
 			if (d.LocationId is { } location && !await repository.GetQueryable<StockLocation>(l => l.CompanyId == companyId && l.Id == location).AnyAsync(cancellationToken))
 				Bad("LocationId", "Choose a location of your company.");
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			if (!reach.IsAll && !reach.SeesUnit(d.OrgUnitId)) Bad("OrgUnitId", "Choose a branch or department of your level.");
+			// A part the kit has already may stay; a new one is an item of the caller's level.
+			if (d.Parts is { } asked && !await stock.SeesItemsAsync(companyId, userId, asked.Select(p => p.ItemId).Where(i => !kept.Contains(i)).ToList(), cancellationToken))
+				Bad("Parts", "Every item must be one of your stock items, not archived and not a service.");
 			// A branch that is not changed may stay, inactive or not.
 			if (d.OrgUnitId is { } unit && unit != currentUnit && await orgAssets.CheckBranchAsync(companyId, unit, true, cancellationToken) != BranchCheck.Ok)
 				Bad("OrgUnitId", "Choose an active branch of your company.");
@@ -152,7 +161,7 @@ namespace api_server.Inventory
 
 		public async Task<StockResult<CreateAssemblyResultDto>> CreateAsync(int companyId, int userId, CreateAssemblyDto request, CancellationToken cancellationToken)
 		{
-			var (fields, errors) = await CheckAsync(companyId, request, null, cancellationToken);
+			var (fields, errors) = await CheckAsync(companyId, userId, request, null, [], cancellationToken);
 			if (errors.Count > 0) return new(StockOutcome.Invalid, Errors: errors);
 
 			return await StockTransactions.RunAsync<StockResult<CreateAssemblyResultDto>>(repository, async () =>
@@ -173,18 +182,19 @@ namespace api_server.Inventory
 			}, cancellationToken);
 		}
 
-		public async Task<StockResult<AssemblyDto>> UpdateAsync(int companyId, int id, UpdateAssemblyDto request, CancellationToken cancellationToken)
+		public async Task<StockResult<AssemblyDto>> UpdateAsync(int companyId, int userId, int id, UpdateAssemblyDto request, CancellationToken cancellationToken)
 		{
-			var current = await Kits(companyId).Where(a => a.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var current = await Kits(reach).Where(a => a.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (current == null) return StockOutcome.AssemblyNotFound;
-			var (fields, errors) = await CheckAsync(companyId, request, current.OrgUnitId, cancellationToken);
+			var (fields, errors) = await CheckAsync(companyId, userId, request, current.OrgUnitId, await repository.GetQueryable<StockAssemblyPart>(p => p.AssemblyId == id).Select(p => p.ItemId).ToListAsync(cancellationToken), cancellationToken);
 			if (errors.Count > 0) return new(StockOutcome.Invalid, Errors: errors);
 
 			var result = await StockTransactions.RunAsync<StockResult<AssemblyDto>>(repository, async () =>
 			{
 				await LockCodesAsync(companyId, cancellationToken);
 				var kit = await CheckoutStock.LockAssemblyAsync(repository, companyId, id, cancellationToken);
-				if (kit == null || kit.ArchivedDate != null) return (StockOutcome.AssemblyNotFound, false);
+				if (kit == null || kit.ArchivedDate != null || !(await access.ReachAsync(companyId, userId, cancellationToken)).SeesUnit(kit.OrgUnitId)) return (StockOutcome.AssemblyNotFound, false);
 				if (kit.Version != request.Version) return (StockOutcome.AssemblyChanged, false);
 				if (fields.Code != null && await CodeTakenAsync(companyId, fields.Code, id, cancellationToken)) return (CodeTaken<AssemblyDto>(fields.Code), false);
 				kit.Name = fields.Name;
@@ -198,14 +208,14 @@ namespace api_server.Inventory
 				await SavePartsAsync(id, fields.Parts, cancellationToken);
 				return (StockOutcome.Done, true);
 			}, cancellationToken);
-			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : result;
+			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 		}
 
-		public Task<StockOutcome> DeleteAsync(int companyId, int id, CancellationToken cancellationToken) =>
+		public Task<StockOutcome> DeleteAsync(int companyId, int userId, int id, CancellationToken cancellationToken) =>
 			StockTransactions.RunAsync(repository, async () =>
 			{
 				var kit = await CheckoutStock.LockAssemblyAsync(repository, companyId, id, cancellationToken);
-				if (kit == null || kit.ArchivedDate != null) return (StockOutcome.AssemblyNotFound, false);
+				if (kit == null || kit.ArchivedDate != null || !(await access.ReachAsync(companyId, userId, cancellationToken)).SeesUnit(kit.OrgUnitId)) return (StockOutcome.AssemblyNotFound, false);
 				if (await repository.GetQueryable<StockCheckout>(c => c.CompanyId == companyId && c.AssemblyId == id).AnyAsync(cancellationToken))
 				{
 					kit.ArchivedDate = time.GetUtcNow().UtcDateTime;

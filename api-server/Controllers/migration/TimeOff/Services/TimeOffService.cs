@@ -46,8 +46,11 @@ namespace api_server.TimeOff
 	/// <summary>The time off of a company. Nothing is deleted; every change of status is kept. Reasons and notes are never logged.</summary>
 	public sealed class TimeOffService : ITimeOffService
 	{
-		public TimeOffService(IRepository repository, ICompanySettingsService settings, TimeProvider time, ILogger<TimeOffService> logger)
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
+
+		public TimeOffService(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time, ILogger<TimeOffService> logger)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSettings = settings;
 			mTime = time;
@@ -76,9 +79,11 @@ namespace api_server.TimeOff
 				select new Joined { Request = r, PersonName = u.DisplayName, ApproverName = a == null ? null : a.DisplayName };
 		}
 
-		private IQueryable<Joined> Matching(int companyId, int userId, TimeOffQuery query, DateOnly today)
+		private IQueryable<TimeOffRequest> Team(api_server.OrgAccess.OrgReach reach) => mAccess.People(reach, Company(reach.CompanyId), r => (int?)r.UserId);
+
+		private IQueryable<Joined> Matching(api_server.OrgAccess.OrgReach reach, int userId, TimeOffQuery query, DateOnly today)
 		{
-			var requests = Company(companyId);
+			var requests = Team(reach);
 			if (!query.Team) requests = requests.Where(r => r.UserId == userId);
 			if (query.StatusId is { } status) requests = requests.Where(r => r.StatusId == status);
 			requests = query.When switch
@@ -148,7 +153,7 @@ namespace api_server.TimeOff
 		public async Task<TimeOffPageDto> ListAsync(int companyId, int userId, TimeOffQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
-			var rows = Matching(companyId, userId, query, today);
+			var rows = Matching(await mAccess.ReachAsync(companyId, userId, cancellationToken), userId, query, today);
 			var total = await rows.CountAsync(cancellationToken);
 			var items = await Sort(rows, query.Sort, query.Descending, today).Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue)).Take(pageSize)
 				.ToListAsync(cancellationToken);
@@ -158,7 +163,7 @@ namespace api_server.TimeOff
 		public async Task<TimeOffSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
-			var company = Company(companyId);
+			var company = Team(await mAccess.ReachAsync(companyId, userId, cancellationToken));
 			var mine = company.Where(r => r.UserId == userId);
 			var newYear = new DateOnly(today.Year, 1, 1);
 			var taken = await mine.Where(r => r.StatusId == TimeOffStatus.Approved && r.StartDate <= today && r.EndDate >= newYear)
@@ -269,7 +274,9 @@ namespace api_server.TimeOff
 				// Lock the row first: whoever comes second reads what the first one did.
 				await mRepository.DbContext.Database.ExecuteSqlAsync($"""SELECT 1 FROM time_off_request WHERE "Id" = {id} AND "CompanyId" = {companyId} FOR UPDATE""", cancellationToken);
 				var row = await mRepository.GetQueryable<TimeOffRequest>(r => r.Id == id && r.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
-				return row == null ? new(TimeOffOutcome.RequestNotFound) : await work(row);
+				// A request outside the caller's level answers like one that does not exist.
+				return row == null || !await mAccess.SeesPersonAsync(await mAccess.ReachAsync(companyId, userId, cancellationToken), row.UserId, cancellationToken)
+					? new(TimeOffOutcome.RequestNotFound) : await work(row);
 			}, cancellationToken);
 			return result.Outcome == TimeOffOutcome.Done ? await ReadAsync(companyId, userId, id, cancellationToken) : result;
 		}

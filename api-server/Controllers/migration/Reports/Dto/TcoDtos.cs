@@ -9,6 +9,8 @@ namespace api_server.Reports
 		public string? Search { get; set; }
 		/// <summary>The purchase price counts in the month the asset was acquired.</summary>
 		public bool IncludePurchase { get; set; } = true;
+		/// <summary>Only this unit of the organization and everything below it; without one everything the caller sees.</summary>
+		public int? OrgUnitId { get; set; }
 		/// <summary>"distance" or "engine": only the assets that have that figure in the period.</summary>
 		public string? Figure { get; set; }
 	}

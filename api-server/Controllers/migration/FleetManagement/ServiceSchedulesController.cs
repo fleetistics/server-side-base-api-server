@@ -27,7 +27,7 @@ namespace api_server.FleetManagement
 			[FromQuery] bool descending, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
 		{
 			var size = Math.Clamp(pageSize, 1, ServiceScheduleLimits.PageSize);
-			return Ok(await mSchedules.ListAsync(CompanyId, new ServiceScheduleQuery(view, due, search, sort, descending), Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mSchedules.ListAsync(CompanyId, UserId, new ServiceScheduleQuery(view, due, search, sort, descending), Math.Max(page, 1), size, cancellationToken));
 		}
 
 		/// <summary>All schedules matching the same filters and sort.</summary>
@@ -36,7 +36,7 @@ namespace api_server.FleetManagement
 		public async Task<IActionResult> ExportServiceSchedules([FromQuery] string? view, [FromQuery] string? due, [FromQuery] string? search, [FromQuery] string? sort,
 			[FromQuery] bool descending, CancellationToken cancellationToken)
 		{
-			return Ok(await mSchedules.ExportAsync(CompanyId, new ServiceScheduleQuery(view, due, search, sort, descending), cancellationToken));
+			return Ok(await mSchedules.ExportAsync(CompanyId, UserId, new ServiceScheduleQuery(view, due, search, sort, descending), cancellationToken));
 		}
 
 		[HttpGet("/api/fleet/service-schedules/{id:int}")]
@@ -44,7 +44,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetServiceSchedule([FromRoute] int id, CancellationToken cancellationToken)
 		{
-			var result = await mSchedules.GetAsync(CompanyId, id, cancellationToken);
+			var result = await mSchedules.GetAsync(CompanyId, UserId, id, cancellationToken);
 			return result.Outcome == ServiceScheduleOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 
@@ -55,7 +55,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> GetServiceOrderOptions([FromRoute] int id, CancellationToken cancellationToken)
 		{
-			var result = await mSchedules.OrderOptionsAsync(CompanyId, id, cancellationToken);
+			var result = await mSchedules.OrderOptionsAsync(CompanyId, UserId, id, cancellationToken);
 			return result.Outcome == ServiceScheduleOutcome.Done ? Ok(result.Value) : Failure(new ServiceScheduleResult(result.Outcome), result.Detail);
 		}
 
@@ -78,7 +78,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchServiceSchedule([FromRoute] int id, [FromBody] ServiceSchedulePatchDto body, CancellationToken cancellationToken)
 		{
-			var result = await mSchedules.PatchAsync(CompanyId, id, body, cancellationToken);
+			var result = await mSchedules.PatchAsync(CompanyId, UserId, id, body, cancellationToken);
 			return result.Outcome == ServiceScheduleOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 

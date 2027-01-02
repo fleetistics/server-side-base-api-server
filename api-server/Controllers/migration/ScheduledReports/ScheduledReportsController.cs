@@ -30,11 +30,11 @@ namespace api_server.ScheduledReports
 		[HttpGet("/api/scheduled-reports/members")]
 		[ProducesResponseType(typeof(List<ReportMemberDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetScheduledReportMembers([FromQuery] string? search, CancellationToken cancellationToken) =>
-			Ok(await mReports.MembersAsync(CompanyId, search, cancellationToken));
+			Ok(await mReports.MembersAsync(CompanyId, UserId, search, cancellationToken));
 
 		[HttpGet("/api/scheduled-reports/summary")]
 		[ProducesResponseType(typeof(ScheduledReportSummaryDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetScheduledReportSummary(CancellationToken cancellationToken) => Ok(await mReports.SummaryAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetScheduledReportSummary(CancellationToken cancellationToken) => Ok(await mReports.SummaryAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/scheduled-reports")]
 		[ProducesResponseType(typeof(ReportSchedulePageDto), StatusCodes.Status200OK)]
@@ -43,14 +43,14 @@ namespace api_server.ScheduledReports
 		{
 			if (show is not (null or "active" or "due"))
 				return FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
-			return Ok(await mReports.ListAsync(CompanyId, search, show, Math.Clamp(page, 1, 10_000), cancellationToken));
+			return Ok(await mReports.ListAsync(CompanyId, UserId, search, show, Math.Clamp(page, 1, 10_000), cancellationToken));
 		}
 
 		[HttpGet("/api/scheduled-reports/{id:int}")]
 		[ProducesResponseType(typeof(ReportScheduleDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetReportSchedule([FromRoute] int id, CancellationToken cancellationToken) =>
-			await mReports.ReadAsync(CompanyId, id, cancellationToken) is { } schedule ? Ok(schedule) : Failure(new(ScheduledReportOutcome.ScheduleNotFound));
+			await mReports.ReadAsync(CompanyId, UserId, id, cancellationToken) is { } schedule ? Ok(schedule) : Failure(new(ScheduledReportOutcome.ScheduleNotFound));
 
 		/// <summary>Needs an <c>Idempotency-Key</c> header.</summary>
 		[Idempotent]
@@ -67,13 +67,13 @@ namespace api_server.ScheduledReports
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> UpdateReportSchedule([FromRoute] int id, [FromBody] ReportScheduleSaveDto body, CancellationToken cancellationToken) =>
-			await AnswerAsync(await mReports.UpdateAsync(CompanyId, id, body, PortalUrl(), cancellationToken), cancellationToken);
+			await AnswerAsync(await mReports.UpdateAsync(CompanyId, UserId, id, body, PortalUrl(), cancellationToken), cancellationToken);
 
 		[HttpPost("/api/scheduled-reports/{id:int}/pause")]
 		[ProducesResponseType(typeof(ReportScheduleDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> PauseReportSchedule([FromRoute] int id, CancellationToken cancellationToken) =>
-			await AnswerAsync(await mReports.PauseAsync(CompanyId, id, cancellationToken), cancellationToken);
+			await AnswerAsync(await mReports.PauseAsync(CompanyId, UserId, id, cancellationToken), cancellationToken);
 
 		[HttpPost("/api/scheduled-reports/{id:int}/resume")]
 		[ProducesResponseType(typeof(ReportScheduleDto), StatusCodes.Status200OK)]
@@ -87,7 +87,7 @@ namespace api_server.ScheduledReports
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> DeleteReportSchedule([FromRoute] int id, CancellationToken cancellationToken)
 		{
-			var result = await mReports.DeleteAsync(CompanyId, id, cancellationToken);
+			var result = await mReports.DeleteAsync(CompanyId, UserId, id, cancellationToken);
 			return result.Outcome == ScheduledReportOutcome.Done ? NoContent() : Failure(result);
 		}
 
@@ -99,20 +99,20 @@ namespace api_server.ScheduledReports
 		public async Task<IActionResult> SendReportNow([FromRoute] int id, CancellationToken cancellationToken)
 		{
 			var result = await mReports.SendNowAsync(CompanyId, UserId, id, cancellationToken);
-			return result.Outcome == ScheduledReportOutcome.Done ? Ok(await mReports.RunAsync(CompanyId, result.Id, cancellationToken)) : Failure(result);
+			return result.Outcome == ScheduledReportOutcome.Done ? Ok(await mReports.RunAsync(CompanyId, UserId, result.Id, cancellationToken)) : Failure(result);
 		}
 
 		/// <summary>Twenty runs, the newest first, of one schedule or of all.</summary>
 		[HttpGet("/api/scheduled-reports/runs")]
 		[ProducesResponseType(typeof(ReportRunPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetReportRuns([FromQuery] int? scheduleId, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await mReports.RunsAsync(CompanyId, scheduleId, Math.Clamp(page, 1, 100_000), cancellationToken));
+			Ok(await mReports.RunsAsync(CompanyId, UserId, scheduleId, Math.Clamp(page, 1, 100_000), cancellationToken));
 
 		[HttpGet("/api/scheduled-reports/runs/{runId:int}")]
 		[ProducesResponseType(typeof(ReportRunDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetReportRun([FromRoute] int runId, CancellationToken cancellationToken) =>
-			await mReports.RunAsync(CompanyId, runId, cancellationToken) is { } run ? Ok(run) : Failure(new(ScheduledReportOutcome.RunNotFound));
+			await mReports.RunAsync(CompanyId, UserId, runId, cancellationToken) is { } run ? Ok(run) : Failure(new(ScheduledReportOutcome.RunNotFound));
 
 		[HttpGet("/api/scheduled-reports/runs/{runId:int}/file")]
 		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "text/csv")]
@@ -120,7 +120,7 @@ namespace api_server.ScheduledReports
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
 		public async Task<IActionResult> GetReportRunFile([FromRoute] int runId, CancellationToken cancellationToken)
 		{
-			if (await mReports.FileAsync(CompanyId, runId, cancellationToken) is not { } file) return Failure(new(ScheduledReportOutcome.RunNotFound));
+			if (await mReports.FileAsync(CompanyId, UserId, runId, cancellationToken) is not { } file) return Failure(new(ScheduledReportOutcome.RunNotFound));
 			if (!mFiles.Available) return Fail(StatusCodes.Status503ServiceUnavailable, "FileStorageUnavailable", "File storage is not available.");
 			var stream = mFiles.OpenRead(file.FileName);
 			if (stream == null) return Fail(StatusCodes.Status404NotFound, "FileMissing", "The file of this report is missing.");
@@ -145,7 +145,7 @@ namespace api_server.ScheduledReports
 		}
 
 		private async Task<IActionResult> AnswerAsync(ScheduledReportResult result, CancellationToken cancellationToken) =>
-			result.Outcome == ScheduledReportOutcome.Done ? Ok(await mReports.ReadAsync(CompanyId, result.Id, cancellationToken)) : Failure(result);
+			result.Outcome == ScheduledReportOutcome.Done ? Ok(await mReports.ReadAsync(CompanyId, UserId, result.Id, cancellationToken)) : Failure(result);
 
 		private ObjectResult Failure(ScheduledReportResult result)
 		{

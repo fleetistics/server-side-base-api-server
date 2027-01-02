@@ -17,12 +17,12 @@ namespace api_server.Roadside
 
 		[HttpGet(Route)]
 		[ProducesResponseType(typeof(RoadsideBoardDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetRoadsideBoard(CancellationToken cancellationToken) => Ok(await events.BoardAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetRoadsideBoard(CancellationToken cancellationToken) => Ok(await events.BoardAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet(Route + "/{id:int}")]
 		[ProducesResponseType(typeof(RoadsideEventDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-		public async Task<IActionResult> GetRoadsideEvent([FromRoute] int id, CancellationToken cancellationToken) => Answer(await events.GetAsync(CompanyId, id, cancellationToken));
+		public async Task<IActionResult> GetRoadsideEvent([FromRoute] int id, CancellationToken cancellationToken) => Answer(await events.GetAsync(CompanyId, UserId, id, cancellationToken));
 
 		[HttpPost(Route)]
 		[Idempotent]
@@ -97,7 +97,7 @@ namespace api_server.Roadside
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
 		public async Task<IActionResult> GetRoadsideFile([FromRoute] int id, [FromRoute] int fileId, CancellationToken cancellationToken)
 		{
-			var result = await files.OpenAsync(CompanyId, id, fileId, cancellationToken);
+			var result = await files.OpenAsync(CompanyId, UserId, id, fileId, cancellationToken);
 			if (result.Outcome != IncidentFileOutcome.Done) return Failure(result.Outcome);
 			Response.Headers["X-Content-Type-Options"] = "nosniff";
 			Response.Headers["Cache-Control"] = "private";

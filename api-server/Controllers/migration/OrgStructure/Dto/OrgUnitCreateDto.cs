@@ -11,7 +11,7 @@ namespace api_server.OrgStructure
 		[Required, MaxLength(OrgUnitLimits.Name * 3)]
 		public required string Name { get; set; }
 
-		[Range(OrgUnitLevel.Corporate, OrgUnitLevel.Branch)]
+		[Range(OrgUnitLevel.Corporate, OrgUnitLevel.Department)]
 		public short LevelId { get; set; }
 
 		/// <summary>Null creates the root.</summary>

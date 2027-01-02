@@ -26,7 +26,7 @@ namespace api_server.FleetManagement
 		{
 			if (due is not (null or WorkOrderRules.DueRisk)) return UnknownDue();
 			var size = Math.Clamp(pageSize, 1, WorkOrderLimits.PageSize);
-			return Ok(await mOrders.ListAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due, assetId), Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mOrders.ListAsync(CompanyId, UserId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due, assetId), Math.Max(page, 1), size, cancellationToken));
 		}
 
 		/// <summary>The count of every status.</summary>
@@ -34,7 +34,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(WorkOrderSummaryDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetWorkOrderSummary(CancellationToken cancellationToken)
 		{
-			return Ok(await mOrders.SummaryAsync(CompanyId, cancellationToken));
+			return Ok(await mOrders.SummaryAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		/// <summary>All orders matching the same filters and sort.</summary>
@@ -44,7 +44,7 @@ namespace api_server.FleetManagement
 			CancellationToken cancellationToken, [FromQuery] string? due = null)
 		{
 			if (due is not (null or WorkOrderRules.DueRisk)) return UnknownDue();
-			return Ok(await mOrders.ExportAsync(CompanyId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due), cancellationToken));
+			return Ok(await mOrders.ExportAsync(CompanyId, UserId, new WorkOrderQuery(search, statusId, sort, descending, priorityId, due), cancellationToken));
 		}
 
 		private IActionResult UnknownDue() =>
@@ -55,7 +55,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetWorkOrder([FromRoute] int id, CancellationToken cancellationToken)
 		{
-			var result = await mOrders.GetAsync(CompanyId, id, cancellationToken);
+			var result = await mOrders.GetAsync(CompanyId, UserId, id, cancellationToken);
 			return result.Outcome == WorkOrderOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
 		}
 
@@ -65,7 +65,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetWorkOrderAsset([FromRoute] int assetId, CancellationToken cancellationToken)
 		{
-			var asset = await mOrders.AssetAsync(CompanyId, assetId, cancellationToken);
+			var asset = await mOrders.AssetAsync(CompanyId, UserId, assetId, cancellationToken);
 			return asset != null ? Ok(asset) : Fail(StatusCodes.Status404NotFound, nameof(WorkOrderOutcome.AssetNotFound), "There is no such asset.");
 		}
 
@@ -123,6 +123,8 @@ namespace api_server.FleetManagement
 				WorkOrderOutcome.WorkOrderNotFound => Fail(StatusCodes.Status404NotFound, nameof(WorkOrderOutcome.WorkOrderNotFound), "There is no such maintenance order."),
 				WorkOrderOutcome.AssetNotFound => Field(nameof(WorkOrderOutcome.AssetNotFound), "AssetId", "That asset is not available."),
 				WorkOrderOutcome.AssetSold => Field(nameof(WorkOrderOutcome.AssetSold), "AssetId", "That asset is sold."),
+				WorkOrderOutcome.AssetLosesView => Field(nameof(WorkOrderOutcome.AssetLosesView), "AssetId", "Choose a vehicle or person of your level, or leave this as it is."),
+				WorkOrderOutcome.AssigneeLosesView => Field(nameof(WorkOrderOutcome.AssigneeLosesView), "AssigneeUserId", "Choose a vehicle or person of your level, or leave this as it is."),
 				WorkOrderOutcome.AssigneeNotMember => Field(nameof(WorkOrderOutcome.AssigneeNotMember), "AssigneeUserId", "Choose an active member of your company."),
 				WorkOrderOutcome.NoScheduledDate => Field("ValidationFailed", "ScheduledDate", "Pick a scheduled date first."),
 				WorkOrderOutcome.NoAssignee => Field("ValidationFailed", "AssigneeUserId", "Assign a technician first."),

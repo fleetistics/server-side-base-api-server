@@ -13,12 +13,12 @@ namespace api_server.Roadside
 {
 	public interface IRoadsideLogService
 	{
-		Task<RoadsideLogDto> ListAsync(int companyId, RoadsideLogQuery query, CancellationToken cancellationToken);
+		Task<RoadsideLogDto> ListAsync(int companyId, int userId, RoadsideLogQuery query, CancellationToken cancellationToken);
 		/// <summary>Every matching event in the list's order, as CSV with a byte order mark.</summary>
-		Task<byte[]> ExportAsync(int companyId, RoadsideLogFilter filter, CancellationToken cancellationToken);
+		Task<byte[]> ExportAsync(int companyId, int userId, RoadsideLogFilter filter, CancellationToken cancellationToken);
 	}
 
-	public sealed class RoadsideLogService(IRepository repository, ICompanySettingsService settings) : IRoadsideLogService
+	public sealed class RoadsideLogService(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access) : IRoadsideLogService
 	{
 		private static readonly string[] StatusNames = ["Active", "Acknowledged", "Dispatched", "Resolved", "Cancelled"];
 
@@ -26,9 +26,10 @@ namespace api_server.Roadside
 			AuditLogRules.ZoneOf(await settings.GetTimeZoneIdAsync(companyId, cancellationToken));
 
 		/// <summary>The events of the company that match the search and the days, whatever their status.</summary>
-		private IQueryable<RoadsideEvent> Matching(int companyId, RoadsideLogFilter filter, TimeZoneInfo zone)
+		private IQueryable<RoadsideEvent> Matching(api_server.OrgAccess.OrgReach reach, RoadsideLogFilter filter, TimeZoneInfo zone)
 		{
-			var events = repository.GetQueryable<RoadsideEvent>(e => e.CompanyId == companyId).AsNoTracking().Started(filter.From, filter.To, zone);
+			var companyId = reach.CompanyId;
+			var events = access.Records(reach, repository.GetQueryable<RoadsideEvent>(e => e.CompanyId == companyId), e => (int?)e.CompanyAssetId, ownerId: e => e.DriverUserId).AsNoTracking().Started(filter.From, filter.To, zone);
 			var search = filter.Search?.Trim();
 			if (string.IsNullOrEmpty(search)) return events;
 
@@ -72,9 +73,10 @@ namespace api_server.Roadside
 		private static int? Response(RoadsideEvent e) =>
 			e.AcknowledgedDate is { } at ? (int)Math.Round((at - e.CreationDate).TotalMinutes, MidpointRounding.AwayFromZero) : null;
 
-		public async Task<RoadsideLogDto> ListAsync(int companyId, RoadsideLogQuery query, CancellationToken cancellationToken)
+		public async Task<RoadsideLogDto> ListAsync(int companyId, int userId, RoadsideLogQuery query, CancellationToken cancellationToken)
 		{
-			var matching = Matching(companyId, query, await ZoneAsync(companyId, cancellationToken));
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var matching = Matching(reach, query, await ZoneAsync(companyId, cancellationToken));
 			var counts = (await matching.GroupBy(e => e.StatusId).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
 				.ToDictionary(c => c.Status, c => c.Count);
 			var rows = await Ordered(Tab(matching, query.Status), query).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(cancellationToken);
@@ -98,10 +100,11 @@ namespace api_server.Roadside
 			};
 		}
 
-		public async Task<byte[]> ExportAsync(int companyId, RoadsideLogFilter filter, CancellationToken cancellationToken)
+		public async Task<byte[]> ExportAsync(int companyId, int userId, RoadsideLogFilter filter, CancellationToken cancellationToken)
 		{
 			var zone = await ZoneAsync(companyId, cancellationToken);
-			var events = await Ordered(Tab(Matching(companyId, filter, zone), filter.Status), filter).ToListAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var events = await Ordered(Tab(Matching(reach, filter, zone), filter.Status), filter).ToListAsync(cancellationToken);
 			var names = await RoadsideNames.LoadAsync(repository, companyId, events, cancellationToken);
 			var csv = new StringBuilder("Event,Asset,Driver,Type,Location,Mile marker,Customer / job,Scene,Started,Response (minutes),Downtime (minutes),Cost,Status,Provider,Outcome,Cancel reason\r\n");
 			foreach (var e in events)

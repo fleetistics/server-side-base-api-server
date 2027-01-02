@@ -31,7 +31,7 @@ namespace api_server.FleetManagement
 		{
 			if (show is not (null or "today" or "alerts"))
 				return FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
-			return Ok(await mGeofences.ActivityAsync(CompanyId, show, cancellationToken));
+			return Ok(await mGeofences.ActivityAsync(CompanyId, UserId, show, cancellationToken));
 		}
 
 		/// <summary>Adds a zone. Needs an Idempotency-Key.</summary>

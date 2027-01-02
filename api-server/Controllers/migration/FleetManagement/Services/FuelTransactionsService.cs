@@ -28,11 +28,11 @@ namespace api_server.FleetManagement
 
 	public interface IFuelTransactionsService
 	{
-		Task<FuelTransactionPageDto> ListAsync(int companyId, FuelTransactionQuery query, int page, int pageSize, CancellationToken cancellationToken);
-		Task<FuelTransactionExportDto> ExportAsync(int companyId, FuelTransactionQuery query, CancellationToken cancellationToken);
+		Task<FuelTransactionPageDto> ListAsync(int companyId, int userId, FuelTransactionQuery query, int page, int pageSize, CancellationToken cancellationToken);
+		Task<FuelTransactionExportDto> ExportAsync(int companyId, int userId, FuelTransactionQuery query, CancellationToken cancellationToken);
 		/// <summary>The card spending of the days, by the rules of the list; optionally only of the assets of one branch, or without one.</summary>
-		Task<FuelSpendSummaryDto> SummaryAsync(int companyId, DateOnly from, DateOnly to, bool onlyNoBranch, int? branchId, CancellationToken cancellationToken);
-		Task<FuelTransactionResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<FuelSpendSummaryDto> SummaryAsync(int companyId, int userId, DateOnly from, DateOnly to, bool onlyNoBranch, int? branchId, CancellationToken cancellationToken);
+		Task<FuelTransactionResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		/// <summary>Changes the disposition, and the asset of a transaction whose asset the import did not find.</summary>
 		Task<FuelTransactionResult> PatchAsync(int companyId, int userId, int id, FuelTransactionPatchDto request, CancellationToken cancellationToken);
 	}
@@ -40,8 +40,9 @@ namespace api_server.FleetManagement
 	/// <summary>The fuel card transactions of a company.</summary>
 	public sealed class FuelTransactionsService : IFuelTransactionsService
 	{
-		public FuelTransactionsService(IRepository repository, ICompanySettingsService settings, IOptions<FuelEconomyOptions> options, TimeProvider time)
+		public FuelTransactionsService(IRepository repository, ICompanySettingsService settings, IOptions<FuelEconomyOptions> options, api_server.OrgAccess.IOrgAccessService access, TimeProvider time)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSettings = settings;
 			mOptions = options.Value;
@@ -58,9 +59,11 @@ namespace api_server.FleetManagement
 		}
 
 		/// <summary>The one place of the Over Cap rule, for the list, the sort, the totals, the export and the window.</summary>
-		private IQueryable<Joined> Rows(int companyId)
+		private IQueryable<Joined> Rows(api_server.OrgAccess.OrgReach reach)
 		{
-			var joined = from t in mRepository.GetQueryable<FleetFuelTransaction>(t => t.CompanyId == companyId).AsNoTracking()
+			var companyId = reach.CompanyId;
+			// A transaction without an asset is only for people who are not limited.
+			var joined = from t in mAccess.Records(reach, mRepository.GetQueryable<FleetFuelTransaction>(t => t.CompanyId == companyId), t => t.CompanyAssetId).AsNoTracking()
 				join a in mRepository.GetQueryable<CompanyAsset>().AsNoTracking() on t.CompanyAssetId equals (int?)a.Id into assets
 				from a in assets.DefaultIfEmpty()
 				select new
@@ -86,9 +89,9 @@ namespace api_server.FleetManagement
 			});
 		}
 
-		private IQueryable<Joined> Matching(int companyId, FuelTransactionQuery query, TimeZoneInfo zone)
+		private IQueryable<Joined> Matching(api_server.OrgAccess.OrgReach reach, FuelTransactionQuery query, TimeZoneInfo zone)
 		{
-			var rows = Rows(companyId);
+			var rows = Rows(reach);
 			if (query.From is { } from)
 			{
 				var start = AuditLogs.AuditLogRules.StartOfDayUtc(from, zone);
@@ -187,10 +190,10 @@ namespace api_server.FleetManagement
 			return dto;
 		}
 
-		public async Task<FuelTransactionPageDto> ListAsync(int companyId, FuelTransactionQuery query, int page, int pageSize, CancellationToken cancellationToken)
+		public async Task<FuelTransactionPageDto> ListAsync(int companyId, int userId, FuelTransactionQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
 			var zone = await ZoneAsync(companyId, cancellationToken);
-			var rows = Matching(companyId, query, zone);
+			var rows = Matching(await mAccess.ReachAsync(companyId, userId, cancellationToken), query, zone);
 			var totals = await rows.GroupBy(r => 1).Select(g => new
 			{
 				Count = g.Count(),
@@ -208,17 +211,17 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<FuelTransactionExportDto> ExportAsync(int companyId, FuelTransactionQuery query, CancellationToken cancellationToken)
+		public async Task<FuelTransactionExportDto> ExportAsync(int companyId, int userId, FuelTransactionQuery query, CancellationToken cancellationToken)
 		{
 			var zone = await ZoneAsync(companyId, cancellationToken);
-			var found = await Sort(Matching(companyId, query, zone), query.Sort, query.Descending, zone.Id).ToListAsync(cancellationToken);
+			var found = await Sort(Matching(await mAccess.ReachAsync(companyId, userId, cancellationToken), query, zone), query.Sort, query.Descending, zone.Id).ToListAsync(cancellationToken);
 			return new FuelTransactionExportDto { Items = found.Select(r => Fill(new FuelTransactionRowDto(), r, zone)).ToList() };
 		}
 
-		public async Task<FuelSpendSummaryDto> SummaryAsync(int companyId, DateOnly from, DateOnly to, bool onlyNoBranch, int? branchId, CancellationToken cancellationToken)
+		public async Task<FuelSpendSummaryDto> SummaryAsync(int companyId, int userId, DateOnly from, DateOnly to, bool onlyNoBranch, int? branchId, CancellationToken cancellationToken)
 		{
 			var zone = await ZoneAsync(companyId, cancellationToken);
-			var rows = Matching(companyId, new FuelTransactionQuery(from, to, null, null, null, false), zone);
+			var rows = Matching(await mAccess.ReachAsync(companyId, userId, cancellationToken), new FuelTransactionQuery(from, to, null, null, null, false), zone);
 			var assets = mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId);
 			if (onlyNoBranch) rows = rows.Where(r => !assets.Any(a => a.Id == r.Transaction.CompanyAssetId && a.OrgUnitId != null));
 			else if (branchId != null) rows = rows.Where(r => assets.Any(a => a.Id == r.Transaction.CompanyAssetId && a.OrgUnitId == branchId));
@@ -260,9 +263,10 @@ namespace api_server.FleetManagement
 
 		private const int TopDrivers = 10;
 
-		public async Task<FuelTransactionResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<FuelTransactionResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var row = await Rows(companyId).Where(r => r.Transaction.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var row = await Rows(reach).Where(r => r.Transaction.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (row == null) return new(FuelTransactionOutcome.FuelTransactionNotFound);
 			var t = row.Transaction;
 			var dto = Fill(new FuelTransactionDto(), row, await ZoneAsync(companyId, cancellationToken));
@@ -270,7 +274,7 @@ namespace api_server.FleetManagement
 			var userIds = changes.Select(c => c.ChangedByUserId).Append(t.ImportedByUserId).Distinct().ToList();
 			var names = await mRepository.GetQueryable<User>(u => userIds.Contains(u.Id)).AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.DisplayName, cancellationToken);
 			var assetIds = changes.SelectMany(c => new[] { c.FromAssetId, c.ToAssetId }).OfType<int>().Distinct().ToList();
-			var codes = await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && assetIds.Contains(a.Id)).AsNoTracking()
+			var codes = await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && assetIds.Contains(a.Id))).AsNoTracking()
 				.ToDictionaryAsync(a => a.Id, a => a.AssetCode, cancellationToken);
 			dto.ProviderNumber = t.ProviderNumber;
 			dto.TankCapacityLitres = row.Capacity;
@@ -327,7 +331,8 @@ namespace api_server.FleetManagement
 				{
 					db.ChangeTracker.Clear();
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-					var t = await mRepository.GetQueryable<FleetFuelTransaction>(x => x.Id == id && x.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+					var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+					var t = await mAccess.Records(reach, mRepository.GetQueryable<FleetFuelTransaction>(x => x.Id == id && x.CompanyId == companyId), x => x.CompanyAssetId).AsTracking().SingleOrDefaultAsync(cancellationToken);
 					if (t == null) { outcome = FuelTransactionOutcome.FuelTransactionNotFound; return; }
 					if (WorkOrderRules.Version(t.LatestUpdate) != request.Version!.Trim()) { outcome = FuelTransactionOutcome.FuelTransactionChanged; return; }
 					var now = mTime.GetUtcNow().UtcDateTime;
@@ -335,8 +340,9 @@ namespace api_server.FleetManagement
 					{
 						var changed = await mRepository.GetQueryable<FleetFuelTransactionChange>(c => c.TransactionId == id && c.KindId == FuelChangeKind.Asset).AsNoTracking().AnyAsync(cancellationToken);
 						if (!AssetEditable(t, changed)) { outcome = FuelTransactionOutcome.AssetFixed; return; }
-						if (request.AssetId.Value is { } asset
-							&& !await mRepository.GetQueryable<CompanyAsset>(a => a.Id == asset && a.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken))
+						// Without an asset the transaction would leave the caller's level.
+						if ((!reach.IsAll && request.AssetId.Value == null) || (request.AssetId.Value is { } asset
+							&& !await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.Id == asset && a.CompanyId == companyId)).AsNoTracking().AnyAsync(cancellationToken)))
 						{
 							outcome = FuelTransactionOutcome.AssetNotFound;
 							return;
@@ -367,12 +373,13 @@ namespace api_server.FleetManagement
 				return new(FuelTransactionOutcome.FuelTransactionChanged);
 			}
 			db.ChangeTracker.Clear();
-			return outcome == FuelTransactionOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : new(outcome);
+			return outcome == FuelTransactionOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : new(outcome);
 		}
 
 		private readonly IRepository mRepository;
 		private readonly ICompanySettingsService mSettings;
 		private readonly FuelEconomyOptions mOptions;
 		private readonly TimeProvider mTime;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 	}
 }

@@ -20,7 +20,18 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new OrgUnitLevel { Id = OrgUnitLevel.Corporate, Name = "Corporate" },
 					new OrgUnitLevel { Id = OrgUnitLevel.Division, Name = "Division" },
 					new OrgUnitLevel { Id = OrgUnitLevel.Region, Name = "Region" },
-					new OrgUnitLevel { Id = OrgUnitLevel.Branch, Name = "Branch" });
+					new OrgUnitLevel { Id = OrgUnitLevel.Branch, Name = "Branch" },
+					new OrgUnitLevel { Id = OrgUnitLevel.Department, Name = "Department" });
+			});
+
+			modelBuilder.Entity<OrgSettings>(entity =>
+			{
+				entity.ToTable("org_settings");
+				entity.HasKey(e => new { e.Id });
+				entity.Property(e => e.Id).ValueGeneratedOnAdd();
+				entity.HasIndex(e => e.CompanyId).IsUnique().HasDatabaseName("UX_org_settings_company");
+				entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Restrict);
+				entity.HasOne<User>().WithMany().HasForeignKey(e => e.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
 			});
 
 			modelBuilder.Entity<OrgUnit>(entity =>

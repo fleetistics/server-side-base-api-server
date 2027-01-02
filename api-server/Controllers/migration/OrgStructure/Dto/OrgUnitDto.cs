@@ -37,6 +37,8 @@ namespace api_server.OrgStructure
 		public string? State { get; set; }
 		public string? Zip { get; set; }
 		public bool IsActive { get; set; }
+		/// <summary>A unit above the caller's level: only its name and place in the tree are given.</summary>
+		public bool IsPathOnly { get; set; }
 		/// <summary>Sent back with a draft save, which refuses a level someone else changed meanwhile.</summary>
 		public string Version { get; set; } = "";
 		/// <summary>The assets on this unit itself, from the same source as HasAssets. Filled by the list; 0 in an answer that did not count.</summary>

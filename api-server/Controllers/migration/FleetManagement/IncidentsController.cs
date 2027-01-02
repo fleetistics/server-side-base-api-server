@@ -33,14 +33,14 @@ namespace api_server.FleetManagement
 			if (show is not (null or "open" or "critical" or "injuries" or "month"))
 				return FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", new Dictionary<string, string[]> { ["Show"] = ["There is no such filter."] });
 			var size = Math.Clamp(pageSize, 1, IncidentLimits.PageSize);
-			return Ok(await mIncidents.ListAsync(CompanyId, new IncidentQuery(search, typeId, statusId, sort, descending, show), Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mIncidents.ListAsync(CompanyId, UserId, new IncidentQuery(search, typeId, statusId, sort, descending, show), Math.Max(page, 1), size, cancellationToken));
 		}
 
 		[HttpGet("/api/fleet/incidents/summary")]
 		[ProducesResponseType(typeof(IncidentSummaryDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetIncidentSummary(CancellationToken cancellationToken)
 		{
-			return Ok(await mIncidents.SummaryAsync(CompanyId, cancellationToken));
+			return Ok(await mIncidents.SummaryAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		[HttpGet("/api/fleet/incidents/{id:int}")]
@@ -48,7 +48,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetIncident([FromRoute] int id, CancellationToken cancellationToken)
 		{
-			var result = await mIncidents.GetAsync(CompanyId, id, cancellationToken);
+			var result = await mIncidents.GetAsync(CompanyId, UserId, id, cancellationToken);
 			return result.Outcome == IncidentOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
 		}
 
@@ -101,7 +101,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
 		public async Task<IActionResult> GetIncidentFile([FromRoute] int id, [FromRoute] int fileId, CancellationToken cancellationToken)
 		{
-			var result = await mFiles.OpenAsync(CompanyId, id, fileId, cancellationToken);
+			var result = await mFiles.OpenAsync(CompanyId, UserId, id, fileId, cancellationToken);
 			if (result.Outcome != IncidentFileOutcome.Done) return Failure(result.Outcome);
 			Response.Headers["X-Content-Type-Options"] = "nosniff";
 			Response.Headers["Cache-Control"] = "private";
@@ -140,7 +140,7 @@ namespace api_server.FleetManagement
 			switch (outcome)
 			{
 				case IncidentShareOutcome.Done:
-					var result = await mIncidents.GetAsync(CompanyId, id, cancellationToken);
+					var result = await mIncidents.GetAsync(CompanyId, UserId, id, cancellationToken);
 					return Created($"/api/fleet/incidents/{id}", result.Value);
 				case IncidentShareOutcome.IncidentNotFound:
 					return Failure(IncidentOutcome.IncidentNotFound);
@@ -158,6 +158,8 @@ namespace api_server.FleetManagement
 		{
 			IncidentOutcome.IncidentNotFound => Fail(StatusCodes.Status404NotFound, nameof(IncidentOutcome.IncidentNotFound), "There is no such incident."),
 			IncidentOutcome.AssetNotFound => Field(nameof(IncidentOutcome.AssetNotFound), "AssetId", "That asset is not available."),
+			IncidentOutcome.AssetLosesView => Field(nameof(IncidentOutcome.AssetLosesView), "AssetId", "Choose a vehicle or person of your level, or leave this as it is."),
+			IncidentOutcome.DriverLosesView => Field(nameof(IncidentOutcome.DriverLosesView), "DriverUserId", "Choose a vehicle or person of your level, or leave this as it is."),
 			IncidentOutcome.DriverNotMember => Field(nameof(IncidentOutcome.DriverNotMember), "DriverUserId", "Choose an active member of your company."),
 			IncidentOutcome.DateInFuture => Field("ValidationFailed", "IncidentDate", "The date cannot be in the future."),
 			IncidentOutcome.IncidentChanged => Fail(StatusCodes.Status409Conflict, nameof(IncidentOutcome.IncidentChanged), "Someone else changed this incident."),

@@ -30,8 +30,11 @@ namespace api_server.Training
 		private const int HardestMax = 10;
 		private const int HardestMinAnswers = 3;
 
-		public TrainingDashboardService(IRepository repository, ITrainingAccess access, TimeProvider time)
+		private readonly api_server.OrgAccess.IOrgAccessService mOrgAccess;
+
+		public TrainingDashboardService(IRepository repository, ITrainingAccess access, api_server.OrgAccess.IOrgAccessService orgAccess, TimeProvider time)
 		{
+			mOrgAccess = orgAccess;
 			mRepository = repository;
 			mAccess = access;
 			mTime = time;
@@ -48,7 +51,7 @@ namespace api_server.Training
 			if (!Tracks.Contains(track)) errors["Track"] = ["Track must be all, users or admins."];
 			var courseId = string.IsNullOrWhiteSpace(query.CourseId) ? null : query.CourseId.Trim();
 			if (courseId != null && TrainingCourseCatalog.Find(courseId) == null) errors["CourseId"] = ["That course does not exist."];
-			var members = await TrainingMembers.ListAsync(mRepository, companyId, cancellationToken);
+			var members = await TrainingMembers.SeenAsync(mRepository, mOrgAccess, userId, companyId, cancellationToken);
 			if (query.UserId != null && members.All(m => m.UserId != query.UserId)) errors["UserId"] = ["That person is not in your company."];
 			if (errors.Count > 0) return TrainingResult<TrainingDashboardDto>.Fail(TrainingOutcome.ValidationFailed, errors);
 
@@ -69,7 +72,7 @@ namespace api_server.Training
 
 			var rows = scopedMembers.Select(m => PersonRow(m, attempts.Where(a => a.UserId == m.UserId).ToList(), required)).ToList();
 			var openFeedback = (await mRepository.GetQueryable<TrainingFeedback>(f => f.CompanyId == companyId && (f.Status == TrainingFeedbackStatus.New || f.Status == TrainingFeedbackStatus.InProgress)).AsNoTracking().ToListAsync(cancellationToken))
-				.Where(f => courseIds.Contains(f.CourseId) && (query.UserId == null || f.UserId == query.UserId)).OrderByDescending(f => f.CreatedAt).ToList();
+				.Where(f => courseIds.Contains(f.CourseId) && memberIds.Contains(f.UserId) && (query.UserId == null || f.UserId == query.UserId)).OrderByDescending(f => f.CreatedAt).ToList();
 
 			// Timeline: one bucket per day, or per week when the span is over 90 days.
 			var startMs = from > DateTime.MinValue ? from : (finished.Count > 0 ? finished[0].FinishedAt!.Value : now.AddDays(-90));
@@ -131,7 +134,7 @@ namespace api_server.Training
 			if (!caller.IsAdmin) return TrainingResult<TrainingPeoplePageDto>.Fail(TrainingOutcome.TrainingAdminOnly);
 			var errors = CheckPeopleQuery(query);
 			if (errors.Count > 0) return TrainingResult<TrainingPeoplePageDto>.Fail(TrainingOutcome.ValidationFailed, errors);
-			var all = await QueryPeopleAsync(companyId, query, cancellationToken);
+			var all = await QueryPeopleAsync(userId, companyId, query, cancellationToken);
 			var items = all.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToList();
 			return TrainingResult<TrainingPeoplePageDto>.Ok(new TrainingPeoplePageDto { Items = items, Total = all.Count, Page = query.Page, PageSize = query.PageSize });
 		}
@@ -142,7 +145,7 @@ namespace api_server.Training
 			if (!caller.IsAdmin) return TrainingResult<(byte[], string)>.Fail(TrainingOutcome.TrainingAdminOnly);
 			var errors = CheckPeopleQuery(query);
 			if (errors.Count > 0) return TrainingResult<(byte[], string)>.Fail(TrainingOutcome.ValidationFailed, errors);
-			var all = await QueryPeopleAsync(companyId, query, cancellationToken);
+			var all = await QueryPeopleAsync(userId, companyId, query, cancellationToken);
 			var sb = new StringBuilder("Name,Email,Role,Status,Courses passed,Courses required,Fully trained,Average best score,Last activity\r\n");
 			foreach (var r in all)
 				sb.Append(string.Join(',', TrainingRules.CsvField(r.Name), TrainingRules.CsvField(r.Email), TrainingRules.CsvField(r.Role), r.Status,
@@ -165,9 +168,9 @@ namespace api_server.Training
 		}
 
 		/// <summary>One query for the members, one for their attempts; then filter, sort and page in memory (a company is a few hundred people).</summary>
-		private async Task<List<TrainingPersonRowDto>> QueryPeopleAsync(int companyId, TrainingPeopleQuery q, CancellationToken cancellationToken)
+		private async Task<List<TrainingPersonRowDto>> QueryPeopleAsync(int userId, int companyId, TrainingPeopleQuery q, CancellationToken cancellationToken)
 		{
-			var members = await TrainingMembers.ListAsync(mRepository, companyId, cancellationToken);
+			var members = await TrainingMembers.SeenAsync(mRepository, mOrgAccess, userId, companyId, cancellationToken);
 			var attempts = await mRepository.GetQueryable<TrainingAttempt>(a => a.CompanyId == companyId).AsNoTracking().ToListAsync(cancellationToken);
 			var byUser = attempts.GroupBy(a => a.UserId).ToDictionary(g => g.Key, g => g.ToList());
 			var required = TrainingCourseCatalog.Courses.Where(c => c.Track == TrainingTrack.Users).ToList();

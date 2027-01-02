@@ -188,7 +188,17 @@ namespace api_server.ScheduledReports
 					await RetryAsync(repository, run, until, "File storage is not available.", cancellationToken);
 					return;
 				}
-				var report = await services.GetRequiredService<IReportCsvService>().BuildAsync(run.CompanyId, run.ReportId, run.FromDate, run.ToDate, cancellationToken);
+				// The file holds what the schedule's responsible person sees today.
+				var owner = await repository.GetQueryable<ReportSchedule>(s => s.Id == run.ScheduleId && s.CompanyId == run.CompanyId).AsNoTracking()
+					.Select(s => (int?)s.ResponsibleUserId).FirstOrDefaultAsync(cancellationToken);
+				if (owner is not { } ownerId)
+				{
+					await FailAsync(repository, run, until, "The report could not be made.", cancellationToken);
+					return;
+				}
+				var reach = await services.GetRequiredService<api_server.OrgAccess.IOrgAccessService>().ReachAsync(run.CompanyId, ownerId, cancellationToken);
+				var stamp = reach.Stamp;
+				var report = await services.GetRequiredService<IReportCsvService>().BuildAsync(run.CompanyId, ownerId, run.ReportId, run.FromDate, run.ToDate, cancellationToken);
 				if (report.Content.LongLength > ScheduledReportLimits.FileBytes)
 				{
 					await FailAsync(repository, run, until, "The report is larger than 50 MB.", cancellationToken);
@@ -200,7 +210,7 @@ namespace api_server.ScheduledReports
 				stored = name;
 				var finished = time.GetUtcNow().UtcDateTime;
 				var won = await repository.GetQueryable<ReportRun>(r => r.Id == id && r.StatusId == ReportRunStatus.Waiting && r.FileName == null && r.LeaseUntil == until)
-					.ExecuteUpdateAsync(set => set.SetProperty(r => r.FileName, name).SetProperty(r => r.SizeBytes, report.Content.LongLength)
+					.ExecuteUpdateAsync(set => set.SetProperty(r => r.ReachUnitIds, stamp).SetProperty(r => r.FileName, name).SetProperty(r => r.SizeBytes, report.Content.LongLength)
 						.SetProperty(r => r.RowCount, report.Rows).SetProperty(r => r.StatusId, ReportRunStatus.Delivering).SetProperty(r => r.FinishedDate, finished)
 						.SetProperty(r => r.LeaseUntil, (DateTime?)null).SetProperty(r => r.NextAttempt, (DateTime?)null).SetProperty(r => r.Problem, (string?)null), cancellationToken);
 				if (won == 0) files.Delete(name);

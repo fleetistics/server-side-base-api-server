@@ -37,7 +37,14 @@ namespace api_server.Reports
 		{
 			var (jobs, moves, names) = await JobProgressReader.LoadAsync(repository, frame.CompanyId, frame.From, frame.To, cancellationToken);
 			var now = time.GetUtcNow().UtcDateTime;
-			var rows = jobs.Select(j =>
+			// A line of this report is a person's work: a limited person sees the jobs of the people of their level and their own.
+			IEnumerable<db_model.Jobs.Job> seen = jobs;
+			if (!frame.Reach.IsAll)
+			{
+				var persons = (await access.PersonIds(frame.Reach).ToListAsync(cancellationToken)).ToHashSet();
+				seen = jobs.Where(j => j.AssigneeUserId is { } assignee && (assignee == frame.Reach.UserId || persons.Contains(assignee)));
+			}
+			var rows = seen.Select(j =>
 			{
 				var day = j.PlannedDate!.Value;
 				var planned = j.PlannedTime is { } at ? ReportTimes.ToUtc(day, at, frame.Zone) : (DateTime?)null;
@@ -68,8 +75,8 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> CurrentInventoryAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			var items = await stock.CurrentAsync(frame.CompanyId, cancellationToken);
-			var summary = await stock.SummaryAsync(frame.CompanyId, cancellationToken);
+			var items = await stock.CurrentAsync(frame.CompanyId, frame.UserId, cancellationToken);
+			var summary = await stock.SummaryAsync(frame.CompanyId, frame.UserId, cancellationToken);
 			return new ReportTable
 			{
 				Columns = [new("name", "Name", "text"), new("partNumber", "Part number", "text"), new("type", "Type", "text"), new("location", "Location", "text"), new("branch", "Branch", "text"),
@@ -82,7 +89,7 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> InventoryReorderAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			var items = await stock.ReorderAsync(frame.CompanyId, cancellationToken);
+			var items = await stock.ReorderAsync(frame.CompanyId, frame.UserId, cancellationToken);
 			return new ReportTable
 			{
 				Columns = [new("name", "Name", "text"), new("partNumber", "Part number", "text"), new("vendor", "Vendor", "text"), new("onHand", "On hand", "number", true),
@@ -97,7 +104,7 @@ namespace api_server.Reports
 		private async Task<ReportTable> TimeCardAsync(Frame frame, CancellationToken cancellationToken)
 		{
 			// Two days around the period: a stretch can start the evening before it or end after its last day.
-			var entries = await kiosk.TimeCardEntriesAsync(frame.CompanyId, frame.From.AddDays(-2), frame.To.AddDays(2), cancellationToken);
+			var entries = await kiosk.TimeCardEntriesAsync(frame.CompanyId, frame.UserId, frame.From.AddDays(-2), frame.To.AddDays(2), cancellationToken);
 			var rows = entries.GroupBy(e => e.UserId).SelectMany(person =>
 			{
 				var latest = person.Last();

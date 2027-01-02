@@ -6,6 +6,18 @@ namespace api_server.Inventory
 {
 	public static class CheckoutStock
 	{
+		/// <summary>The check-outs of items and kits of the caller's level, and always those the caller holds.</summary>
+		public static IQueryable<StockCheckout> Seen(IRepository repository, api_server.OrgAccess.IOrgAccessService access, api_server.OrgAccess.OrgReach reach)
+		{
+			var companyId = reach.CompanyId;
+			var checkouts = repository.GetQueryable<StockCheckout>(c => c.CompanyId == companyId);
+			if (reach.IsAll) return checkouts;
+			var me = reach.UserId;
+			var items = access.OnUnits(reach, repository.GetQueryable<StockItem>(i => i.CompanyId == companyId), i => i.OrgUnitId).Select(i => (int?)i.Id);
+			var kits = access.OnUnits(reach, repository.GetQueryable<StockAssembly>(a => a.CompanyId == companyId), a => a.OrgUnitId).Select(a => (int?)a.Id);
+			return checkouts.Where(c => c.PersonUserId == me || items.Contains(c.ItemId) || kits.Contains(c.AssemblyId));
+		}
+
 		/// <summary>The units of an item that are checked out and not back.</summary>
 		public static Task<long> UnitsOutAsync(IRepository repository, int companyId, int itemId, CancellationToken cancellationToken) =>
 			(from c in repository.GetQueryable<StockCheckout>(c => c.CompanyId == companyId && c.ReturnedDate == null)

@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace api_server.BillingManagement
 {
-	public enum SalesTaxOutcome { Done, Invalid, Changed, NothingChanged, NoCompany }
+	public enum SalesTaxOutcome { Done, Invalid, Changed, NothingChanged }
 
 	public sealed record SalesTaxResult(SalesTaxOutcome Outcome, SalesTaxSettingsDto? Value = null, IReadOnlyDictionary<string, string[]>? Errors = null);
 
@@ -87,7 +87,6 @@ namespace api_server.BillingManagement
 
 		public async Task<SalesTaxResult> SaveAsync(int companyId, int userId, int sessionId, string? ip, SalesTaxSaveDto request, CancellationToken cancellationToken)
 		{
-			if (companyId == CompanyConsts.PublicCompanyId) return new(SalesTaxOutcome.NoCompany);
 			var errors = Check(request);
 			if (errors.Count > 0) return new(SalesTaxOutcome.Invalid, Errors: errors);
 			var name = await CompanyNameAsync(companyId, cancellationToken);

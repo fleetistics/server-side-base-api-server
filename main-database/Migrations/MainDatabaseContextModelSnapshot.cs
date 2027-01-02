@@ -238,6 +238,9 @@ namespace main_database.Migrations
                     b.Property<short?>("ModeId")
                         .HasColumnType("smallint");
 
+                    b.PrimitiveCollection<int[]>("ReachUnitIds")
+                        .HasColumnType("integer[]");
+
                     b.Property<string>("SkillKeys")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -2726,6 +2729,13 @@ namespace main_database.Migrations
                             CategoryId = (short)2,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Sales tax settings saved"
+                        },
+                        new
+                        {
+                            Id = (short)60,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Organization limit changed"
                         });
                 });
 
@@ -16040,6 +16050,43 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.OrgStructure.OrgSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ChangedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("LimitToLevel")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangedByUserId");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_org_settings_company");
+
+                    b.ToTable("org_settings", (string)null);
+                });
+
             modelBuilder.Entity("db_model.OrgStructure.OrgTransfer", b =>
                 {
                     b.Property<int>("Id")
@@ -16296,6 +16343,12 @@ namespace main_database.Migrations
                             Id = (short)4,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Branch"
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Department"
                         });
                 });
 
@@ -17987,6 +18040,9 @@ namespace main_database.Migrations
                     b.Property<string>("Problem")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.PrimitiveCollection<int[]>("ReachUnitIds")
+                        .HasColumnType("integer[]");
 
                     b.Property<short>("ReportId")
                         .HasColumnType("smallint");
@@ -27451,6 +27507,21 @@ namespace main_database.Migrations
                     b.HasOne("db_model.UserManagement.User", null)
                         .WithMany()
                         .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.OrgStructure.OrgSettings", b =>
+                {
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

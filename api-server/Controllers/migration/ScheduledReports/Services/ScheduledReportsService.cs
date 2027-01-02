@@ -7,6 +7,8 @@ using db_model.UserManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
+using api_server.OrgAccess;
+
 namespace api_server.ScheduledReports
 {
 	public enum ScheduledReportOutcome
@@ -26,26 +28,26 @@ namespace api_server.ScheduledReports
 	public interface IScheduledReportsService
 	{
 		Task<ScheduledReportOptionsDto> OptionsAsync(int companyId, CancellationToken cancellationToken);
-		Task<List<ReportMemberDto>> MembersAsync(int companyId, string? search, CancellationToken cancellationToken);
-		Task<ScheduledReportSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
-		Task<ReportSchedulePageDto> ListAsync(int companyId, string? search, string? show, int page, CancellationToken cancellationToken);
-		Task<ReportScheduleDto?> ReadAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<List<ReportMemberDto>> MembersAsync(int companyId, int userId, string? search, CancellationToken cancellationToken);
+		Task<ScheduledReportSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<ReportSchedulePageDto> ListAsync(int companyId, int userId, string? search, string? show, int page, CancellationToken cancellationToken);
+		Task<ReportScheduleDto?> ReadAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		/// <summary><paramref name="portalUrl"/> is null when the address of the portal is not known.</summary>
 		Task<ScheduledReportResult> CreateAsync(int companyId, int userId, ReportScheduleSaveDto request, string? portalUrl, CancellationToken cancellationToken);
-		Task<ScheduledReportResult> UpdateAsync(int companyId, int id, ReportScheduleSaveDto request, string? portalUrl, CancellationToken cancellationToken);
-		Task<ScheduledReportResult> PauseAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<ScheduledReportResult> UpdateAsync(int companyId, int userId, int id, ReportScheduleSaveDto request, string? portalUrl, CancellationToken cancellationToken);
+		Task<ScheduledReportResult> PauseAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<ScheduledReportResult> ResumeAsync(int companyId, int userId, int id, ReportScheduleResumeDto request, CancellationToken cancellationToken);
-		Task<ScheduledReportResult> DeleteAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<ScheduledReportResult> DeleteAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		/// <summary>The Id of the result is the new run.</summary>
 		Task<ScheduledReportResult> SendNowAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
-		Task<ReportRunPageDto> RunsAsync(int companyId, int? scheduleId, int page, CancellationToken cancellationToken);
-		Task<ReportRunDto?> RunAsync(int companyId, int runId, CancellationToken cancellationToken);
+		Task<ReportRunPageDto> RunsAsync(int companyId, int userId, int? scheduleId, int page, CancellationToken cancellationToken);
+		Task<ReportRunDto?> RunAsync(int companyId, int userId, int runId, CancellationToken cancellationToken);
 		/// <summary>The stored file of a run and the name to download it as; null when there is none.</summary>
-		Task<(string FileName, string DownloadName)?> FileAsync(int companyId, int runId, CancellationToken cancellationToken);
+		Task<(string FileName, string DownloadName)?> FileAsync(int companyId, int userId, int runId, CancellationToken cancellationToken);
 	}
 
 	public sealed class ScheduledReportsService(IRepository repository, ICompanySettingsService settings, TimeProvider time,
-		ILogger<ScheduledReportsService> logger) : IScheduledReportsService
+		ILogger<ScheduledReportsService> logger, api_server.OrgAccess.IOrgAccessService access) : IScheduledReportsService
 	{
 		private const int LockClass = 48_001;
 		private const int PickerRows = 20;
@@ -54,6 +56,18 @@ namespace api_server.ScheduledReports
 		private IQueryable<ReportSchedule> Schedules(int companyId) => repository.GetQueryable<ReportSchedule>(s => s.CompanyId == companyId && s.DeletedDate == null);
 		private IQueryable<ReportScheduleRecipient> Recipients(int companyId) => repository.GetQueryable<ReportScheduleRecipient>(r => r.CompanyId == companyId);
 		private IQueryable<ReportRun> Runs(int companyId) => repository.GetQueryable<ReportRun>(r => r.CompanyId == companyId);
+
+		// The level rule: the schedules of oneself and of the people one sees; their runs, and the runs one is a recipient of.
+		private IQueryable<ReportSchedule> Seen(OrgReach reach, IQueryable<ReportSchedule> schedules) => access.People(reach, schedules, s => (int?)s.ResponsibleUserId);
+
+		private IQueryable<ReportRun> SeenRuns(OrgReach reach)
+		{
+			var runs = Runs(reach.CompanyId);
+			if (reach.IsAll) return runs;
+			var schedules = Seen(reach, repository.GetQueryable<ReportSchedule>(s => s.CompanyId == reach.CompanyId)).Select(s => s.Id);
+			var received = repository.GetQueryable<ReportRunRecipient>(p => p.CompanyId == reach.CompanyId && p.UserId == reach.UserId).Select(p => p.RunId);
+			return runs.Where(r => schedules.Contains(r.ScheduleId) || received.Contains(r.Id));
+		}
 
 		// Active members of the company whose user is Active, as KioskPeople.Members.
 		private IQueryable<User> Members(int companyId)
@@ -76,9 +90,10 @@ namespace api_server.ScheduledReports
 			}).ToList(),
 		};
 
-		public async Task<List<ReportMemberDto>> MembersAsync(int companyId, string? search, CancellationToken cancellationToken)
+		public async Task<List<ReportMemberDto>> MembersAsync(int companyId, int userId, string? search, CancellationToken cancellationToken)
 		{
-			var members = Members(companyId);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var members = access.People(reach, Members(companyId), u => (int?)u.Id);
 			if (!string.IsNullOrWhiteSpace(search))
 			{
 				var term = search.Trim().ToLower();
@@ -98,29 +113,31 @@ namespace api_server.ScheduledReports
 			return active.Where(s => s.NextRun <= soon);
 		}
 
-		public async Task<ScheduledReportSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<ScheduledReportSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var schedules = Schedules(companyId).AsNoTracking();
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var schedules = Seen(reach, Schedules(companyId)).AsNoTracking();
 			return new ScheduledReportSummaryDto
 			{
 				Total = await schedules.CountAsync(cancellationToken),
 				Active = await Shown(schedules, "active").CountAsync(cancellationToken),
 				DueIn7Days = await Shown(schedules, "due").CountAsync(cancellationToken),
-				Recipients = await Recipients(companyId).AsNoTracking().Where(r => schedules.Any(s => s.Id == r.ScheduleId)).Select(r => r.UserId).Distinct()
+				Recipients = await access.People(reach, Recipients(companyId), r => (int?)r.UserId).AsNoTracking().Where(r => schedules.Any(s => s.Id == r.ScheduleId)).Select(r => r.UserId).Distinct()
 					.CountAsync(cancellationToken),
 			};
 		}
 
-		public async Task<ReportSchedulePageDto> ListAsync(int companyId, string? search, string? show, int page, CancellationToken cancellationToken)
+		public async Task<ReportSchedulePageDto> ListAsync(int companyId, int userId, string? search, string? show, int page, CancellationToken cancellationToken)
 		{
 			// At most a hundred per company, so the search over report, frequency and names is made here.
-			var schedules = Schedules(companyId).AsNoTracking();
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var schedules = Seen(reach, Schedules(companyId)).AsNoTracking();
 			var all = await schedules.CountAsync(cancellationToken);
 			var matching = await Shown(schedules, show).OrderByDescending(s => s.Id).ToListAsync(cancellationToken);
 			if (!string.IsNullOrWhiteSpace(search))
 			{
 				var term = search.Trim();
-				var people = await (from r in Recipients(companyId).AsNoTracking()
+				var people = await (from r in access.People(reach, Recipients(companyId), r => (int?)r.UserId).AsNoTracking()
 					join u in repository.GetQueryable<User>().AsNoTracking() on r.UserId equals u.Id
 					select new { r.ScheduleId, u.DisplayName }).ToListAsync(cancellationToken);
 				var named = people.Where(p => p.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)).Select(p => p.ScheduleId).ToHashSet();
@@ -129,26 +146,28 @@ namespace api_server.ScheduledReports
 					|| ReportTimes.Frequency(s).Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
 			}
 			var shown = matching.Skip((page - 1) * ScheduledReportLimits.PageSize).Take(ScheduledReportLimits.PageSize).ToList();
-			return new ReportSchedulePageDto { Schedules = await ToDtosAsync(companyId, shown, cancellationToken), Total = matching.Count, All = all };
+			return new ReportSchedulePageDto { Schedules = await ToDtosAsync(reach, shown, cancellationToken), Total = matching.Count, All = all };
 		}
 
-		public async Task<ReportScheduleDto?> ReadAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<ReportScheduleDto?> ReadAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var schedule = await Schedules(companyId).AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
-			return schedule == null ? null : (await ToDtosAsync(companyId, [schedule], cancellationToken))[0];
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var schedule = await Seen(reach, Schedules(companyId)).AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+			return schedule == null ? null : (await ToDtosAsync(reach, [schedule], cancellationToken))[0];
 		}
 
-		private async Task<List<ReportScheduleDto>> ToDtosAsync(int companyId, List<ReportSchedule> schedules, CancellationToken cancellationToken)
+		private async Task<List<ReportScheduleDto>> ToDtosAsync(OrgReach reach, List<ReportSchedule> schedules, CancellationToken cancellationToken)
 		{
+			var companyId = reach.CompanyId;
 			var ids = schedules.Select(s => s.Id).ToList();
-			var people = await (from r in Recipients(companyId).AsNoTracking().Where(r => ids.Contains(r.ScheduleId))
+			var people = await (from r in access.People(reach, Recipients(companyId), r => (int?)r.UserId).AsNoTracking().Where(r => ids.Contains(r.ScheduleId))
 				join u in repository.GetQueryable<User>().AsNoTracking() on r.UserId equals u.Id
 				orderby u.DisplayName
 				select new { r.ScheduleId, r.UserId, u.DisplayName }).ToListAsync(cancellationToken);
 			var userIds = people.Select(p => p.UserId).Distinct().ToList();
 			var members = (await Members(companyId).Where(u => userIds.Contains(u.Id)).Select(u => u.Id).ToListAsync(cancellationToken)).ToHashSet();
 			var latest = await Runs(companyId).Where(r => ids.Contains(r.ScheduleId)).GroupBy(r => r.ScheduleId).Select(g => g.Max(r => r.Id)).ToListAsync(cancellationToken);
-			var runs = await RowsAsync(companyId, await Runs(companyId).AsNoTracking().Where(r => latest.Contains(r.Id)).ToListAsync(cancellationToken), cancellationToken);
+			var runs = await RowsAsync(reach, await Runs(companyId).AsNoTracking().Where(r => latest.Contains(r.Id)).ToListAsync(cancellationToken), cancellationToken);
 			var lastRuns = runs.ToDictionary(r => r.ScheduleId);
 
 			return schedules.Select(s => new ReportScheduleDto
@@ -163,8 +182,9 @@ namespace api_server.ScheduledReports
 
 		private sealed record Checked(TimeOnly Time, int[] Recipients, string ZoneId, TimeZoneInfo Zone, DateTime? Next);
 
-		private async Task<(Checked? Value, Dictionary<string, string[]> Errors)> CheckAsync(int companyId, ReportScheduleSaveDto request, CancellationToken cancellationToken)
+		private async Task<(Checked? Value, Dictionary<string, string[]> Errors)> CheckAsync(int companyId, int userId, ReportScheduleSaveDto request, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var errors = new Dictionary<string, string[]>();
 			if (request.ReportId < 1 || request.ReportId > ScheduledReportKind.Max) errors["ReportId"] = ["Select a report."];
 			else if (ScheduledReportKind.HasPeriod(request.ReportId) && request.PeriodId is not (>= 1 and <= ReportPeriod.Max)) errors["PeriodId"] = ["Select the period of the data."];
@@ -179,7 +199,7 @@ namespace api_server.ScheduledReports
 			var recipients = (request.RecipientIds ?? []).Distinct().ToArray();
 			if (recipients.Length == 0) errors["RecipientIds"] = ["Add at least one recipient."];
 			else if (recipients.Length > ScheduledReportLimits.Recipients) errors["RecipientIds"] = [$"At most {ScheduledReportLimits.Recipients} recipients."];
-			else if (await Members(companyId).Where(u => recipients.Contains(u.Id)).CountAsync(cancellationToken) != recipients.Length)
+			else if (await access.People(reach, Members(companyId), u => (int?)u.Id).Where(u => recipients.Contains(u.Id)).CountAsync(cancellationToken) != recipients.Length)
 			{
 				errors["RecipientIds"] = ["Only active members of the company can get a report. Remove the others."];
 			}
@@ -212,7 +232,7 @@ namespace api_server.ScheduledReports
 
 		public async Task<ScheduledReportResult> CreateAsync(int companyId, int userId, ReportScheduleSaveDto request, string? portalUrl, CancellationToken cancellationToken)
 		{
-			var (value, errors) = await CheckAsync(companyId, request, cancellationToken);
+			var (value, errors) = await CheckAsync(companyId, userId, request, cancellationToken);
 			if (value == null) return new(ScheduledReportOutcome.Invalid, Errors: errors);
 			if (portalUrl == null) return new(ScheduledReportOutcome.PortalAddressMissing);
 
@@ -236,14 +256,15 @@ namespace api_server.ScheduledReports
 			}, cancellationToken);
 		}
 
-		public async Task<ScheduledReportResult> UpdateAsync(int companyId, int id, ReportScheduleSaveDto request, string? portalUrl, CancellationToken cancellationToken)
+		public async Task<ScheduledReportResult> UpdateAsync(int companyId, int userId, int id, ReportScheduleSaveDto request, string? portalUrl, CancellationToken cancellationToken)
 		{
-			if (!await Schedules(companyId).AnyAsync(s => s.Id == id, cancellationToken)) return new(ScheduledReportOutcome.ScheduleNotFound);
-			var (value, errors) = await CheckAsync(companyId, request, cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			if (!await Seen(reach, Schedules(companyId)).AnyAsync(s => s.Id == id, cancellationToken)) return new(ScheduledReportOutcome.ScheduleNotFound);
+			var (value, errors) = await CheckAsync(companyId, userId, request, cancellationToken);
 			if (value == null) return new(ScheduledReportOutcome.Invalid, Errors: errors);
 			if (portalUrl == null) return new(ScheduledReportOutcome.PortalAddressMissing);
 
-			return await ChangeAsync(companyId, id, async schedule =>
+			return await ChangeAsync(companyId, userId, id, async schedule =>
 			{
 				if (schedule.Version != request.Version) return new(ScheduledReportOutcome.ScheduleChanged);
 				Apply(schedule, request, value, portalUrl);
@@ -251,7 +272,8 @@ namespace api_server.ScheduledReports
 				if (schedule.StatusId == ReportScheduleStatus.Completed) schedule.StatusId = ReportScheduleStatus.Active;
 				schedule.NextRun = schedule.StatusId == ReportScheduleStatus.Active ? value.Next : null;
 				schedule.Version++;
-				foreach (var old in await Recipients(companyId).Where(r => r.ScheduleId == id).ToListAsync(cancellationToken))
+				// Recipients outside the caller's level stay: the caller never saw them.
+				foreach (var old in await access.People(reach, Recipients(companyId), r => (int?)r.UserId).Where(r => r.ScheduleId == id).ToListAsync(cancellationToken))
 				{
 					if (!value.Recipients.Contains(old.UserId)) repository.Delete(old);
 				}
@@ -262,7 +284,7 @@ namespace api_server.ScheduledReports
 			}, cancellationToken);
 		}
 
-		public Task<ScheduledReportResult> PauseAsync(int companyId, int id, CancellationToken cancellationToken) => ChangeAsync(companyId, id, async schedule =>
+		public Task<ScheduledReportResult> PauseAsync(int companyId, int userId, int id, CancellationToken cancellationToken) => ChangeAsync(companyId, userId, id, async schedule =>
 		{
 			if (schedule.StatusId == ReportScheduleStatus.Active)
 			{
@@ -278,7 +300,7 @@ namespace api_server.ScheduledReports
 		public async Task<ScheduledReportResult> ResumeAsync(int companyId, int userId, int id, ReportScheduleResumeDto request, CancellationToken cancellationToken)
 		{
 			var zoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken);
-			return await ChangeAsync(companyId, id, async schedule =>
+			return await ChangeAsync(companyId, userId, id, async schedule =>
 			{
 				if (schedule.StatusId == ReportScheduleStatus.Active) return new(ScheduledReportOutcome.Done, id);
 				if (schedule.CadenceId == ReportCadence.Once && request.StartDate is { } day)
@@ -300,7 +322,7 @@ namespace api_server.ScheduledReports
 			}, cancellationToken);
 		}
 
-		public Task<ScheduledReportResult> DeleteAsync(int companyId, int id, CancellationToken cancellationToken) => ChangeAsync(companyId, id, async schedule =>
+		public Task<ScheduledReportResult> DeleteAsync(int companyId, int userId, int id, CancellationToken cancellationToken) => ChangeAsync(companyId, userId, id, async schedule =>
 		{
 			var now = time.GetUtcNow().UtcDateTime;
 			schedule.DeletedDate = now;
@@ -321,7 +343,7 @@ namespace api_server.ScheduledReports
 		public async Task<ScheduledReportResult> SendNowAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
 			var zoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken);
-			return await ChangeAsync(companyId, id, async schedule =>
+			return await ChangeAsync(companyId, userId, id, async schedule =>
 			{
 				// The zone as it is now; the schedule and its next run stay as they are.
 				repository.DbContext.Entry(schedule).State = EntityState.Detached;
@@ -347,31 +369,35 @@ namespace api_server.ScheduledReports
 		}
 
 		/// <summary>A schedule of the company, locked against the worker and other people while it is changed.</summary>
-		private Task<ScheduledReportResult> ChangeAsync(int companyId, int id, Func<ReportSchedule, Task<ScheduledReportResult>> work, CancellationToken cancellationToken) =>
+		private Task<ScheduledReportResult> ChangeAsync(int companyId, int userId, int id, Func<ReportSchedule, Task<ScheduledReportResult>> work, CancellationToken cancellationToken) =>
 			InTransactionAsync(async () =>
 			{
 				var locked = await repository.DbContext.Database.SqlQuery<int>($"""
 					SELECT "Id" AS "Value" FROM report_schedule WHERE "Id" = {id} AND "CompanyId" = {companyId} AND "DeletedDate" IS NULL FOR UPDATE
 					""").ToListAsync(cancellationToken);
 				if (locked.Count == 0) return new(ScheduledReportOutcome.ScheduleNotFound);
+				var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+				if (!await Seen(reach, Schedules(companyId)).AnyAsync(s => s.Id == id, cancellationToken)) return new(ScheduledReportOutcome.ScheduleNotFound);
 				return await work(await Schedules(companyId).SingleAsync(s => s.Id == id, cancellationToken));
 			}, cancellationToken);
 
-		public async Task<ReportRunPageDto> RunsAsync(int companyId, int? scheduleId, int page, CancellationToken cancellationToken)
+		public async Task<ReportRunPageDto> RunsAsync(int companyId, int userId, int? scheduleId, int page, CancellationToken cancellationToken)
 		{
-			var runs = Runs(companyId).AsNoTracking();
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var runs = SeenRuns(reach).AsNoTracking();
 			if (scheduleId is { } one) runs = runs.Where(r => r.ScheduleId == one);
 			var total = await runs.CountAsync(cancellationToken);
 			var found = await runs.OrderByDescending(r => r.Id).Skip((page - 1) * ScheduledReportLimits.PageSize).Take(ScheduledReportLimits.PageSize).ToListAsync(cancellationToken);
-			return new ReportRunPageDto { Runs = await RowsAsync(companyId, found, cancellationToken), Total = total };
+			return new ReportRunPageDto { Runs = await RowsAsync(reach, found, cancellationToken), Total = total };
 		}
 
-		public async Task<ReportRunDto?> RunAsync(int companyId, int runId, CancellationToken cancellationToken)
+		public async Task<ReportRunDto?> RunAsync(int companyId, int userId, int runId, CancellationToken cancellationToken)
 		{
-			var run = await Runs(companyId).AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var run = await SeenRuns(reach).AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, cancellationToken);
 			if (run == null) return null;
-			var row = (await RowsAsync(companyId, [run], cancellationToken))[0];
-			var people = await repository.GetQueryable<ReportRunRecipient>(p => p.RunId == runId && p.CompanyId == companyId).AsNoTracking()
+			var row = (await RowsAsync(reach, [run], cancellationToken))[0];
+			var people = await access.People(reach, repository.GetQueryable<ReportRunRecipient>(p => p.RunId == runId && p.CompanyId == companyId), p => (int?)p.UserId).AsNoTracking()
 				.OrderBy(p => p.Name).ThenBy(p => p.Id)
 				.Select(p => new ReportRunRecipientDto { Id = p.Id, Name = p.Name, EmailStatusId = p.EmailStatusId, Problem = p.Problem, EmailDate = p.EmailDate })
 				.ToListAsync(cancellationToken);
@@ -384,10 +410,11 @@ namespace api_server.ScheduledReports
 			};
 		}
 
-		private async Task<List<ReportRunRowDto>> RowsAsync(int companyId, List<ReportRun> runs, CancellationToken cancellationToken)
+		private async Task<List<ReportRunRowDto>> RowsAsync(OrgReach reach, List<ReportRun> runs, CancellationToken cancellationToken)
 		{
+			var companyId = reach.CompanyId;
 			var ids = runs.Select(r => r.Id).ToList();
-			var counts = await repository.GetQueryable<ReportRunRecipient>(p => p.CompanyId == companyId && ids.Contains(p.RunId)).AsNoTracking()
+			var counts = await access.People(reach, repository.GetQueryable<ReportRunRecipient>(p => p.CompanyId == companyId && ids.Contains(p.RunId)), p => (int?)p.UserId).AsNoTracking()
 				.GroupBy(p => new { p.RunId, p.EmailStatusId }).Select(g => new { g.Key.RunId, g.Key.EmailStatusId, Count = g.Count() }).ToListAsync(cancellationToken);
 			var askers = runs.Select(r => r.RequestedByUserId ?? 0).Distinct().ToList();
 			var names = await repository.GetQueryable<User>(u => askers.Contains(u.Id)).AsNoTracking()
@@ -396,17 +423,20 @@ namespace api_server.ScheduledReports
 			{
 				Id = r.Id, ScheduleId = r.ScheduleId, ReportName = r.ReportName, Frequency = r.Frequency, PlannedTime = r.PlannedTime, FinishedDate = r.FinishedDate,
 				IsManual = r.IsManual, RequestedBy = r.RequestedByUserId is { } by ? names.GetValueOrDefault(by) : null, PeriodId = r.PeriodId, FromDate = r.FromDate,
-				ToDate = r.ToDate, TimeZone = r.ZoneId, StatusId = r.StatusId, RowCount = r.RowCount, SizeBytes = r.SizeBytes, Problem = r.Problem, HasFile = r.FileName != null,
+				ToDate = r.ToDate, TimeZone = r.ZoneId, // A file made with more than the caller sees is not offered to them, nor its size.
+				StatusId = r.StatusId, RowCount = reach.Covers(r.ReachUnitIds) ? r.RowCount : null, SizeBytes = reach.Covers(r.ReachUnitIds) ? r.SizeBytes : null, Problem = r.Problem,
+				HasFile = r.FileName != null && reach.Covers(r.ReachUnitIds),
 				People = counts.Where(c => c.RunId == r.Id).Sum(c => c.Count),
 				Sent = counts.Where(c => c.RunId == r.Id && c.EmailStatusId == ReportEmailStatus.Sent).Sum(c => c.Count),
 				Failed = counts.Where(c => c.RunId == r.Id && c.EmailStatusId == ReportEmailStatus.Failed).Sum(c => c.Count),
 			}).ToList();
 		}
 
-		public async Task<(string FileName, string DownloadName)?> FileAsync(int companyId, int runId, CancellationToken cancellationToken)
+		public async Task<(string FileName, string DownloadName)?> FileAsync(int companyId, int userId, int runId, CancellationToken cancellationToken)
 		{
-			var run = await Runs(companyId).AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId && r.FileName != null, cancellationToken);
-			if (run == null) return null;
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var run = await SeenRuns(reach).AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId && r.FileName != null, cancellationToken);
+			if (run == null || !reach.Covers(run.ReachUnitIds)) return null;
 			var day = ReportTimes.LocalOf(run.PlannedTime, ReportTimes.Zone(run.ZoneId)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 			return (run.FileName!, $"{DownloadNames[run.ReportId - 1]}-{day}.csv");
 		}

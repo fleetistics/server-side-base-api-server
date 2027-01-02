@@ -55,7 +55,7 @@ namespace api_server.OrgAssets
 	public interface IOrgTransfersService
 	{
 		/// <summary>The company's transfers and loans, newest first, with names and the computed IsOverdue. One statement for the rows, after one read of the company's time zone.</summary>
-		Task<List<OrgTransferDto>> ListAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<OrgTransferDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Transfers or lends an asset, or transfers a user's main row, under the org write lock. Fails with AssetNotFound, AssetSold, AssetHasNoBranch, UserNotMember, UserHasNoMainUnit,
@@ -75,20 +75,25 @@ namespace api_server.OrgAssets
 	/// </summary>
 	public sealed class OrgTransfersService : IOrgTransfersService
 	{
-		public OrgTransfersService(IRepository repository, IOrgAssetsService orgAssets, IOrgAssignmentsService assignments, ICompanySettingsService settings, TimeProvider time, ILogger<OrgTransfersService> logger)
+		public OrgTransfersService(IRepository repository, IOrgAssetsService orgAssets, IOrgAssignmentsService assignments, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time, ILogger<OrgTransfersService> logger)
 		{
 			mRepository = repository;
 			mOrgAssets = orgAssets;
 			mAssignments = assignments;
+			mAccess = access;
 			mSettings = settings;
 			mTime = time;
 			mLogger = logger;
 		}
 
-		public async Task<List<OrgTransferDto>> ListAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<List<OrgTransferDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
-			return await Rows(companyId, null, today).OrderByDescending(r => r.Id).ToListAsync(cancellationToken);
+			var rows = Rows(companyId, null, today);
+			// A limited person sees what leaves or reaches their level.
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (reach.UnitIds is { } units) rows = rows.Where(r => units.Contains(r.ToOrgUnitId) || (r.FromOrgUnitId != null && units.Contains(r.FromOrgUnitId.Value)));
+			return await rows.OrderByDescending(r => r.Id).ToListAsync(cancellationToken);
 		}
 
 		public async Task<TransferResult<OrgTransferDto>> CreateAsync(int companyId, int callerUserId, OrgTransferCreateDto request, CancellationToken cancellationToken)
@@ -112,13 +117,16 @@ namespace api_server.OrgAssets
 						CreationDate = mTime.GetUtcNow().UtcDateTime,
 					};
 
+					// Both ends of a move must be within the caller's level.
+					var reach = await mAccess.ReachAsync(companyId, callerUserId, cancellationToken);
 					if (request.AssetId is { } assetId)
 					{
 						var asset = await mRepository.GetQueryable<CompanyAsset>(a => a.Id == assetId && a.CompanyId == companyId).FirstOrDefaultAsync(cancellationToken);
-						if (asset == null) { outcome = TransferOutcome.AssetNotFound; return false; }
+						if (asset == null || !(reach.IsAll || reach.SeesUnit(asset.OrgUnitId))) { outcome = TransferOutcome.AssetNotFound; return false; }
+						if (!reach.SeesUnit(request.ToOrgUnitId)) { outcome = TransferOutcome.OrgUnitNotFound; return false; }
 						if (asset.StatusId == AssetStatus.Sold) { outcome = TransferOutcome.AssetSold; return false; }
 						if (loan && asset.OrgUnitId == null) { outcome = TransferOutcome.AssetHasNoBranch; return false; }
-						if (BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, request.ToOrgUnitId, true, cancellationToken)) is { } branchProblem) { outcome = branchProblem; return false; }
+						if (BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, request.ToOrgUnitId, true, cancellationToken, branchOnly: true)) is { } branchProblem) { outcome = branchProblem; return false; }
 						if (asset.OrgUnitId == request.ToOrgUnitId) { outcome = TransferOutcome.SameBranch; return false; }
 						if (loan && request.Until!.Value <= await TodayAsync(companyId, cancellationToken)) { outcome = TransferOutcome.InvalidUntil; return false; }
 						if (await mOrgAssets.AssetOnLoanAsync(companyId, assetId, cancellationToken)) { outcome = TransferOutcome.AssetOnLoan; return false; }
@@ -134,7 +142,9 @@ namespace api_server.OrgAssets
 						if (!await mAssignments.IsActiveMemberAsync(companyId, userId, cancellationToken)) { outcome = TransferOutcome.UserNotMember; return false; }
 						var main = await mRepository.GetQueryable<User2OrgUnit>(a => a.CompanyId == companyId && a.UserId == userId && a.IsMain).FirstOrDefaultAsync(cancellationToken);
 						if (main == null) { outcome = TransferOutcome.UserHasNoMainUnit; return false; }
-						if (BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, request.ToOrgUnitId, true, cancellationToken)) is { } branchProblem) { outcome = branchProblem; return false; }
+						if (!reach.SeesUnit(main.OrgUnitId)) { outcome = TransferOutcome.UserNotMember; return false; }
+						if (!reach.SeesUnit(request.ToOrgUnitId)) { outcome = TransferOutcome.OrgUnitNotFound; return false; }
+						if (BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, request.ToOrgUnitId, true, cancellationToken, branchOnly: true)) is { } branchProblem) { outcome = branchProblem; return false; }
 						if (main.OrgUnitId == request.ToOrgUnitId) { outcome = TransferOutcome.SameBranch; return false; }
 						if (!OrgAssignmentRules.RoleFitsUnit(main.OrgRoleId, OrgUnitLevel.Branch)) { outcome = TransferOutcome.RoleLevelMismatch; return false; }
 						if (await mRepository.GetQueryable<User2OrgUnit>(a => a.UserId == userId && a.OrgUnitId == request.ToOrgUnitId && a.OrgRoleId == main.OrgRoleId).AsNoTracking().AnyAsync(cancellationToken))
@@ -179,7 +189,8 @@ namespace api_server.OrgAssets
 				{
 					outcome = TransferOutcome.Done;
 					var row = await mRepository.GetQueryable<OrgTransfer>(t => t.Id == transferId && t.CompanyId == companyId).FirstOrDefaultAsync(cancellationToken);
-					if (row == null) { outcome = TransferOutcome.NotFound; return false; }
+					var reach = await mAccess.ReachAsync(companyId, callerUserId, cancellationToken);
+					if (row == null || !(reach.IsAll || (reach.SeesUnit(row.FromOrgUnitId) && reach.SeesUnit(row.ToOrgUnitId)))) { outcome = TransferOutcome.NotFound; return false; }
 					if (row.KindId != OrgTransferKind.Loan || row.ReturnedDate != null) { outcome = TransferOutcome.LoanNotActive; return false; }
 					row.ReturnedDate = mTime.GetUtcNow().UtcDateTime;
 					row.ReturnedByUserId = callerUserId;
@@ -278,6 +289,7 @@ namespace api_server.OrgAssets
 		private readonly IRepository mRepository;
 		private readonly IOrgAssetsService mOrgAssets;
 		private readonly IOrgAssignmentsService mAssignments;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly ICompanySettingsService mSettings;
 		private readonly TimeProvider mTime;
 		private readonly ILogger<OrgTransfersService> mLogger;

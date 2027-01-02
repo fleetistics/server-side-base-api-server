@@ -23,7 +23,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(List<OrgUnitDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetOrgUnits(CancellationToken cancellationToken)
 		{
-			return Ok(await mOrgUnits.ListAsync(CompanyId, cancellationToken));
+			return Ok(await mOrgUnits.ListAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		/// <summary>Creates the root (no ParentId, level Corporate) when the company has no unit, otherwise a child. A repeated request answers 409 NameTaken or RootExists.</summary>
@@ -33,7 +33,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> CreateOrgUnit([FromBody] OrgUnitCreateDto body, CancellationToken cancellationToken)
 		{
-			var result = await mOrgUnits.CreateAsync(CompanyId, body, cancellationToken);
+			var result = await mOrgUnits.CreateAsync(CompanyId, UserId, body, cancellationToken);
 			return result.Outcome == OrgOutcome.Done ? Created($"/api/org/units/{result.Value!.Id}", result.Value) : Failure(result.Outcome, result.Message);
 		}
 
@@ -45,7 +45,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchOrgUnit([FromRoute] int unitId, [FromBody] OrgUnitPatchDto body, CancellationToken cancellationToken)
 		{
-			var result = await mOrgUnits.PatchAsync(CompanyId, unitId, body, cancellationToken);
+			var result = await mOrgUnits.PatchAsync(CompanyId, UserId, unitId, body, cancellationToken);
 			return result.Outcome == OrgOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Message);
 		}
 
@@ -57,7 +57,7 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> DeleteOrgUnit([FromRoute] int unitId, CancellationToken cancellationToken)
 		{
-			var outcome = await mOrgUnits.DeleteAsync(CompanyId, unitId, cancellationToken);
+			var outcome = await mOrgUnits.DeleteAsync(CompanyId, UserId, unitId, cancellationToken);
 			return outcome == OrgOutcome.Done ? NoContent() : Failure(outcome, null);
 		}
 
@@ -71,8 +71,8 @@ namespace api_server.OrgStructure
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> SaveOrgDraft([FromBody] OrgUnitDraftDto body, CancellationToken cancellationToken)
 		{
-			var result = await mOrgUnits.SaveDraftAsync(CompanyId, body, cancellationToken);
-			if (result.Outcome == OrgOutcome.Done) return Ok(await mOrgUnits.ListAsync(CompanyId, cancellationToken));
+			var result = await mOrgUnits.SaveDraftAsync(CompanyId, UserId, body, cancellationToken);
+			if (result.Outcome == OrgOutcome.Done) return Ok(await mOrgUnits.ListAsync(CompanyId, UserId, cancellationToken));
 			var refused = Failure(result.Outcome, result.Message);
 			if (result.Level == null || refused.Value is not ProblemDetails problem) return refused;
 			var text = problem.Detail;
@@ -106,6 +106,7 @@ namespace api_server.OrgStructure
 				OrgOutcome.NameTaken => Field(StatusCodes.Status409Conflict, "Name", "Another unit under the same parent has that name."),
 				OrgOutcome.CodeTaken => Field(StatusCodes.Status409Conflict, "Code", "Another unit in your organization has that code."),
 				OrgOutcome.Changed => Fail(StatusCodes.Status409Conflict, "OrgUnitChanged", message ?? "Someone else changed this unit. Reload it and try again."),
+				OrgOutcome.NotAllowed => Fail(StatusCodes.Status403Forbidden, "OrgChangeNotAllowed", message ?? "Only a System Admin of the organization can change it."),
 				_ => throw new InvalidOperationException($"Unhandled outcome {outcome}"),
 			};
 		}

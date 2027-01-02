@@ -12,7 +12,8 @@ namespace api_server.FleetManagement
 	{
 		public async Task<WorkOrderResult> CreateFromServicesAsync(int companyId, int userId, WorkOrderFromServicesDto request, CancellationToken cancellationToken)
 		{
-			if (request.AssigneeUserId is { } assignee && !await mAssignments.IsActiveMemberAsync(companyId, assignee, cancellationToken)) return new(WorkOrderOutcome.AssigneeNotMember);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (request.AssigneeUserId is { } assignee && !await IsAssignableAsync(reach, assignee, cancellationToken)) return new(WorkOrderOutcome.AssigneeNotMember);
 			if (request.ScheduledTime != null && request.ScheduledDate == null) return new(WorkOrderOutcome.TimeWithoutDate);
 
 			var scheduleIds = request.ScheduleIds!.Distinct().ToList();
@@ -30,12 +31,12 @@ namespace api_server.FleetManagement
 					var covered = await mRepository.GetQueryable<FleetWorkOrderService>(l => orderIds.Contains(l.WorkOrderId)).AsNoTracking().Select(l => l.ScheduleId).ToListAsync(cancellationToken);
 					await LockSchedulesAsync(companyId, scheduleIds.Concat(covered).Distinct().Order().ToArray(), cancellationToken);
 
-					var schedules = await mRepository.GetQueryable<FleetServiceSchedule>(s => s.CompanyId == companyId && scheduleIds.Contains(s.Id)).AsNoTracking()
+					var schedules = await mAccess.Records(reach, mRepository.GetQueryable<FleetServiceSchedule>(s => s.CompanyId == companyId && scheduleIds.Contains(s.Id)), s => (int?)s.CompanyAssetId).AsNoTracking()
 						.OrderBy(s => s.Number).ToListAsync(cancellationToken);
 					if (schedules.Count != scheduleIds.Count) return WorkOrderOutcome.ServiceScheduleNotFound;
 					var chosen = schedules.Single(s => s.Id == scheduleIds[0]);
 					if (schedules.Any(s => s.CompanyAssetId != chosen.CompanyAssetId)) return WorkOrderOutcome.ServicesOfDifferentAssets;
-					var refused = await CheckAssetAsync(companyId, chosen.CompanyAssetId, cancellationToken);
+					var refused = await CheckAssetAsync(reach, chosen.CompanyAssetId, cancellationToken);
 					if (refused != WorkOrderOutcome.Done) return refused;
 					if (schedules.FirstOrDefault(s => !s.IsActive) is { } inactive)
 					{
@@ -80,7 +81,7 @@ namespace api_server.FleetManagement
 				mRepository.DbContext.ChangeTracker.Clear();
 				return new(WorkOrderOutcome.ServiceAlreadyOrdered, Detail: "One of the services is already on an open order.");
 			}
-			return outcome == WorkOrderOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : new(outcome, Detail: detail);
+			return outcome == WorkOrderOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : new(outcome, Detail: detail);
 		}
 
 		/// <summary>Follows a status change with the covered schedules. Returns the refusal text; null when the change is allowed.</summary>

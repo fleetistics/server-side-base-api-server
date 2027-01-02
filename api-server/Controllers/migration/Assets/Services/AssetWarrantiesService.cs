@@ -1,4 +1,5 @@
 using api_server.FleetAssets;
+using api_server.OrgAccess;
 using db_model.Assets;
 using db_model.OrgStructure;
 using exs.Database.Commons.Interfaces;
@@ -18,7 +19,7 @@ namespace api_server.Assets
 		Task<List<AssetWarrantyDto>> ForAssetAsync(int companyId, CompanyAsset asset, CancellationToken cancellationToken);
 
 		/// <summary>The Asset Warranty Status report: non-Sold assets, one row per warranty and one "no coverage" row per asset without any.</summary>
-		Task<AssetWarrantyReportDto> ReportAsync(int companyId, CancellationToken cancellationToken);
+		Task<AssetWarrantyReportDto> ReportAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Step 1 of a write (changes nothing): loads the asset's stored warranties into <c>asset.Warranties</c> (not for a new asset) and returns the index of the first entry whose id is not a warranty of this asset
@@ -40,9 +41,11 @@ namespace api_server.Assets
 		private readonly IRepository mRepository;
 		private readonly IFleetAssetsService mFleetAssets;
 		private readonly TimeProvider mTime;
+		private readonly IOrgAccessService mAccess;
 
-		public AssetWarrantiesService(IRepository repository, IFleetAssetsService fleetAssets, TimeProvider time)
+		public AssetWarrantiesService(IRepository repository, IFleetAssetsService fleetAssets, IOrgAccessService access, TimeProvider time)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mFleetAssets = fleetAssets;
 			mTime = time;
@@ -82,10 +85,11 @@ namespace api_server.Assets
 			}).ToList();
 		}
 
-		public async Task<AssetWarrantyReportDto> ReportAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<AssetWarrantyReportDto> ReportAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
 			// Statement 1: the non-Sold assets with their branch and manual readings. Statement 2: their warranties. Then the device readings (settings + one statement).
-			var assets = await (from a in mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking()
+			var assets = await (from a in mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold)).AsNoTracking()
 				join u in mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId).AsNoTracking() on a.OrgUnitId equals (int?)u.Id into units
 				from u in units.DefaultIfEmpty()
 				orderby a.AssetCode, a.Id
@@ -95,7 +99,7 @@ namespace api_server.Assets
 					a.ManualOdometerMeters, a.ManualEngineSeconds, a.MeterReadingDate,
 				}).ToListAsync(cancellationToken);
 			var warranties = await (from w in mRepository.GetQueryable<AssetWarranty>().AsNoTracking()
-				join a in mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking() on w.CompanyAssetId equals a.Id
+				join a in mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold)).AsNoTracking() on w.CompanyAssetId equals a.Id
 				orderby w.Id
 				select w).ToListAsync(cancellationToken);
 			var readings = await mFleetAssets.ReadDeviceMetersAsync(companyId, new DeviceMeterScope(ExcludeSold: true), cancellationToken);

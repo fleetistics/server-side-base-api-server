@@ -20,10 +20,10 @@ namespace api_server.Inventory
 
 	public interface IVendorOrderService
 	{
-		Task<VendorOrderPageDto> ListAsync(int companyId, VendorOrderQuery query, int page, CancellationToken cancellationToken);
-		Task<VendorOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
-		Task<byte[]> ExportAsync(int companyId, VendorOrderQuery query, CancellationToken cancellationToken);
-		Task<StockResult<VendorOrderDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<VendorOrderPageDto> ListAsync(int companyId, int userId, VendorOrderQuery query, int page, CancellationToken cancellationToken);
+		Task<VendorOrderSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<byte[]> ExportAsync(int companyId, int userId, VendorOrderQuery query, CancellationToken cancellationToken);
+		Task<StockResult<VendorOrderDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<StockResult<CreateVendorOrderResultDto>> CreateAsync(int companyId, int userId, CreateVendorOrderDto request, CancellationToken cancellationToken);
 		Task<StockResult<VendorOrderDto>> UpdateAsync(int companyId, int userId, int id, UpdateVendorOrderDto request, CancellationToken cancellationToken);
 		Task<StockResult<VendorOrderDto>> IssueAsync(int companyId, int userId, int id, VendorOrderStepDto request, CancellationToken cancellationToken);
@@ -36,11 +36,25 @@ namespace api_server.Inventory
 	}
 
 	public sealed class VendorOrderService(IRepository repository, IStockService stock, IStockMovementService movements, IDocumentNumberService numbers,
-		ICompanySettingsService settings, IOrgAssetsService orgAssets, TimeProvider time) : IVendorOrderService
+		ICompanySettingsService settings, IOrgAssetsService orgAssets, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IVendorOrderService
 	{
 		public const int PageSize = 50;
 		private const string Source = "Purchase order";
 		private static readonly string[] StatusNames = ["Pending", "Issued", "Received", "Archived", "Cancelled"];
+
+		/// <summary>The orders of the caller's level, and always those the caller asked for.</summary>
+		private IQueryable<VendorOrder> Orders(api_server.OrgAccess.OrgReach reach)
+		{
+			return Seen(reach, Orders(reach.CompanyId));
+		}
+
+		/// <summary>Orders of the reach's units, and always those the caller requested.</summary>
+		private static IQueryable<VendorOrder> Seen(api_server.OrgAccess.OrgReach reach, IQueryable<VendorOrder> orders)
+		{
+			if (reach.UnitIds is not { } units) return orders;
+			var me = reach.UserId;
+			return orders.Where(o => o.RequestedByUserId == me || (o.OrgUnitId != null && units.Contains(o.OrgUnitId.Value)));
+		}
 
 		private IQueryable<VendorOrder> Orders(int companyId) => repository.GetQueryable<VendorOrder>(o => o.CompanyId == companyId).AsNoTracking();
 
@@ -56,9 +70,9 @@ namespace api_server.Inventory
 			_ => orders,
 		};
 
-		private IQueryable<VendorOrder> Filtered(int companyId, VendorOrderQuery query)
+		private IQueryable<VendorOrder> Filtered(api_server.OrgAccess.OrgReach reach, VendorOrderQuery query)
 		{
-			var orders = Shown(Orders(companyId), query.Show);
+			var orders = Shown(Orders(reach), query.Show);
 			if (query.Status is { } status) orders = orders.Where(o => o.StatusId == status);
 			if (query.Branch == "none") orders = orders.Where(o => o.OrgUnitId == null);
 			else if (int.TryParse(query.Branch, NumberStyles.None, CultureInfo.InvariantCulture, out var branch)) orders = orders.Where(o => o.OrgUnitId == branch);
@@ -90,20 +104,22 @@ namespace api_server.Inventory
 			}).ToListAsync(cancellationToken);
 		}
 
-		public async Task<VendorOrderPageDto> ListAsync(int companyId, VendorOrderQuery query, int page, CancellationToken cancellationToken)
+		public async Task<VendorOrderPageDto> ListAsync(int companyId, int userId, VendorOrderQuery query, int page, CancellationToken cancellationToken)
 		{
-			var orders = Filtered(companyId, query);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var orders = Filtered(reach, query);
 			return new VendorOrderPageDto
 			{
 				Items = await RowsAsync(companyId, Newest(orders).Skip((page - 1) * PageSize).Take(PageSize), cancellationToken),
 				Total = await orders.CountAsync(cancellationToken),
-				All = await Orders(companyId).CountAsync(cancellationToken),
+				All = await Orders(reach).CountAsync(cancellationToken),
 			};
 		}
 
-		public async Task<VendorOrderSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<VendorOrderSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var orders = Orders(companyId);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var orders = Orders(reach);
 			return new VendorOrderSummaryDto
 			{
 				Total = await orders.CountAsync(cancellationToken),
@@ -113,9 +129,10 @@ namespace api_server.Inventory
 			};
 		}
 
-		public async Task<byte[]> ExportAsync(int companyId, VendorOrderQuery query, CancellationToken cancellationToken)
+		public async Task<byte[]> ExportAsync(int companyId, int userId, VendorOrderQuery query, CancellationToken cancellationToken)
 		{
-			var rows = await RowsAsync(companyId, Newest(Filtered(companyId, query)), cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var rows = await RowsAsync(companyId, Newest(Filtered(reach, query)), cancellationToken);
 			var csv = new StringBuilder("PO Number,Vendor,Requested By,Order Date,Requested Delivery,Branch,Lines,Units,Received Units,Total,Status\r\n");
 			foreach (var r in rows)
 			{
@@ -132,9 +149,10 @@ namespace api_server.Inventory
 
 		private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-		public async Task<StockResult<VendorOrderDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<StockResult<VendorOrderDto>> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var order = await Orders(companyId).Where(o => o.Id == id).SingleOrDefaultAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var order = await Orders(reach).Where(o => o.Id == id).SingleOrDefaultAsync(cancellationToken);
 			if (order == null) return StockOutcome.OrderNotFound;
 			var lines = await repository.GetQueryable<VendorOrderLine>(l => l.OrderId == id).AsNoTracking().OrderBy(l => l.Position).ThenBy(l => l.Id).ToListAsync(cancellationToken);
 			var services = await ServicesAsync(companyId, lines.Select(l => l.ItemId).ToList(), cancellationToken);
@@ -214,9 +232,12 @@ namespace api_server.Inventory
 			if (requestedByName == null)
 			{
 				var member = (await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).FirstOrDefault(m => m.UserId == requestedBy);
-				if (member == null) Bad("RequestedByUserId", "Choose an active member of your company.");
+				if (member == null || !await access.SeesPersonAsync(await access.ReachAsync(companyId, userId, cancellationToken), requestedBy, cancellationToken)) Bad("RequestedByUserId", "Choose an active member of your company.");
 				else requestedByName = member.Name.Length > VendorOrderLimits.PersonName ? member.Name[..VendorOrderLimits.PersonName] : member.Name;
 			}
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			// The unit of an existing order that is not changed may stay.
+			if (!reach.IsAll && (current == null || d.OrgUnitId != current.OrgUnitId) && !reach.SeesUnit(d.OrgUnitId)) Bad("OrgUnitId", "Choose a branch or department of your level.");
 			// A branch that is not changed may stay, inactive or not.
 			if (d.OrgUnitId is { } unit && unit != current?.OrgUnitId && await orgAssets.CheckBranchAsync(companyId, unit, true, cancellationToken) != BranchCheck.Ok)
 				Bad("OrgUnitId", "Choose an active branch of your company.");
@@ -229,8 +250,11 @@ namespace api_server.Inventory
 			else
 			{
 				var ids = asked.Select(l => l.ItemId).ToList();
+				// A line that the order has already may stay; a new one is an item of the caller's level.
+				if (!await stock.SeesItemsAsync(companyId, userId, ids.Where(i => kept.All(l => l.ItemId != i)).ToList(), cancellationToken))
+					Bad("Lines", "Every item must be one of your stock items that is not archived.");
 				await CheckoutStock.LockItemsAsync(repository, companyId, ids, cancellationToken);
-				var items = (await stock.OrderItemsAsync(companyId, ids, null, cancellationToken)).ToDictionary(i => i.Id);
+				var items = (await stock.OrderItemsAsync(companyId, userId, ids, null, cancellationToken)).ToDictionary(i => i.Id);
 				foreach (var (ask, position) in asked.Select((l, i) => (l, i)))
 				{
 					if (!items.TryGetValue(ask.ItemId, out var item) || item.Archived) { Bad("Lines", "Every item must be one of your stock items that is not archived."); continue; }
@@ -246,6 +270,12 @@ namespace api_server.Inventory
 					line.Amount = line.Quantity * line.UnitPrice;
 					lines.Add(line);
 				}
+			}
+			if (current != null && !reach.IsAll)
+			{
+				// The same rule on the values the save would leave: nothing is written that takes the order from the caller.
+				var after = Orders(companyId).Where(o => o.Id == current.Id).Select(o => new VendorOrder { RequestedByUserId = requestedBy, OrgUnitId = d.OrgUnitId });
+				if (!await Seen(reach, after).AnyAsync(cancellationToken)) Bad("RequestedByUserId", "Choose a person of your level, or leave this as it is.");
 			}
 			if (errors.Count > 0) return (null, new StockResult<VendorOrderDto>(StockOutcome.Invalid, Errors: errors));
 
@@ -303,7 +333,7 @@ namespace api_server.Inventory
 		/// <summary>
 		/// One step on an order: its row is locked first, then the version and the status are checked, the step runs and the version is raised.
 		/// </summary>
-		private async Task<StockResult<VendorOrderDto>> StepAsync(int companyId, int id, int version, short[] from, Func<VendorOrder, Task<StockResult<VendorOrderDto>?>> step,
+		private async Task<StockResult<VendorOrderDto>> StepAsync(int companyId, int userId, int id, int version, short[] from, Func<VendorOrder, Task<StockResult<VendorOrderDto>?>> step,
 			CancellationToken cancellationToken)
 		{
 			var result = await StockTransactions.RunAsync<StockResult<VendorOrderDto>>(repository, async () =>
@@ -312,7 +342,7 @@ namespace api_server.Inventory
 					SELECT "Id" AS "Value" FROM stock_vendor_order WHERE "Id" = {id} AND "CompanyId" = {companyId} FOR UPDATE
 					""").ToListAsync(cancellationToken);
 				var order = await repository.GetQueryable<VendorOrder>(o => o.Id == id && o.CompanyId == companyId).SingleOrDefaultAsync(cancellationToken);
-				if (order == null) return (StockOutcome.OrderNotFound, false);
+				if (order == null || !await Orders(await access.ReachAsync(companyId, userId, cancellationToken)).AnyAsync(o => o.Id == id, cancellationToken)) return (StockOutcome.OrderNotFound, false);
 				if (order.Version != version) return (StockOutcome.OrderChanged, false);
 				if (!from.Contains(order.StatusId)) return (WrongStatus(order.StatusId), false);
 				if (await step(order) is { } refusal) return (refusal, false);
@@ -320,14 +350,14 @@ namespace api_server.Inventory
 				await repository.SaveAsync(cancellationToken);
 				return (StockOutcome.Done, true);
 			}, cancellationToken);
-			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : result;
+			return result.Outcome == StockOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 		}
 
 		private static StockResult<VendorOrderDto> WrongStatus(short statusId, string? hint = null) =>
 			new(StockOutcome.OrderStatus, Message: $"This order is {StatusNames[statusId - 1].ToLowerInvariant()}. {hint ?? "That step is not possible."}");
 
 		public Task<StockResult<VendorOrderDto>> UpdateAsync(int companyId, int userId, int id, UpdateVendorOrderDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, id, request.Version, [VendorOrderStatus.Pending], async order =>
+			StepAsync(companyId, userId, id, request.Version, [VendorOrderStatus.Pending], async order =>
 			{
 				var kept = await repository.GetQueryable<VendorOrderLine>(l => l.OrderId == id).AsNoTracking().ToListAsync(cancellationToken);
 				var (draft, refusal) = await ReadAsync(companyId, userId, request, order, kept, cancellationToken);
@@ -360,11 +390,11 @@ namespace api_server.Inventory
 			}, cancellationToken);
 
 		public Task<StockResult<VendorOrderDto>> IssueAsync(int companyId, int userId, int id, VendorOrderStepDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, id, request.Version, [VendorOrderStatus.Pending], async order =>
+			StepAsync(companyId, userId, id, request.Version, [VendorOrderStatus.Pending], async order =>
 			{
 				var ids = await repository.GetQueryable<VendorOrderLine>(l => l.OrderId == id).AsNoTracking().Select(l => l.ItemId).ToListAsync(cancellationToken);
 				await CheckoutStock.LockItemsAsync(repository, companyId, ids, cancellationToken);
-				var archived = (await stock.OrderItemsAsync(companyId, ids, null, cancellationToken)).FirstOrDefault(i => i.Archived);
+				var archived = (await stock.OrderItemsAsync(companyId, userId, ids, null, cancellationToken)).FirstOrDefault(i => i.Archived);
 				if (archived != null) return new(StockOutcome.ItemArchived, Message: $"{archived.Name} is archived. Remove it from the order first.");
 				order.StatusId = VendorOrderStatus.Issued;
 				Record(id, VendorOrderEventType.Issued, userId);
@@ -372,7 +402,7 @@ namespace api_server.Inventory
 			}, cancellationToken);
 
 		public Task<StockResult<VendorOrderDto>> ReceiveAsync(int companyId, int userId, int id, ReceiveVendorOrderDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, id, request.Version, [VendorOrderStatus.Issued], async order =>
+			StepAsync(companyId, userId, id, request.Version, [VendorOrderStatus.Issued], async order =>
 			{
 				var note = Clean(request.Note);
 				if (note?.Length > VendorOrderLimits.StepNote) return StockResult<VendorOrderDto>.Field("Note", $"At most {VendorOrderLimits.StepNote} characters.");
@@ -420,7 +450,7 @@ namespace api_server.Inventory
 			}, cancellationToken);
 
 		public Task<StockResult<VendorOrderDto>> CloseShortAsync(int companyId, int userId, int id, VendorOrderStepDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, id, request.Version, [VendorOrderStatus.Issued], async order =>
+			StepAsync(companyId, userId, id, request.Version, [VendorOrderStatus.Issued], async order =>
 			{
 				var note = Clean(request.Note);
 				if (note?.Length > VendorOrderLimits.StepNote) return StockResult<VendorOrderDto>.Field("Note", $"At most {VendorOrderLimits.StepNote} characters.");
@@ -433,7 +463,7 @@ namespace api_server.Inventory
 			}, cancellationToken);
 
 		public Task<StockResult<VendorOrderDto>> CancelAsync(int companyId, int userId, int id, VendorOrderStepDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, id, request.Version, [VendorOrderStatus.Pending, VendorOrderStatus.Issued], async order =>
+			StepAsync(companyId, userId, id, request.Version, [VendorOrderStatus.Pending, VendorOrderStatus.Issued], async order =>
 			{
 				var reason = Clean(request.Note);
 				if (reason == null || reason.Length > VendorOrderLimits.StepNote) return StockResult<VendorOrderDto>.Field("Note", $"Enter a reason of 1 to {VendorOrderLimits.StepNote} characters.");
@@ -445,7 +475,7 @@ namespace api_server.Inventory
 			}, cancellationToken);
 
 		public Task<StockResult<VendorOrderDto>> ArchiveAsync(int companyId, int userId, int id, VendorOrderStepDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, id, request.Version, [VendorOrderStatus.Received], order =>
+			StepAsync(companyId, userId, id, request.Version, [VendorOrderStatus.Received], order =>
 			{
 				order.StatusId = VendorOrderStatus.Archived;
 				Record(id, VendorOrderEventType.Archived, userId);

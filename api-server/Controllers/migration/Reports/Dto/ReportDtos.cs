@@ -10,6 +10,8 @@ namespace api_server.Reports
 		public string? Sort { get; set; }
 		public bool Descending { get; set; }
 		public int Page { get; set; } = 1;
+		/// <summary>Only this unit of the organization and everything below it; without one everything the caller sees.</summary>
+		public int? OrgUnitId { get; set; }
 		/// <summary>The key of one of the report's figures: only the lines that figure counts.</summary>
 		public string? Filter { get; set; }
 	}

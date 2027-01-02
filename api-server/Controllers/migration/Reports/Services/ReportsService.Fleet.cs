@@ -20,7 +20,7 @@ namespace api_server.Reports
 		private async Task<ReportTable> OutOfServiceAsync(Frame frame, CancellationToken cancellationToken)
 		{
 			var open = await (from p in repository.GetQueryable<FleetWorkOrderOutOfService>(p => p.EndDate == null).AsNoTracking()
-				join o in repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == frame.CompanyId).AsNoTracking() on p.WorkOrderId equals o.Id
+				join o in WorkOrderReach.Seen(access, frame.Reach, repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == frame.CompanyId)).AsNoTracking() on p.WorkOrderId equals o.Id
 				join a in repository.GetQueryable<CompanyAsset>().AsNoTracking() on o.CompanyAssetId equals a.Id
 				join t in repository.GetQueryable<AssetType>().AsNoTracking() on a.AssetTypeId equals t.Id
 				join u in repository.GetQueryable<User>().AsNoTracking() on o.AssigneeUserId equals (int?)u.Id into users
@@ -28,7 +28,7 @@ namespace api_server.Reports
 				orderby p.StartDate, p.Id
 				select new { p.Id, p.StartDate, OrderId = o.Id, o.Number, o.Title, o.PriorityId, AssetId = a.Id, a.AssetCode, a.Year, a.Make, a.Model, Type = t.Name, Assignee = u == null ? null : u.DisplayName }).ToListAsync(cancellationToken);
 			// The dashboard's own figure.
-			var assets = (await maintenance.DashboardAsync(frame.CompanyId, cancellationToken)).AssetsOutOfService;
+			var assets = (await maintenance.DashboardAsync(frame.CompanyId, frame.UserId, cancellationToken)).AssetsOutOfService;
 			int DaysOut(DateTime since) => Math.Max(0, frame.Today.DayNumber - frame.DayOf(since).DayNumber);
 			// Per asset an outage counts from its earliest open mark, as on the technicians' Out of Service report.
 			var perAsset = open.GroupBy(r => r.AssetId).Select(g => DaysOut(g.Min(r => r.StartDate))).ToList();
@@ -55,10 +55,10 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> MaintenanceStatusAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			var orders = await workOrders.OpenAsync(frame.CompanyId, cancellationToken);
-			var summary = await workOrders.SummaryAsync(frame.CompanyId, cancellationToken);
+			var orders = await workOrders.OpenAsync(frame.CompanyId, frame.UserId, cancellationToken);
+			var summary = await workOrders.SummaryAsync(frame.CompanyId, frame.UserId, cancellationToken);
 			var monthStart = AuditLogRules.StartOfDayUtc(new DateOnly(frame.Today.Year, frame.Today.Month, 1), frame.Zone);
-			var completedThisMonth = await FleetOrderReader.Completed(repository, frame.CompanyId, monthStart, AuditLogRules.StartOfDayUtc(frame.Today.AddDays(1), frame.Zone)).CountAsync(cancellationToken);
+			var completedThisMonth = await WorkOrderReach.Seen(access, frame.Reach, FleetOrderReader.Completed(repository, frame.CompanyId, monthStart, AuditLogRules.StartOfDayUtc(frame.Today.AddDays(1), frame.Zone))).CountAsync(cancellationToken);
 			var ages = orders.Select(o => frame.Today.DayNumber - frame.DayOf(o.CreationDate).DayNumber).ToList();
 			var table = new ReportTable
 			{
@@ -93,12 +93,12 @@ namespace api_server.Reports
 
 		private async Task<ReportTable> MaintenanceExpenseAsync(Frame frame, CancellationToken cancellationToken)
 		{
-			var orders = await (from o in FleetOrderReader.Completed(repository, frame.CompanyId, frame.Start, frame.Before)
+			var orders = await (from o in WorkOrderReach.Seen(access, frame.Reach, FleetOrderReader.Completed(repository, frame.CompanyId, frame.Start, frame.Before))
 				join a in repository.GetQueryable<CompanyAsset>().AsNoTracking() on o.CompanyAssetId equals a.Id
 				orderby o.CompletedDate, o.Id
 				select new { o.Id, o.Number, a.AssetCode, o.Title, o.CreationDate, o.CompletedDate, o.ActualParts, o.ActualLabor }).ToListAsync(cancellationToken);
 			// The person an order counts for, as on Fleet > Technicians.
-			var credit = (await TechnicianReader.CompletedAsync(repository, frame.CompanyId, frame.Start, frame.Before, cancellationToken)).ToDictionary(o => o.Id, o => o.CreditUserId);
+			var credit = (await TechnicianReader.CompletedAsync(repository, frame.CompanyId, frame.Start, frame.Before, cancellationToken, q => WorkOrderReach.Seen(access, frame.Reach, q))).ToDictionary(o => o.Id, o => o.CreditUserId);
 			var names = await TechnicianReader.NamesAsync(repository, credit.Values.OfType<int>().Distinct().ToList(), cancellationToken);
 			var lines = orders.Select(o =>
 			{

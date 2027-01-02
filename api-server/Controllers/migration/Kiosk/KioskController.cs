@@ -51,14 +51,14 @@ namespace api_server.Kiosk
 		[ProducesResponseType(typeof(KioskEntryPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetKioskEntries([FromQuery] int? departmentId, [FromQuery] short? statusId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
 			[FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await mRecords.ListEntriesAsync(CompanyId, new KioskEntryQuery(departmentId, statusId, from, to), Math.Max(page, 1), KioskLimits.PageSize, cancellationToken));
+			Ok(await mRecords.ListEntriesAsync(CompanyId, UserId, new KioskEntryQuery(departmentId, statusId, from, to), Math.Max(page, 1), KioskLimits.PageSize, cancellationToken));
 
 		[HttpGet("/api/kiosk/entries/{id:int}")]
 		[ProducesResponseType(typeof(KioskEntryDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetKioskEntry([FromRoute] int id, CancellationToken cancellationToken)
 		{
-			var entry = await mRecords.ReadEntryAsync(CompanyId, id, cancellationToken);
+			var entry = await mRecords.ReadEntryAsync(CompanyId, UserId, id, cancellationToken);
 			return entry == null ? Answer<KioskEntryDto>(new(KioskOutcome.EntryNotFound)) : Ok(entry);
 		}
 
@@ -73,26 +73,26 @@ namespace api_server.Kiosk
 		[HttpGet("/api/kiosk/guests")]
 		[ProducesResponseType(typeof(KioskGuestPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetKioskGuests([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await mRecords.ListGuestsAsync(CompanyId, from, to, Math.Max(page, 1), KioskLimits.PageSize, cancellationToken));
+			Ok(await mRecords.ListGuestsAsync(CompanyId, UserId, from, to, Math.Max(page, 1), KioskLimits.PageSize, cancellationToken));
 
 		/// <summary>The figures of all entries and the departments for the filter.</summary>
 		[HttpGet("/api/kiosk/summary")]
 		[ProducesResponseType(typeof(KioskSummaryDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetKioskSummary(CancellationToken cancellationToken) => Ok(await mRecords.SummaryAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetKioskSummary(CancellationToken cancellationToken) => Ok(await mRecords.SummaryAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/kiosk/entries/{id:int}/photo")]
 		[Produces("image/jpeg", "application/json")]
 		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetKioskEntryPhoto([FromRoute] int id, CancellationToken cancellationToken) =>
-			Picture(await mRecords.EntryPhotoAsync(CompanyId, id, cancellationToken));
+			Picture(await mRecords.EntryPhotoAsync(CompanyId, UserId, id, cancellationToken));
 
 		[HttpGet("/api/kiosk/guests/{id:int}/photo")]
 		[Produces("image/jpeg", "application/json")]
 		[ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetKioskGuestPhoto([FromRoute] int id, CancellationToken cancellationToken) =>
-			Picture(await mRecords.GuestPhotoAsync(CompanyId, id, cancellationToken));
+			Picture(await mRecords.GuestPhotoAsync(CompanyId, UserId, id, cancellationToken));
 
 		private IActionResult Picture(KioskPhoto photo)
 		{

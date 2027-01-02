@@ -5,7 +5,7 @@ namespace api_server.BillingManagement
 {
 	/// <summary>
 	/// The sales tax settings and report of the caller's company (the seller). Any member may read and write, as for its invoices; every query is scoped to the CompanyId of the token.
-	/// Errors: 400 <c>ValidationFailed</c>, <c>NoCompany</c>; 409 <c>SalesTaxChanged</c>, <c>SalesTaxNothingChanged</c>.
+	/// Errors: 400 <c>ValidationFailed</c>; 409 <c>SalesTaxChanged</c>, <c>SalesTaxNothingChanged</c>.
 	/// </summary>
 	public class SalesTaxController(ISalesTaxService salesTax) : AuthAPIController
 	{
@@ -30,8 +30,7 @@ namespace api_server.BillingManagement
 						foreach (var message in messages) ModelState.AddModelError(field, message);
 					return ValidationProblem(ModelState);
 				case SalesTaxOutcome.Changed: return Problem(statusCode: StatusCodes.Status409Conflict, title: "SalesTaxChanged", detail: "These settings changed meanwhile. Reload and try again.");
-				case SalesTaxOutcome.NothingChanged: return Problem(statusCode: StatusCodes.Status409Conflict, title: "SalesTaxNothingChanged", detail: "Nothing has changed.");
-				default: return Problem(statusCode: StatusCodes.Status400BadRequest, title: "NoCompany", detail: "Sales tax is set up by a company.");
+				default: return Problem(statusCode: StatusCodes.Status409Conflict, title: "SalesTaxNothingChanged", detail: "Nothing has changed.");
 			}
 		}
 

@@ -17,11 +17,11 @@ namespace api_server.OrgAssets
 	/// <summary>The result of <see cref="IOrgAssetsService.CheckBranchAsync"/>.</summary>
 	public enum BranchCheck
 	{
-		/// <summary>The unit is a Branch of the company and may be used.</summary>
+		/// <summary>The unit is a Branch or a Department of the company and may be used.</summary>
 		Ok,
 		/// <summary>No such unit in the company.</summary>
 		NotFound,
-		/// <summary>The unit's level is not Branch.</summary>
+		/// <summary>The unit's level is too high.</summary>
 		NotBranch,
 		/// <summary>The unit is a Branch but inactive (a new or changed branch must be active).</summary>
 		Inactive,
@@ -45,8 +45,8 @@ namespace api_server.OrgAssets
 		/// <summary>True when the asset of the company has an active loan (a loan that has not been returned).</summary>
 		Task<bool> AssetOnLoanAsync(int companyId, int assetId, CancellationToken cancellationToken);
 
-		/// <summary>Whether the unit may be set on an asset: a Branch of the company. <paramref name="mustBeActive"/> is true for a new or changed branch (an unchanged inactive branch may stay).</summary>
-		Task<BranchCheck> CheckBranchAsync(int companyId, int unitId, bool mustBeActive, CancellationToken cancellationToken);
+		/// <summary>Whether the unit may be set on an asset or a stock record: a Branch or a Department of the company. <paramref name="mustBeActive"/> is true for a new or changed branch (an unchanged inactive branch may stay). Transfers and loans pass <paramref name="branchOnly"/>.</summary>
+		Task<BranchCheck> CheckBranchAsync(int companyId, int unitId, bool mustBeActive, CancellationToken cancellationToken, bool branchOnly = false);
 
 		/// <summary>Runs <paramref name="work"/> under the company's org write lock in one transaction, committed only when it returns true. See <see cref="OrgWriteLock"/>.</summary>
 		Task RunUnderOrgLockAsync(int companyId, Func<Task<bool>> work, CancellationToken cancellationToken);
@@ -75,12 +75,12 @@ namespace api_server.OrgAssets
 		public Task<bool> AssetOnLoanAsync(int companyId, int assetId, CancellationToken cancellationToken) =>
 			mRepository.GetQueryable<OrgTransfer>(t => t.CompanyId == companyId && t.AssetId == assetId && t.KindId == OrgTransferKind.Loan && t.ReturnedDate == null).AsNoTracking().AnyAsync(cancellationToken);
 
-		public async Task<BranchCheck> CheckBranchAsync(int companyId, int unitId, bool mustBeActive, CancellationToken cancellationToken)
+		public async Task<BranchCheck> CheckBranchAsync(int companyId, int unitId, bool mustBeActive, CancellationToken cancellationToken, bool branchOnly = false)
 		{
 			var unit = await mRepository.GetQueryable<OrgUnit>(u => u.Id == unitId && u.CompanyId == companyId).AsNoTracking()
 				.Select(u => new { u.OrgUnitLevelId, u.IsActive }).FirstOrDefaultAsync(cancellationToken);
 			if (unit == null) return BranchCheck.NotFound;
-			if (unit.OrgUnitLevelId != OrgUnitLevel.Branch) return BranchCheck.NotBranch;
+			if (unit.OrgUnitLevelId != OrgUnitLevel.Branch && (branchOnly || unit.OrgUnitLevelId != OrgUnitLevel.Department)) return BranchCheck.NotBranch;
 			if (mustBeActive && !unit.IsActive) return BranchCheck.Inactive;
 			return BranchCheck.Ok;
 		}

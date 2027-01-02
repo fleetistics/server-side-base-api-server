@@ -31,7 +31,7 @@ namespace api_server.FleetManagement
 			if (show is not (null or "spent" or "reimbursable")) return UnknownShow();
 			var size = Math.Clamp(pageSize, 1, ExpenseLimits.PageSize);
 			var query = new ExpenseQuery(statusId, search, categoryId, assetId, from, to, sort, descending, show);
-			return Ok(await mExpenses.ListAsync(CompanyId, query, Math.Max(page, 1), size, cancellationToken));
+			return Ok(await mExpenses.ListAsync(CompanyId, UserId, query, Math.Max(page, 1), size, cancellationToken));
 		}
 
 		/// <summary>The figures. This month and awaiting approval are of the whole company; the others follow the filters.</summary>
@@ -40,7 +40,7 @@ namespace api_server.FleetManagement
 		public async Task<IActionResult> GetExpenseSummary([FromQuery] string? search, [FromQuery] short? categoryId, [FromQuery] int? assetId, [FromQuery] DateOnly? from,
 			[FromQuery] DateOnly? to, CancellationToken cancellationToken)
 		{
-			return Ok(await mExpenses.SummaryAsync(CompanyId, new ExpenseQuery(null, search, categoryId, assetId, from, to, null, false), cancellationToken));
+			return Ok(await mExpenses.SummaryAsync(CompanyId, UserId, new ExpenseQuery(null, search, categoryId, assetId, from, to, null, false), cancellationToken));
 		}
 
 		/// <summary>All expenses matching the same filters and sort.</summary>
@@ -51,7 +51,7 @@ namespace api_server.FleetManagement
 			[FromQuery] string? show = null)
 		{
 			if (show is not (null or "spent" or "reimbursable")) return UnknownShow();
-			return Ok(await mExpenses.ExportAsync(CompanyId, new ExpenseQuery(statusId, search, categoryId, assetId, from, to, sort, descending, show), cancellationToken));
+			return Ok(await mExpenses.ExportAsync(CompanyId, UserId, new ExpenseQuery(statusId, search, categoryId, assetId, from, to, sort, descending, show), cancellationToken));
 		}
 
 		private IActionResult UnknownShow() =>
@@ -61,7 +61,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ExpenseDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetExpense([FromRoute] int id, CancellationToken cancellationToken) =>
-			Answer(await mExpenses.GetAsync(CompanyId, id, cancellationToken));
+			Answer(await mExpenses.GetAsync(CompanyId, UserId, id, cancellationToken));
 
 		/// <summary>Logs an expense. Needs an Idempotency-Key.</summary>
 		[HttpPost("/api/fleet/expenses")]
@@ -123,7 +123,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
 		public async Task<IActionResult> GetExpenseFile([FromRoute] int id, [FromRoute] int fileId, CancellationToken cancellationToken)
 		{
-			var result = await mFiles.OpenAsync(CompanyId, id, fileId, cancellationToken);
+			var result = await mFiles.OpenAsync(CompanyId, UserId, id, fileId, cancellationToken);
 			if (result.Outcome != ExpenseFileOutcome.Done) return Failure(result.Outcome);
 			Response.Headers["X-Content-Type-Options"] = "nosniff";
 			Response.Headers["Cache-Control"] = "private";

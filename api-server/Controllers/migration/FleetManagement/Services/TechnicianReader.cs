@@ -14,12 +14,13 @@ namespace api_server.FleetManagement
 	public static class TechnicianReader
 	{
 		/// <summary>The company's active members who hold the Organization role Technician at any unit, each once; the depot is the unit of the person's main row.</summary>
-		public static async Task<List<TechnicianPerson>> TechniciansAsync(IRepository repository, int companyId, int? userId, CancellationToken cancellationToken)
+		public static async Task<List<TechnicianPerson>> TechniciansAsync(IRepository repository, int companyId, int? userId, CancellationToken cancellationToken, Func<IQueryable<User>, IQueryable<User>>? seen = null)
 		{
 			var members = repository.GetQueryable<User2Company>(m => m.CompanyId == companyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)).Select(m => m.UserId);
 			var holders = repository.GetQueryable<User2OrgUnit>(r => r.CompanyId == companyId && r.OrgRoleId == OrgRole.Technician).Select(r => r.UserId);
 			var query = repository.GetQueryable<User>(u => u.StatusId == UserStatus.Active && members.Contains(u.Id) && holders.Contains(u.Id));
 			if (userId is { } one) query = query.Where(u => u.Id == one);
+			if (seen != null) query = seen(query);
 			var users = await query.AsNoTracking().Select(u => new { u.Id, u.DisplayName, u.Email, u.Phone }).ToListAsync(cancellationToken);
 			if (users.Count == 0) return [];
 
@@ -38,9 +39,9 @@ namespace api_server.FleetManagement
 		}
 
 		/// <summary>The completed orders of the period (the shared reader of Fleet) with who they count for. Two queries, whatever the number of orders.</summary>
-		public static async Task<List<CompletedOrder>> CompletedAsync(IRepository repository, int companyId, DateTime from, DateTime before, CancellationToken cancellationToken)
+		public static async Task<List<CompletedOrder>> CompletedAsync(IRepository repository, int companyId, DateTime from, DateTime before, CancellationToken cancellationToken, Func<IQueryable<FleetWorkOrder>, IQueryable<FleetWorkOrder>>? seen = null)
 		{
-			var completed = FleetOrderReader.Completed(repository, companyId, from, before);
+			var completed = (seen ?? (q => q))(FleetOrderReader.Completed(repository, companyId, from, before));
 			var orders = await completed.Select(o => new
 			{
 				o.Id, o.CompanyAssetId, o.CategoryId, o.CreationDate, o.CompletedDate, o.AssigneeUserId, o.ActualParts, o.ActualLabor, o.ActualHours, o.EstimatedHours,

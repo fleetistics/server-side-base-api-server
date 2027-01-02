@@ -18,22 +18,25 @@ namespace api_server.Kiosk
 	/// <summary>The records of the time clock: reading them and changing the status of an entry.</summary>
 	public interface IKioskRecordsService
 	{
-		Task<KioskEntryPageDto> ListEntriesAsync(int companyId, KioskEntryQuery query, int page, int pageSize, CancellationToken cancellationToken);
-		Task<KioskEntryDto?> ReadEntryAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<KioskEntryPageDto> ListEntriesAsync(int companyId, int userId, KioskEntryQuery query, int page, int pageSize, CancellationToken cancellationToken);
+		Task<KioskEntryDto?> ReadEntryAsync(int companyId, int? callerId, int id, CancellationToken cancellationToken);
 		/// <summary>Every entry from the start of the first day to the end of the last, oldest first, with the status the records show.</summary>
-		Task<List<TimeCardEntry>> TimeCardEntriesAsync(int companyId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
+		Task<List<TimeCardEntry>> TimeCardEntriesAsync(int companyId, int userId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
 		Task<KioskResult<KioskEntryDto>> ChangeStatusAsync(int companyId, int userId, int id, KioskStatusChangeDto change, CancellationToken cancellationToken);
-		Task<KioskSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken);
-		Task<KioskGuestPageDto> ListGuestsAsync(int companyId, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken cancellationToken);
+		Task<KioskSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<KioskGuestPageDto> ListGuestsAsync(int companyId, int userId, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken cancellationToken);
 		Task<KioskGuestDto?> ReadGuestByKeyAsync(int companyId, Guid key, CancellationToken cancellationToken);
-		Task<KioskPhoto> EntryPhotoAsync(int companyId, int id, CancellationToken cancellationToken);
-		Task<KioskPhoto> GuestPhotoAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<KioskPhoto> EntryPhotoAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
+		Task<KioskPhoto> GuestPhotoAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 	}
 
 	public sealed class KioskRecordsService : IKioskRecordsService
 	{
-		public KioskRecordsService(IRepository repository, ICompanySettingsService settings, IIncidentFileStore store, TimeProvider time)
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
+
+		public KioskRecordsService(IRepository repository, ICompanySettingsService settings, IIncidentFileStore store, api_server.OrgAccess.IOrgAccessService access, TimeProvider time)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSettings = settings;
 			mStore = store;
@@ -49,6 +52,14 @@ namespace api_server.Kiosk
 		}
 
 		private IQueryable<KioskEntry> Entries(int companyId) => mRepository.GetQueryable<KioskEntry>(e => e.CompanyId == companyId).AsNoTracking();
+
+		/// <summary>The entries of the people of the caller's level.</summary>
+		private async Task<IQueryable<KioskEntry>> SeenAsync(int companyId, int userId, CancellationToken cancellationToken) =>
+			mAccess.People(await mAccess.ReachAsync(companyId, userId, cancellationToken), Entries(companyId), e => (int?)e.UserId);
+
+		/// <summary>A guest belongs to no person or vehicle: a limited person sees the ones they recorded.</summary>
+		private async Task<IQueryable<KioskGuestVisit>> SeenGuestsAsync(int companyId, int userId, CancellationToken cancellationToken) =>
+			(await mAccess.ReachAsync(companyId, userId, cancellationToken)).IsAll ? Guests(companyId) : Guests(companyId).Where(g => g.RecordedByUserId == userId);
 
 		private IQueryable<Row> Rows(int companyId, IQueryable<KioskEntry> entries)
 		{
@@ -67,9 +78,9 @@ namespace api_server.Kiosk
 				};
 		}
 
-		public async Task<KioskEntryPageDto> ListEntriesAsync(int companyId, KioskEntryQuery query, int page, int pageSize, CancellationToken cancellationToken)
+		public async Task<KioskEntryPageDto> ListEntriesAsync(int companyId, int userId, KioskEntryQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
-			var entries = Entries(companyId);
+			var entries = await SeenAsync(companyId, userId, cancellationToken);
 			var (from, before) = await RangeAsync(companyId, query.From, query.To, cancellationToken);
 			if (from != null) entries = entries.Where(e => e.OccurredDate >= from);
 			if (before != null) entries = entries.Where(e => e.OccurredDate < before);
@@ -86,9 +97,9 @@ namespace api_server.Kiosk
 			return new KioskEntryPageDto { Items = await ToDtosAsync(companyId, items, cancellationToken), TotalMatching = total };
 		}
 
-		public async Task<List<TimeCardEntry>> TimeCardEntriesAsync(int companyId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+		public async Task<List<TimeCardEntry>> TimeCardEntriesAsync(int companyId, int userId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
 		{
-			var entries = Entries(companyId);
+			var entries = await SeenAsync(companyId, userId, cancellationToken);
 			var (first, before) = await RangeAsync(companyId, from, to, cancellationToken);
 			if (first != null) entries = entries.Where(e => e.OccurredDate >= first);
 			if (before != null) entries = entries.Where(e => e.OccurredDate < before);
@@ -100,9 +111,10 @@ namespace api_server.Kiosk
 				r.Entry.OccurredDate, r.StatusId)).ToList();
 		}
 
-		public async Task<KioskEntryDto?> ReadEntryAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<KioskEntryDto?> ReadEntryAsync(int companyId, int? callerId, int id, CancellationToken cancellationToken)
 		{
-			var row = await Rows(companyId, Entries(companyId).Where(e => e.Id == id)).FirstOrDefaultAsync(cancellationToken);
+			var entries = callerId is { } caller ? await SeenAsync(companyId, caller, cancellationToken) : Entries(companyId);
+			var row = await Rows(companyId, entries.Where(e => e.Id == id)).FirstOrDefaultAsync(cancellationToken);
 			if (row == null) return null;
 			var dto = (await ToDtosAsync(companyId, [row], cancellationToken))[0];
 			var users = mRepository.GetQueryable<User>().AsNoTracking();
@@ -153,7 +165,7 @@ namespace api_server.Kiosk
 				// Lock the row first: whoever comes second reads what the first one did.
 				await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM kiosk_entry WHERE "Id" = {id} AND "CompanyId" = {companyId} FOR UPDATE""", cancellationToken);
 				var row = await mRepository.GetQueryable<KioskEntry>(e => e.Id == id && e.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
-				if (row == null) outcome = KioskOutcome.EntryNotFound;
+				if (row == null || !await (await SeenAsync(companyId, userId, cancellationToken)).AnyAsync(e => e.Id == id, cancellationToken)) outcome = KioskOutcome.EntryNotFound;
 				else if (row.ActionId == KioskAction.Pto) outcome = KioskOutcome.DecidedInTimeOff;
 				// The same change once more: the first answer was lost.
 				else if (row.StatusId == change.StatusId && row.StatusByUserId == userId && row.StatusNote == note) return;
@@ -176,7 +188,7 @@ namespace api_server.Kiosk
 				}
 			});
 			db.ChangeTracker.Clear();
-			return outcome == KioskOutcome.Done ? new(outcome, await ReadEntryAsync(companyId, id, cancellationToken)) : new(outcome, Message: message);
+			return outcome == KioskOutcome.Done ? new(outcome, await ReadEntryAsync(companyId, userId, id, cancellationToken)) : new(outcome, Message: message);
 		}
 
 		private static string StatusName(short status) => status switch
@@ -187,12 +199,13 @@ namespace api_server.Kiosk
 			_ => "Pending",
 		};
 
-		public async Task<KioskSummaryDto> SummaryAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<KioskSummaryDto> SummaryAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var counts = await Rows(companyId, Entries(companyId)).GroupBy(r => r.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
+			var entries = await SeenAsync(companyId, userId, cancellationToken);
+			var counts = await Rows(companyId, entries).GroupBy(r => r.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
 			int Of(short status) => counts.FirstOrDefault(c => c.Key == status)?.Count ?? 0;
 			var mains = mRepository.GetQueryable<User2OrgUnit>(a => a.CompanyId == companyId && a.IsMain).AsNoTracking()
-				.Where(a => Entries(companyId).Any(e => e.UserId == a.UserId));
+				.Where(a => entries.Any(e => e.UserId == a.UserId));
 			var departments = await mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId).AsNoTracking().Where(u => mains.Any(a => a.OrgUnitId == u.Id))
 				.OrderBy(u => u.Name).Select(u => new KioskDepartmentDto { Id = u.Id, Name = u.Name }).ToListAsync(cancellationToken);
 			return new KioskSummaryDto
@@ -204,9 +217,9 @@ namespace api_server.Kiosk
 
 		private IQueryable<KioskGuestVisit> Guests(int companyId) => mRepository.GetQueryable<KioskGuestVisit>(g => g.CompanyId == companyId).AsNoTracking();
 
-		public async Task<KioskGuestPageDto> ListGuestsAsync(int companyId, DateOnly? fromDay, DateOnly? toDay, int page, int pageSize, CancellationToken cancellationToken)
+		public async Task<KioskGuestPageDto> ListGuestsAsync(int companyId, int userId, DateOnly? fromDay, DateOnly? toDay, int page, int pageSize, CancellationToken cancellationToken)
 		{
-			var guests = Guests(companyId);
+			var guests = await SeenGuestsAsync(companyId, userId, cancellationToken);
 			var (from, before) = await RangeAsync(companyId, fromDay, toDay, cancellationToken);
 			if (from != null) guests = guests.Where(g => g.OccurredDate >= from);
 			if (before != null) guests = guests.Where(g => g.OccurredDate < before);
@@ -228,11 +241,11 @@ namespace api_server.Kiosk
 			Latitude = g.Latitude, Longitude = g.Longitude, AccuracyMeters = g.AccuracyMeters, RecordedByName = recordedBy,
 		};
 
-		public async Task<KioskPhoto> EntryPhotoAsync(int companyId, int id, CancellationToken cancellationToken) =>
-			Open(await Entries(companyId).Where(e => e.Id == id).Select(e => e.PhotoFileName).FirstOrDefaultAsync(cancellationToken));
+		public async Task<KioskPhoto> EntryPhotoAsync(int companyId, int userId, int id, CancellationToken cancellationToken) =>
+			Open(await (await SeenAsync(companyId, userId, cancellationToken)).Where(e => e.Id == id).Select(e => e.PhotoFileName).FirstOrDefaultAsync(cancellationToken));
 
-		public async Task<KioskPhoto> GuestPhotoAsync(int companyId, int id, CancellationToken cancellationToken) =>
-			Open(await Guests(companyId).Where(g => g.Id == id).Select(g => g.PhotoFileName).FirstOrDefaultAsync(cancellationToken));
+		public async Task<KioskPhoto> GuestPhotoAsync(int companyId, int userId, int id, CancellationToken cancellationToken) =>
+			Open(await (await SeenGuestsAsync(companyId, userId, cancellationToken)).Where(g => g.Id == id).Select(g => g.PhotoFileName).FirstOrDefaultAsync(cancellationToken));
 
 		private KioskPhoto Open(string? fileName)
 		{

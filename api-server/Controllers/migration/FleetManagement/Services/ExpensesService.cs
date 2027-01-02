@@ -26,11 +26,11 @@ namespace api_server.FleetManagement
 
 	public interface IExpensesService
 	{
-		Task<ExpensePageDto> ListAsync(int companyId, ExpenseQuery query, int page, int pageSize, CancellationToken cancellationToken);
+		Task<ExpensePageDto> ListAsync(int companyId, int userId, ExpenseQuery query, int page, int pageSize, CancellationToken cancellationToken);
 		/// <summary>The same filters as the list, but not the status.</summary>
-		Task<ExpenseSummaryDto> SummaryAsync(int companyId, ExpenseQuery query, CancellationToken cancellationToken);
-		Task<ExpenseExportDto> ExportAsync(int companyId, ExpenseQuery query, CancellationToken cancellationToken);
-		Task<ExpenseResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<ExpenseSummaryDto> SummaryAsync(int companyId, int userId, ExpenseQuery query, CancellationToken cancellationToken);
+		Task<ExpenseExportDto> ExportAsync(int companyId, int userId, ExpenseQuery query, CancellationToken cancellationToken);
+		Task<ExpenseResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<ExpenseResult> CreateAsync(int companyId, int userId, ExpenseCreateDto request, CancellationToken cancellationToken);
 		Task<ExpenseResult> PatchAsync(int companyId, int userId, int id, ExpensePatchDto request, CancellationToken cancellationToken);
 		/// <summary>Approves, or rejects with a reason, an expense that is awaiting approval.</summary>
@@ -40,8 +40,9 @@ namespace api_server.FleetManagement
 	/// <summary>The expenses of a company. Nothing is deleted; every change of status, total or assets is kept.</summary>
 	public sealed class ExpensesService : IExpensesService
 	{
-		public ExpensesService(IRepository repository, ICompanySettingsService settings, TimeProvider time, ILogger<ExpensesService> logger)
+		public ExpensesService(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time, ILogger<ExpensesService> logger)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mSettings = settings;
 			mTime = time;
@@ -54,12 +55,15 @@ namespace api_server.FleetManagement
 			public string? CreatedByName { get; init; }
 		}
 
-		private IQueryable<FleetExpenseAsset> Links() => mRepository.GetQueryable<FleetExpenseAsset>().AsNoTracking();
+		private IQueryable<FleetExpenseAsset> Links(api_server.OrgAccess.OrgReach reach) => ExpenseReach.SeenLinks(mRepository, mAccess, reach);
+
+		private IQueryable<FleetExpense> Company(api_server.OrgAccess.OrgReach reach) =>
+			ExpenseReach.Seen(mRepository, mAccess, reach, mRepository.GetQueryable<FleetExpense>(e => e.CompanyId == reach.CompanyId));
 
 		/// <summary>Every filter except the status.</summary>
-		private IQueryable<Joined> Matching(int companyId, ExpenseQuery query)
+		private IQueryable<Joined> Matching(api_server.OrgAccess.OrgReach reach, ExpenseQuery query)
 		{
-			var rows = from e in mRepository.GetQueryable<FleetExpense>(e => e.CompanyId == companyId).AsNoTracking()
+			var rows = from e in Company(reach).AsNoTracking()
 				join u in mRepository.GetQueryable<User>().AsNoTracking() on e.CreatedByUserId equals u.Id
 				select new Joined { Expense = e, CreatedByName = u.DisplayName };
 			if (query.CategoryId is { } category) rows = rows.Where(r => r.Expense.CategoryId == category);
@@ -67,7 +71,7 @@ namespace api_server.FleetManagement
 			if (query.To is { } to) rows = rows.Where(r => r.Expense.ExpenseDate <= to);
 			if (query.AssetId is { } asset)
 			{
-				var links = Links();
+				var links = Links(reach);
 				rows = rows.Where(r => links.Any(l => l.ExpenseId == r.Expense.Id && l.CompanyAssetId == asset));
 			}
 			if (WorkOrderRules.Text(query.Search)?.ToLower() is { } term)
@@ -99,9 +103,9 @@ namespace api_server.FleetManagement
 			_ => rows,
 		};
 
-		private IQueryable<Joined> Sort(IQueryable<Joined> rows, string? sort, bool descending)
+		private IQueryable<Joined> Sort(api_server.OrgAccess.OrgReach reach, IQueryable<Joined> rows, string? sort, bool descending)
 		{
-			var codes = from l in Links()
+			var codes = from l in Links(reach)
 				join a in mRepository.GetQueryable<CompanyAsset>().AsNoTracking() on l.CompanyAssetId equals a.Id
 				select new { l.ExpenseId, a.AssetCode };
 			IOrderedQueryable<Joined>? ordered = sort switch
@@ -126,11 +130,11 @@ namespace api_server.FleetManagement
 				: rows.OrderByDescending(r => r.Expense.ExpenseDate).ThenByDescending(r => r.Expense.Number);
 		}
 
-		private async Task<List<ExpenseRowDto>> ToRowsAsync(IQueryable<Joined> rows, int? assetId, CancellationToken cancellationToken)
+		private async Task<List<ExpenseRowDto>> ToRowsAsync(api_server.OrgAccess.OrgReach reach, IQueryable<Joined> rows, int? assetId, CancellationToken cancellationToken)
 		{
 			var found = await rows.ToListAsync(cancellationToken);
 			var ids = found.Select(r => r.Expense.Id).ToList();
-			var links = await (from l in Links().Where(l => ids.Contains(l.ExpenseId))
+			var links = await (from l in Links(reach).Where(l => ids.Contains(l.ExpenseId))
 				join a in mRepository.GetQueryable<CompanyAsset>().AsNoTracking() on l.CompanyAssetId equals a.Id
 				select new { l.ExpenseId, l.CompanyAssetId, a.AssetCode, l.Share }).ToListAsync(cancellationToken);
 			var byExpense = links.ToLookup(l => l.ExpenseId);
@@ -148,34 +152,39 @@ namespace api_server.FleetManagement
 			}).ToList();
 		}
 
-		public async Task<ExpensePageDto> ListAsync(int companyId, ExpenseQuery query, int page, int pageSize, CancellationToken cancellationToken)
+		public async Task<ExpensePageDto> ListAsync(int companyId, int userId, ExpenseQuery query, int page, int pageSize, CancellationToken cancellationToken)
 		{
-			var rows = InStatus(Shown(Matching(companyId, query), query.Show), query.StatusId);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var rows = InStatus(Shown(Matching(reach, query), query.Show), query.StatusId);
 			var total = await rows.CountAsync(cancellationToken);
-			var items = await ToRowsAsync(Sort(rows, query.Sort, query.Descending).Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue)).Take(pageSize),
+			var items = await ToRowsAsync(reach, Sort(reach, rows, query.Sort, query.Descending).Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue)).Take(pageSize),
 				query.AssetId, cancellationToken);
 			return new ExpensePageDto { Items = items, TotalMatching = total };
 		}
 
-		public async Task<ExpenseExportDto> ExportAsync(int companyId, ExpenseQuery query, CancellationToken cancellationToken) =>
-			new() { Items = await ToRowsAsync(Sort(InStatus(Shown(Matching(companyId, query), query.Show), query.StatusId), query.Sort, query.Descending), query.AssetId, cancellationToken) };
+		public async Task<ExpenseExportDto> ExportAsync(int companyId, int userId, ExpenseQuery query, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return new() { Items = await ToRowsAsync(reach, Sort(reach, InStatus(Shown(Matching(reach, query), query.Show), query.StatusId), query.Sort, query.Descending), query.AssetId, cancellationToken) };
+		}
 
-		public async Task<ExpenseSummaryDto> SummaryAsync(int companyId, ExpenseQuery query, CancellationToken cancellationToken)
+		public async Task<ExpenseSummaryDto> SummaryAsync(int companyId, int userId, ExpenseQuery query, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
 			var monthStart = new DateOnly(today.Year, today.Month, 1);
 			var nextMonth = monthStart.AddMonths(1);
-			var company = mRepository.GetQueryable<FleetExpense>(e => e.CompanyId == companyId).AsNoTracking();
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var company = Company(reach).AsNoTracking();
 			var month = await company.Where(e => e.ExpenseDate >= monthStart && e.ExpenseDate < nextMonth && e.StatusId != ExpenseStatus.Rejected)
 				.SumAsync(e => e.Total, cancellationToken);
 			var awaiting = await company.Where(e => e.StatusId == ExpenseStatus.Awaiting).GroupBy(e => e.StatusId)
 				.Select(g => new { Count = g.Count(), Total = g.Sum(e => e.Total) }).SingleOrDefaultAsync(cancellationToken);
 
 			// With an asset filter an expense counts with its share for that asset.
-			var matching = Matching(companyId, query);
+			var matching = Matching(reach, query);
 			IQueryable<Valued> Values(IQueryable<Joined> rows) => query.AssetId is { } asset
 				? from r in rows
-				  join l in Links().Where(l => l.CompanyAssetId == asset) on r.Expense.Id equals l.ExpenseId
+				  join l in Links(reach).Where(l => l.CompanyAssetId == asset) on r.Expense.Id equals l.ExpenseId
 				  select new Valued { CategoryId = r.Expense.CategoryId, Value = l.Share }
 				: rows.Select(r => new Valued { CategoryId = r.Expense.CategoryId, Value = r.Expense.Total });
 			var spent = await Values(Shown(matching, "spent")).GroupBy(v => v.CategoryId)
@@ -195,12 +204,13 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<ExpenseResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<ExpenseResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var e = await mRepository.GetQueryable<FleetExpense>(e => e.Id == id && e.CompanyId == companyId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var e = await Company(reach).Where(e => e.Id == id).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (e == null) return new(ExpenseOutcome.ExpenseNotFound);
 
-			var assets = await (from l in Links().Where(l => l.ExpenseId == id)
+			var assets = await (from l in Links(reach).Where(l => l.ExpenseId == id)
 				join a in mRepository.GetQueryable<CompanyAsset>().AsNoTracking() on l.CompanyAssetId equals a.Id
 				select new ExpenseAssetDto { AssetId = l.CompanyAssetId, AssetCode = a.AssetCode, Share = l.Share }).ToListAsync(cancellationToken);
 			var files = await mRepository.GetQueryable<FleetExpenseFile>(f => f.ExpenseId == id).AsNoTracking().OrderBy(f => f.Id)
@@ -209,9 +219,9 @@ namespace api_server.FleetManagement
 			var userIds = changes.Select(c => c.ChangedByUserId).Append(e.CreatedByUserId).Append(e.DecidedByUserId ?? 0).Distinct().ToList();
 			var names = await mRepository.GetQueryable<User>(u => userIds.Contains(u.Id)).AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.DisplayName, cancellationToken);
 			var changedIds = changes.SelectMany(c => c.AddedAssetIds.Concat(c.RemovedAssetIds)).Distinct().ToList();
-			var codes = await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && changedIds.Contains(a.Id)).AsNoTracking()
+			var codes = await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && changedIds.Contains(a.Id))).AsNoTracking()
 				.ToDictionaryAsync(a => a.Id, a => a.AssetCode, cancellationToken);
-			List<string> Codes(int[] ids) => ids.Select(i => codes.GetValueOrDefault(i) ?? "").Order(StringComparer.OrdinalIgnoreCase).ToList();
+			List<string> Codes(int[] ids) => ids.Where(i => reach.IsAll || codes.ContainsKey(i)).Select(i => codes.GetValueOrDefault(i) ?? "").Order(StringComparer.OrdinalIgnoreCase).ToList();
 
 			return new(ExpenseOutcome.Done, new ExpenseDto
 			{
@@ -233,7 +243,8 @@ namespace api_server.FleetManagement
 		{
 			if (request.ExpenseDate!.Value > await TodayAsync(companyId, cancellationToken)) return FutureDate();
 			var assetIds = request.AssetIds?.Distinct().ToList() ?? [];
-			if (!await AssetsExistAsync(companyId, assetIds, cancellationToken)) return new(ExpenseOutcome.AssetNotFound);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (!await AssetsExistAsync(reach, assetIds, cancellationToken)) return new(ExpenseOutcome.AssetNotFound);
 			var settings = await SettingsAsync(companyId, cancellationToken);
 
 			var mileage = request.CategoryId == ExpenseCategory.Mileage;
@@ -283,19 +294,19 @@ namespace api_server.FleetManagement
 				return new(ExpenseOutcome.Done);
 			}, cancellationToken);
 			mLogger.LogInformation("Expense {ExpenseId} of company {CompanyId} was logged", id, companyId);
-			return await GetAsync(companyId, id, cancellationToken);
+			return await GetAsync(companyId, userId, id, cancellationToken);
 		}
 
 		public Task<ExpenseResult> PatchAsync(int companyId, int userId, int id, ExpensePatchDto request, CancellationToken cancellationToken) =>
-			WriteAsync(companyId, id, () => PatchCoreAsync(companyId, userId, id, request, cancellationToken), cancellationToken);
+			WriteAsync(companyId, userId, id, () => PatchCoreAsync(companyId, userId, id, request, cancellationToken), cancellationToken);
 
 		public Task<ExpenseResult> DecideAsync(int companyId, int userId, int id, bool approve, ExpenseDecisionDto request, CancellationToken cancellationToken)
 		{
 			var reason = approve ? null : WorkOrderRules.Text(request.Reason);
 			if (!approve && reason == null) return Task.FromResult(new ExpenseResult(ExpenseOutcome.Invalid, Field: "Reason", Message: "Give a reason."));
-			return WriteAsync(companyId, id, async () =>
+			return WriteAsync(companyId, userId, id, async () =>
 			{
-				var e = await TrackedAsync(companyId, id, cancellationToken);
+				var e = await TrackedAsync(companyId, userId, id, cancellationToken);
 				if (e == null) return new(ExpenseOutcome.ExpenseNotFound);
 				if (WorkOrderRules.Version(e.LatestUpdate) != request.Version!.Trim()) return new(ExpenseOutcome.ExpenseChanged);
 				if (e.StatusId != ExpenseStatus.Awaiting) return new(ExpenseOutcome.ExpenseNotAwaiting);
@@ -313,7 +324,7 @@ namespace api_server.FleetManagement
 			}, cancellationToken);
 		}
 
-		private async Task<ExpenseResult> WriteAsync(int companyId, int id, Func<Task<ExpenseResult>> work, CancellationToken cancellationToken)
+		private async Task<ExpenseResult> WriteAsync(int companyId, int userId, int id, Func<Task<ExpenseResult>> work, CancellationToken cancellationToken)
 		{
 			ExpenseResult result;
 			try
@@ -325,15 +336,18 @@ namespace api_server.FleetManagement
 				mRepository.DbContext.ChangeTracker.Clear();
 				return new(ExpenseOutcome.ExpenseChanged);
 			}
-			return result.Outcome == ExpenseOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : result;
+			return result.Outcome == ExpenseOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 		}
 
-		private Task<FleetExpense?> TrackedAsync(int companyId, int id, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<FleetExpense>(x => x.Id == id && x.CompanyId == companyId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+		private async Task<FleetExpense?> TrackedAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await Company(reach).Where(x => x.Id == id).AsTracking().SingleOrDefaultAsync(cancellationToken);
+		}
 
 		private async Task<ExpenseResult> PatchCoreAsync(int companyId, int userId, int id, ExpensePatchDto r, CancellationToken cancellationToken)
 		{
-			var e = await TrackedAsync(companyId, id, cancellationToken);
+			var e = await TrackedAsync(companyId, userId, id, cancellationToken);
 			if (e == null) return new(ExpenseOutcome.ExpenseNotFound);
 			if (WorkOrderRules.Version(e.LatestUpdate) != r.Version!.Trim()) return new(ExpenseOutcome.ExpenseChanged);
 			var links = await mRepository.GetQueryable<FleetExpenseAsset>(l => l.ExpenseId == id).AsTracking().ToListAsync(cancellationToken);
@@ -379,11 +393,25 @@ namespace api_server.FleetManagement
 
 			var before = links.Select(l => l.CompanyAssetId).ToList();
 			var after = r.AssetIds.IsSet ? r.AssetIds.Value?.Distinct().ToList() ?? [] : before;
+			// Assets outside the caller's level were not shown to them: they stay.
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (r.AssetIds.IsSet && !reach.IsAll)
+			{
+				var seen = await Links(reach).Where(l => l.ExpenseId == id).Select(l => l.CompanyAssetId).ToListAsync(cancellationToken);
+				after = after.Union(before.Except(seen)).ToList();
+			}
 			var added = after.Except(before).Order().ToArray();
 			var removed = before.Except(after).Order().ToArray();
 			// Only new assets are checked: the others were the company's when they were added.
-			if (!await AssetsExistAsync(companyId, added, cancellationToken)) return new(ExpenseOutcome.AssetNotFound);
+			if (!await AssetsExistAsync(reach, added, cancellationToken)) return new(ExpenseOutcome.AssetNotFound);
 			var assetsChanged = added.Length > 0 || removed.Length > 0;
+			if (!reach.IsAll && assetsChanged)
+			{
+				// The area's rule on the assets the save would leave: nothing is written that takes the expense out of the caller's level.
+				var left = mRepository.GetQueryable<CompanyAsset>(a => after.Contains(a.Id)).Select(a => new FleetExpenseAsset { ExpenseId = id, CompanyAssetId = a.Id });
+				var stored = mRepository.GetQueryable<FleetExpense>(x => x.Id == id && x.CompanyId == companyId);
+				if (!await ExpenseReach.Seen(mAccess, reach, stored, left).AnyAsync(cancellationToken)) return Field("AssetIds", "Choose a vehicle or person of your level, or leave this as it is.");
+			}
 			var totalChanged = e.Total != totalBefore;
 
 			var entry = mRepository.DbContext.Entry(e);
@@ -474,8 +502,8 @@ namespace api_server.FleetManagement
 		}
 
 		// Any asset of the company, a sold one included. Another company's asset is answered like a missing one.
-		private async Task<bool> AssetsExistAsync(int companyId, IReadOnlyCollection<int> ids, CancellationToken cancellationToken) =>
-			ids.Count == 0 || await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && ids.Contains(a.Id)).AsNoTracking()
+		private async Task<bool> AssetsExistAsync(api_server.OrgAccess.OrgReach reach, IReadOnlyCollection<int> ids, CancellationToken cancellationToken) =>
+			ids.Count == 0 || await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == reach.CompanyId && ids.Contains(a.Id))).AsNoTracking()
 				.CountAsync(cancellationToken) == ids.Count;
 
 		private async Task<ExpenseSettings> SettingsAsync(int companyId, CancellationToken cancellationToken)
@@ -498,6 +526,7 @@ namespace api_server.FleetManagement
 		private readonly IRepository mRepository;
 		private readonly ICompanySettingsService mSettings;
 		private readonly TimeProvider mTime;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly ILogger<ExpensesService> mLogger;
 	}
 }

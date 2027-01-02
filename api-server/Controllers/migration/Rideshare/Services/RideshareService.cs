@@ -25,17 +25,17 @@ namespace api_server.Rideshare
 	/// </summary>
 	public interface IRideshareService
 	{
-		Task<RideshareResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<RideshareResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		/// <summary><paramref name="portalUrl"/> is the portal's address as the request shows it, or null.</summary>
 		Task<RideshareResult> CreateAsync(int companyId, int userId, RideshareReservationSaveDto request, string? portalUrl, CancellationToken cancellationToken);
-		Task<RideshareResult> UpdateAsync(int companyId, int id, RideshareReservationSaveDto request, string? portalUrl, CancellationToken cancellationToken);
+		Task<RideshareResult> UpdateAsync(int companyId, int userId, int id, RideshareReservationSaveDto request, string? portalUrl, CancellationToken cancellationToken);
 		Task<RideshareResult> CancelAsync(int companyId, int userId, int id, string? version, CancellationToken cancellationToken);
 		Task<RideshareResult> CheckOutAsync(int companyId, int userId, int id, RideshareCheckDto request, CancellationToken cancellationToken);
 		Task<RideshareResult> CheckInAsync(int companyId, int userId, int id, RideshareCheckDto request, CancellationToken cancellationToken);
-		Task<RideshareAssetResult> SaveAssetAsync(int companyId, int assetId, RideshareAssetSaveDto request, CancellationToken cancellationToken);
+		Task<RideshareAssetResult> SaveAssetAsync(int companyId, int userId, int assetId, RideshareAssetSaveDto request, CancellationToken cancellationToken);
 	}
 
-	public sealed class RideshareService(IRepository repository, ICompanySettingsService settings, IRideshareReads reads, TimeProvider time) : IRideshareService
+	public sealed class RideshareService(IRepository repository, ICompanySettingsService settings, IRideshareReads reads, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IRideshareService
 	{
 		private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 		private static readonly string[] FuelNames = ["Empty", "¼", "½", "¾", "Full"];
@@ -48,9 +48,10 @@ namespace api_server.Rideshare
 		private static readonly RideshareResult Missing = new(Status: StatusCodes.Status404NotFound, Code: "ReservationNotFound", Detail: "There is no such reservation.");
 		private static readonly RideshareResult Changed = Conflict("ReservationChanged", "Someone else changed this reservation.");
 
-		public async Task<RideshareResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<RideshareResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var r = await RideshareCommon.Reservations(repository, companyId).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var r = await Seen(reach).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
 			if (r == null) return Missing;
 			var now = Now();
 			var zoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken);
@@ -141,9 +142,17 @@ namespace api_server.Rideshare
 		}
 
 		/// <summary>The reservation, locked until the transaction ends, after the rows of its asset and of <paramref name="otherAsset"/>.</summary>
-		private async Task<RideshareReservation?> LockAsync(int companyId, int id, int? otherAsset, CancellationToken cancellationToken)
+		/// <summary>The reservations of the vehicles the caller sees, and always those the caller drives.</summary>
+		private IQueryable<RideshareReservation> Seen(api_server.OrgAccess.OrgReach reach) =>
+			Seen(reach, RideshareCommon.Reservations(repository, reach.CompanyId));
+
+		private IQueryable<RideshareReservation> Seen(api_server.OrgAccess.OrgReach reach, IQueryable<RideshareReservation> reservations) =>
+			access.Records(reach, reservations, r => (int?)r.CompanyAssetId, ownerId: r => (int?)r.DriverUserId);
+
+		private async Task<RideshareReservation?> LockAsync(int companyId, int userId, int id, int? otherAsset, CancellationToken cancellationToken)
 		{
-			var assetId = await RideshareCommon.Reservations(repository, companyId).Where(r => r.Id == id).Select(r => (int?)r.CompanyAssetId).SingleOrDefaultAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var assetId = await Seen(reach).Where(r => r.Id == id).Select(r => (int?)r.CompanyAssetId).SingleOrDefaultAsync(cancellationToken);
 			if (assetId == null) return null;
 			await LockAssetsAsync(companyId, [assetId.Value, otherAsset ?? assetId.Value], cancellationToken);
 			await repository.DbContext.Database.SqlQuery<int>($"""
@@ -173,16 +182,19 @@ namespace api_server.Rideshare
 			return number == null ? null : Conflict("AssetOverdue", $"{RideshareCommon.Number(number.Value)} is overdue. Check it in first.");
 		}
 
-		private async Task<bool> IsDriverAsync(int companyId, int userId, CancellationToken cancellationToken) =>
-			(await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).Any(m => m.UserId == userId);
+		private async Task<bool> IsDriverAsync(api_server.OrgAccess.OrgReach reach, int driverId, CancellationToken cancellationToken) =>
+			(await TrainingMembers.ListAsync(repository, reach.CompanyId, cancellationToken)).Any(m => m.UserId == driverId)
+			&& await access.SeesPersonAsync(reach, driverId, cancellationToken);
 
 		/// <summary>Refuses an asset that cannot be taken: not of the company, sold, out of service by the setting, or (for a newly chosen one) not included.</summary>
-		private async Task<RideshareResult?> AssetAsync(int companyId, int assetId, bool newlyChosen, CancellationToken cancellationToken)
+		private async Task<RideshareResult?> AssetAsync(int companyId, int userId, int assetId, bool newlyChosen, CancellationToken cancellationToken)
 		{
 			var sold = await RideshareCommon.Assets(repository, companyId).Where(a => a.Id == assetId).Select(a => (bool?)(a.StatusId == AssetStatus.Sold))
 				.SingleOrDefaultAsync(cancellationToken);
 			var mode = await repository.GetQueryable<RideshareAsset>(a => a.CompanyAssetId == assetId && a.CompanyId == companyId).AsNoTracking()
 				.Select(a => (short?)a.ModeId).SingleOrDefaultAsync(cancellationToken) ?? RideshareMode.Exclude;
+			// A newly chosen asset outside the caller's level answers like one that does not exist.
+			if (newlyChosen && !await access.SeesVehicleAsync(await access.ReachAsync(companyId, userId, cancellationToken), assetId, cancellationToken)) sold = null;
 			if (sold != false) return Invalid("CompanyAssetId", "Choose an asset.");
 			if (mode == RideshareMode.OutOfService) return Invalid("CompanyAssetId", "This asset is out of service for rideshare.");
 			return newlyChosen && mode != RideshareMode.Include ? Invalid("CompanyAssetId", "This asset is not shared.") : null;
@@ -200,7 +212,7 @@ namespace api_server.Rideshare
 		/// Runs a change; the database's own refusals of a double booking become the same answers as the checks. <paramref name="taken"/> names the other
 		/// reservation after the database refused the time.
 		/// </summary>
-		private async Task<RideshareResult> RunAsync(int companyId, Func<Task<(RideshareResult Result, bool Commit, int Id)>> work, CancellationToken cancellationToken,
+		private async Task<RideshareResult> RunAsync(int companyId, int userId, Func<Task<(RideshareResult Result, bool Commit, int Id)>> work, CancellationToken cancellationToken,
 			Func<Task<RideshareResult?>>? taken = null)
 		{
 			try
@@ -211,7 +223,7 @@ namespace api_server.Rideshare
 					return ((answer, rowId), commit);
 				}, cancellationToken);
 				repository.DbContext.ChangeTracker.Clear();
-				return result.Code == null ? await GetAsync(companyId, id, cancellationToken) : result;
+				return result.Code == null ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 			}
 			catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation or PostgresErrorCodes.UniqueViolation } pg)
 			{
@@ -230,12 +242,12 @@ namespace api_server.Rideshare
 			var (entry, refusal) = Read(request, zone);
 			if (refusal != null) return refusal;
 
-			return await RunAsync(companyId, async () =>
+			return await RunAsync(companyId, userId, async () =>
 			{
 				var now = Now();
 				await LockAssetsAsync(companyId, [request.CompanyAssetId], cancellationToken);
-				var no = await AssetAsync(companyId, request.CompanyAssetId, true, cancellationToken)
-					?? (await IsDriverAsync(companyId, request.DriverUserId, cancellationToken) ? null : Invalid("DriverUserId", "Choose an active member of the company."))
+				var no = await AssetAsync(companyId, userId, request.CompanyAssetId, true, cancellationToken)
+					?? (await IsDriverAsync(await access.ReachAsync(companyId, userId, cancellationToken), request.DriverUserId, cancellationToken) ? null : Invalid("DriverUserId", "Choose an active member of the company."))
 					?? (entry!.End <= now ? Invalid("End", "The return is after now.") : null)
 					?? (RideshareCommon.Today(entry.Start, zone) < RideshareCommon.Today(now, zone) ? Invalid("Start", "The pickup is not before today.") : null)
 					?? await OverdueAsync(companyId, request.CompanyAssetId, now, cancellationToken)
@@ -258,16 +270,16 @@ namespace api_server.Rideshare
 			}, cancellationToken, () => TakenAsync(companyId, request.CompanyAssetId, null, entry!.Start, entry.End, zone, cancellationToken));
 		}
 
-		public async Task<RideshareResult> UpdateAsync(int companyId, int id, RideshareReservationSaveDto request, string? portalUrl, CancellationToken cancellationToken)
+		public async Task<RideshareResult> UpdateAsync(int companyId, int userId, int id, RideshareReservationSaveDto request, string? portalUrl, CancellationToken cancellationToken)
 		{
 			var zone = await RideshareCommon.ZoneAsync(settings, companyId, cancellationToken);
 			var (entry, refusal) = Read(request, zone);
 			if (refusal != null) return refusal;
 
-			return await RunAsync(companyId, async () =>
+			return await RunAsync(companyId, userId, async () =>
 			{
 				var now = Now();
-				var row = await LockAsync(companyId, id, request.CompanyAssetId, cancellationToken);
+				var row = await LockAsync(companyId, userId, id, request.CompanyAssetId, cancellationToken);
 				if (row == null) return (Missing, false, id);
 				if (WorkOrderRules.Version(row.LatestUpdate) != request.Version?.Trim()) return (Changed, false, id);
 				if (row.StatusId != RideshareStatus.Reserved) return (Conflict("NotReserved", "Only a reserved reservation can be changed."), false, id);
@@ -279,14 +291,22 @@ namespace api_server.Rideshare
 				var moved = start != row.StartDate || end != row.EndDate;
 				var newDriver = request.DriverUserId != row.DriverUserId;
 				var no = newAsset || moved
-					? await AssetAsync(companyId, request.CompanyAssetId, newAsset, cancellationToken)
+					? await AssetAsync(companyId, userId, request.CompanyAssetId, newAsset, cancellationToken)
 						?? (end <= now ? Invalid("End", "The return is after now.") : null)
 						?? (start != row.StartDate && RideshareCommon.Today(start, zone) < RideshareCommon.Today(now, zone) ? Invalid("Start", "The pickup is not before today.") : null)
 						?? await TakenAsync(companyId, request.CompanyAssetId, id, start, end, zone, cancellationToken)
 					: null;
-				no ??= newDriver && !await IsDriverAsync(companyId, request.DriverUserId, cancellationToken) ? Invalid("DriverUserId", "Choose an active member of the company.") : null;
+				no ??= newDriver && !await IsDriverAsync(await access.ReachAsync(companyId, userId, cancellationToken), request.DriverUserId, cancellationToken) ? Invalid("DriverUserId", "Choose an active member of the company.") : null;
 				no ??= await OverdueAsync(companyId, request.CompanyAssetId, now, cancellationToken);
 				if (no != null) return (no, false, id);
+				var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+				if (!reach.IsAll && (newAsset || newDriver))
+				{
+					// The area's rule on the values the save would leave: nothing is written that takes the reservation out of the caller's level.
+					var after = RideshareCommon.Reservations(repository, companyId).Where(r => r.Id == id)
+						.Select(r => new RideshareReservation { CompanyAssetId = request.CompanyAssetId, DriverUserId = request.DriverUserId });
+					if (!await Seen(reach, after).AnyAsync(cancellationToken)) return (Invalid(newDriver ? "DriverUserId" : "CompanyAssetId", "Choose a vehicle or person of your level, or leave this as it is."), false, id);
+				}
 
 				(row.CompanyAssetId, row.DriverUserId, row.StartDate, row.EndDate, row.BusyFrom, row.Purpose) =
 					(request.CompanyAssetId, request.DriverUserId, start, end, start, entry!.Purpose);
@@ -299,9 +319,9 @@ namespace api_server.Rideshare
 			}, cancellationToken, () => TakenAsync(companyId, request.CompanyAssetId, id, entry!.Start, entry.End, zone, cancellationToken));
 		}
 
-		public Task<RideshareResult> CancelAsync(int companyId, int userId, int id, string? version, CancellationToken cancellationToken) => RunAsync(companyId, async () =>
+		public Task<RideshareResult> CancelAsync(int companyId, int userId, int id, string? version, CancellationToken cancellationToken) => RunAsync(companyId, userId, async () =>
 		{
-			var row = await LockAsync(companyId, id, null, cancellationToken);
+			var row = await LockAsync(companyId, userId, id, null, cancellationToken);
 			if (row == null) return (Missing, false, id);
 			if (WorkOrderRules.Version(row.LatestUpdate) != version?.Trim()) return (Changed, false, id);
 			if (row.StatusId != RideshareStatus.Reserved) return (Conflict("NotReserved", "Only a reserved reservation can be cancelled."), false, id);
@@ -339,10 +359,10 @@ namespace api_server.Rideshare
 			var zone = await RideshareCommon.ZoneAsync(settings, companyId, cancellationToken);
 
 			(int Asset, DateTime From, DateTime To) wanted = default;
-			return await RunAsync(companyId, async () =>
+			return await RunAsync(companyId, userId, async () =>
 			{
 				var now = Now();
-				var row = await LockAsync(companyId, id, null, cancellationToken);
+				var row = await LockAsync(companyId, userId, id, null, cancellationToken);
 				if (row == null) return (Missing, false, id);
 				if (WorkOrderRules.Version(row.LatestUpdate) != request.Version?.Trim()) return (Changed, false, id);
 				if (row.StatusId != RideshareStatus.Reserved) return (Conflict("NotReserved", "Only a reserved reservation can be checked out."), false, id);
@@ -380,10 +400,10 @@ namespace api_server.Rideshare
 			if (!string.IsNullOrEmpty(text) && request.IssueKindId is not (>= RideshareIssueKind.Damage and <= RideshareIssueKind.Other)) errors["IssueKindId"] = ["Choose the issue type."];
 			if (errors.Count > 0) return new(Status: StatusCodes.Status400BadRequest, Code: "ValidationFailed", Detail: "Check the entries.", Errors: errors);
 
-			return await RunAsync(companyId, async () =>
+			return await RunAsync(companyId, userId, async () =>
 			{
 				var now = Now();
-				var row = await LockAsync(companyId, id, null, cancellationToken);
+				var row = await LockAsync(companyId, userId, id, null, cancellationToken);
 				if (row == null) return (Missing, false, id);
 				if (WorkOrderRules.Version(row.LatestUpdate) != request.Version?.Trim()) return (Changed, false, id);
 				if (row.StatusId != RideshareStatus.CheckedOut) return (Conflict("NotCheckedOut", "Only a checked out reservation can be checked in."), false, id);
@@ -406,7 +426,7 @@ namespace api_server.Rideshare
 			}, cancellationToken);
 		}
 
-		public async Task<RideshareAssetResult> SaveAssetAsync(int companyId, int assetId, RideshareAssetSaveDto request, CancellationToken cancellationToken)
+		public async Task<RideshareAssetResult> SaveAssetAsync(int companyId, int userId, int assetId, RideshareAssetSaveDto request, CancellationToken cancellationToken)
 		{
 			var parking = string.IsNullOrWhiteSpace(request.ParkingSpace) ? null : request.ParkingSpace.Trim();
 			var errors = new Dictionary<string, string[]>();
@@ -420,7 +440,7 @@ namespace api_server.Rideshare
 			{
 				refusal = await StockTransactions.RunAsync<RideshareAssetResult?>(repository, async () =>
 				{
-					if (!await RideshareCommon.Assets(repository, companyId).AnyAsync(a => a.Id == assetId && a.StatusId != AssetStatus.Sold, cancellationToken))
+					if (!await access.Vehicles(await access.ReachAsync(companyId, userId, cancellationToken), RideshareCommon.Assets(repository, companyId)).AnyAsync(a => a.Id == assetId && a.StatusId != AssetStatus.Sold, cancellationToken))
 						return (new(Status: StatusCodes.Status404NotFound, Code: "AssetNotFound", Detail: "There is no such asset."), false);
 					await LockAssetsAsync(companyId, [assetId], cancellationToken);
 					var row = await repository.GetQueryable<RideshareAsset>(a => a.CompanyAssetId == assetId && a.CompanyId == companyId).AsTracking()
@@ -451,7 +471,7 @@ namespace api_server.Rideshare
 				refusal = changed;
 			}
 			repository.DbContext.ChangeTracker.Clear();
-			return refusal ?? new((await reads.AssetsAsync(companyId, assetId, cancellationToken)).Items.Single());
+			return refusal ?? new((await reads.AssetsAsync(companyId, userId, assetId, cancellationToken)).Items.Single());
 		}
 	}
 }

@@ -20,7 +20,7 @@ namespace api_server.MediaViewer
 			[FromQuery] string[]? flags, [FromQuery] int[]? people, [FromQuery] bool archived = false, [FromQuery] int page = 1, CancellationToken cancellationToken = default)
 		{
 			var query = new MediaViewerQuery(period, from, to, source, flags ?? [], people ?? [], archived, Math.Clamp(page, 1, 1_000_000));
-			var (result, field, message) = await media.ListAsync(CompanyId, query, cancellationToken);
+			var (result, field, message) = await media.ListAsync(CompanyId, UserId, query, cancellationToken);
 			return field == null ? Ok(result) : Invalid(field, message!);
 		}
 
@@ -28,13 +28,13 @@ namespace api_server.MediaViewer
 		[ProducesResponseType(typeof(MediaViewerRowDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetMediaViewerItem([FromRoute] string source, [FromRoute] int id, CancellationToken cancellationToken)
 		{
-			var item = IsSource(source) ? await media.GetAsync(CompanyId, source, id, cancellationToken) : null;
+			var item = IsSource(source) ? await media.GetAsync(CompanyId, UserId, source, id, cancellationToken) : null;
 			return item == null ? NoMedia() : Ok(item);
 		}
 
 		[HttpGet(Route + "/people")]
 		[ProducesResponseType(typeof(List<MediaViewerPersonDto>), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetMediaViewerPeople(CancellationToken cancellationToken) => Ok(await media.PeopleAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetMediaViewerPeople(CancellationToken cancellationToken) => Ok(await media.PeopleAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpPost(Route + "/marks")]
 		[ProducesResponseType(typeof(MediaViewerMarksResultDto), StatusCodes.Status200OK)]
@@ -53,7 +53,7 @@ namespace api_server.MediaViewer
 		{
 			if (!Valid(request.Items, MediaViewerLimits.DownloadItems)) return Invalid("Items", $"Give 1 to {MediaViewerLimits.DownloadItems} items.");
 			var items = request.Items.DistinctBy(r => (r.Source, r.Id)).ToList();
-			var rows = await media.FindAsync(CompanyId, items, cancellationToken);
+			var rows = await media.FindAsync(CompanyId, UserId, items, cancellationToken);
 			if (rows.Count == 0) return NoMedia();
 			if (rows.Sum(r => r.SizeBytes) > MediaViewerLimits.DownloadBytes)
 				return Invalid("Items", "These files are larger than 300 MB together. Select fewer.");
@@ -100,8 +100,8 @@ namespace api_server.MediaViewer
 
 		private async Task<Stream?> OpenAsync(MediaViewerRowDto row, CancellationToken cancellationToken) =>
 			row.Source == MediaViewerSource.Order
-				? (await photos.OpenAsync(CompanyId, row.ParentId, row.Id, cancellationToken)).Content
-				: (await incidentFiles.OpenAsync(CompanyId, row.ParentId, row.Id, cancellationToken)).Content;
+				? (await photos.OpenAsync(CompanyId, UserId, row.ParentId, row.Id, cancellationToken)).Content
+				: (await incidentFiles.OpenAsync(CompanyId, UserId, row.ParentId, row.Id, cancellationToken)).Content;
 
 		private static bool IsSource(string? source) => source is MediaViewerSource.Order or MediaViewerSource.Incident;
 

@@ -18,8 +18,33 @@ namespace api_server.Reports
 
 		private sealed record CostCell(int Month, int? AssetId, decimal Maintenance, decimal Fuel, decimal Other);
 
-		private IQueryable<FleetFuelTransaction> FuelOf(int companyId, DateTime from, DateTime before) =>
-			repository.GetQueryable<FleetFuelTransaction>(t => t.CompanyId == companyId && t.PurchaseDate >= from && t.PurchaseDate < before).AsNoTracking();
+		private IQueryable<CompanyAsset> AssetsOf(Frame frame) =>
+			access.Vehicles(frame.Reach, repository.GetQueryable<CompanyAsset>(a => a.CompanyId == frame.CompanyId)).AsNoTracking();
+
+		private IQueryable<FleetWorkOrder> CostOrders(Frame frame, DateTime from, DateTime before)
+		{
+			var orders = FleetOrderReader.CompletedWithCost(repository, frame.CompanyId, from, before);
+			if (frame.Reach.IsAll) return orders;
+			var vehicles = access.VehicleIds(frame.Reach);
+			return orders.Where(o => vehicles.Contains(o.CompanyAssetId));
+		}
+
+		private IQueryable<FleetFuelTransaction> FuelOf(Frame frame, DateTime from, DateTime before)
+		{
+			var fuel = repository.GetQueryable<FleetFuelTransaction>(t => t.CompanyId == frame.CompanyId && t.PurchaseDate >= from && t.PurchaseDate < before).AsNoTracking();
+			if (frame.Reach.IsAll) return fuel;
+			var vehicles = access.VehicleIds(frame.Reach);
+			return fuel.Where(t => t.CompanyAssetId != null && vehicles.Contains(t.CompanyAssetId.Value));
+		}
+
+		/// <summary>The shares of expenses per asset: of a limited person only those of their vehicles.</summary>
+		private IQueryable<FleetExpenseAsset> LinksOf(Frame frame)
+		{
+			var links = repository.GetQueryable<FleetExpenseAsset>().AsNoTracking();
+			if (frame.Reach.IsAll) return links;
+			var vehicles = access.VehicleIds(frame.Reach);
+			return links.Where(l => vehicles.Contains(l.CompanyAssetId));
+		}
 
 		private IQueryable<FleetExpense> ExpensesOf(int companyId, DateOnly first, DateOnly last) =>
 			repository.GetQueryable<FleetExpense>(e => e.CompanyId == companyId && e.ExpenseDate >= first && e.ExpenseDate <= last && e.StatusId != ExpenseStatus.Rejected).AsNoTracking();
@@ -32,21 +57,25 @@ namespace api_server.Reports
 		{
 			var cells = new List<CostCell>();
 			var leftOut = 0m;
-			var links = repository.GetQueryable<FleetExpenseAsset>().AsNoTracking();
+			var links = LinksOf(frame);
 			for (var i = 0; i < months.Count; i++)
 			{
 				var days = DaysOf(frame, months[i]);
 				var month = i;
 
-				var orders = await FleetOrderReader.CompletedWithCost(repository, frame.CompanyId, days.Start, days.Before)
+				var orders = await CostOrders(frame, days.Start, days.Before)
 					.GroupBy(o => o.CompanyAssetId).Select(g => new { g.Key, Amount = g.Sum(o => (o.ActualParts ?? 0) + (o.ActualLabor ?? 0)) }).ToListAsync(cancellationToken);
-				var fuel = await FuelOf(frame.CompanyId, days.Start, days.Before)
+				var fuel = await FuelOf(frame, days.Start, days.Before)
 					.GroupBy(t => t.CompanyAssetId).Select(g => new { g.Key, Amount = g.Sum(t => t.FuelAmount + t.DefAmount) }).ToListAsync(cancellationToken);
 				var expenses = ExpensesOf(frame.CompanyId, days.From, days.To);
 				var counted = expenses.Where(e => !Doubled.Contains(e.CategoryId));
 				var shares = await (from e in counted join l in links on e.Id equals l.ExpenseId group l.Share by l.CompanyAssetId into g select new { g.Key, Amount = g.Sum() }).ToListAsync(cancellationToken);
-				var unlinked = await counted.Where(e => !links.Any(l => l.ExpenseId == e.Id)).SumAsync(e => e.Total, cancellationToken);
-				leftOut += await expenses.Where(e => Doubled.Contains(e.CategoryId)).SumAsync(e => e.Total, cancellationToken);
+				// An expense without an asset has no place: only for those who see everything.
+				var unlinked = frame.Reach.IsAll ? await counted.Where(e => !links.Any(l => l.ExpenseId == e.Id)).SumAsync(e => e.Total, cancellationToken) : 0m;
+				var doubled = expenses.Where(e => Doubled.Contains(e.CategoryId));
+				leftOut += frame.Reach.IsAll
+					? await doubled.SumAsync(e => e.Total, cancellationToken)
+					: await (from e in doubled join l in links on e.Id equals l.ExpenseId select l.Share).SumAsync(cancellationToken);
 
 				cells.AddRange(orders.Select(o => new CostCell(month, o.Key, o.Amount, 0m, 0m)));
 				cells.AddRange(fuel.Select(f => new CostCell(month, f.Key, 0m, f.Amount, 0m)));
@@ -67,18 +96,18 @@ namespace api_server.Reports
 				days[key] = days.TryGetValue(key, out var d) ? (first < d.First ? first : d.First, last > d.Last ? last : d.Last) : (first, last);
 			}
 
-			var orders = await FleetOrderReader.CompletedWithCost(repository, frame.CompanyId, ever.Start, ever.Before).Where(o => (o.ActualParts ?? 0) + (o.ActualLabor ?? 0) != 0)
+			var orders = await CostOrders(frame, ever.Start, ever.Before).Where(o => (o.ActualParts ?? 0) + (o.ActualLabor ?? 0) != 0)
 				.GroupBy(o => o.CompanyAssetId).Select(g => new { g.Key, First = g.Min(o => o.CompletedDate), Last = g.Max(o => o.CompletedDate) }).ToListAsync(cancellationToken);
 			foreach (var o in orders) Add(o.Key, frame.DayOf(o.First!.Value), frame.DayOf(o.Last!.Value));
-			var fuel = await FuelOf(frame.CompanyId, ever.Start, ever.Before).Where(t => t.FuelAmount + t.DefAmount != 0)
+			var fuel = await FuelOf(frame, ever.Start, ever.Before).Where(t => t.FuelAmount + t.DefAmount != 0)
 				.GroupBy(t => t.CompanyAssetId).Select(g => new { g.Key, First = g.Min(t => t.PurchaseDate), Last = g.Max(t => t.PurchaseDate) }).ToListAsync(cancellationToken);
 			foreach (var f in fuel) Add(f.Key, frame.DayOf(f.First), frame.DayOf(f.Last));
 			var counted = ExpensesOf(frame.CompanyId, ever.From, ever.To).Where(e => !Doubled.Contains(e.CategoryId));
-			var links = repository.GetQueryable<FleetExpenseAsset>().AsNoTracking();
+			var links = LinksOf(frame);
 			var shares = await (from e in counted join l in links on e.Id equals l.ExpenseId where l.Share != 0 group e.ExpenseDate by l.CompanyAssetId into g
 				select new { g.Key, First = g.Min(), Last = g.Max() }).ToListAsync(cancellationToken);
 			foreach (var s in shares) Add(s.Key, s.First, s.Last);
-			var unlinked = await counted.Where(e => e.Total != 0 && !links.Any(l => l.ExpenseId == e.Id))
+			var unlinked = await counted.Where(e => frame.Reach.IsAll && e.Total != 0 && !links.Any(l => l.ExpenseId == e.Id))
 				.GroupBy(e => e.CompanyId).Select(g => new { First = g.Min(e => e.ExpenseDate), Last = g.Max(e => e.ExpenseDate) }).ToListAsync(cancellationToken);
 			foreach (var u in unlinked) Add(null, u.First, u.Last);
 			return days;
@@ -100,7 +129,7 @@ namespace api_server.Reports
 			var since = windows[0].From - TimeSpan.FromDays(fuelOptions.Value.BaselineLookbackDays);
 			var until = windows[^1].To;
 			var query = from h in repository.GetQueryable<GpsDeviceHourlyTotal>(h => h.HourUtc >= since && h.HourUtc < until).AsNoTracking()
-				join a in repository.GetQueryable<CompanyAsset>(a => a.CompanyId == frame.CompanyId).AsNoTracking() on (int?)h.GpsDeviceId equals a.GpsDeviceId
+				join a in AssetsOf(frame) on (int?)h.GpsDeviceId equals a.GpsDeviceId
 				join g in repository.GetQueryable<GpsDevice>(g => g.CompanyId == frame.CompanyId).AsNoTracking() on h.GpsDeviceId equals g.Id
 				orderby a.Id, h.HourUtc
 				select new { AssetId = a.Id, h.GpsDeviceId, h.HourUtc, h.Odometer, h.EngineHours };
@@ -144,16 +173,17 @@ namespace api_server.Reports
 			return sum;
 		}
 
-		public async Task<ReportResult<TcoReportDto>> CostOfOwnershipAsync(int companyId, TcoQuery query, CancellationToken cancellationToken)
+		public async Task<ReportResult<TcoReportDto>> CostOfOwnershipAsync(int companyId, int userId, TcoQuery query, CancellationToken cancellationToken)
 		{
 			if (query.Figure is not (null or "distance" or "engine")) return Invalid<TcoReportDto>("Figure", "This report has no such filter.");
-			var framed = await FrameAsync(companyId, Period.Year, query.Search, query.From, query.To, cancellationToken);
+			if (query.OrgUnitId is { } unit && !await access.NarrowAsync(companyId, userId, unit, cancellationToken)) return Invalid<TcoReportDto>("OrgUnitId", "Choose a level you have access to.");
+			var framed = await FrameAsync(companyId, userId, Period.Year, query.Search, query.From, query.To, cancellationToken);
 			if (framed.Outcome != ReportOutcome.Done) return new(framed.Outcome, Errors: framed.Errors);
 			var frame = framed.Value!;
 			var months = new List<DateOnly>();
 			for (var month = new DateOnly(frame.From.Year, frame.From.Month, 1); month <= frame.To; month = month.AddMonths(1)) months.Add(month);
 
-			var assets = await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId).AsNoTracking()
+			var assets = await AssetsOf(frame)
 				.Select(a => new { a.Id, a.AssetCode, a.StatusId, a.Year, a.Make, a.Model, Price = a.PurchasePrice ?? a.AcquisitionCost, Bought = a.AcquisitionDate ?? a.InServiceDate })
 				.ToListAsync(cancellationToken);
 			var (cells, leftOut) = await CostCellsAsync(frame, months, cancellationToken);

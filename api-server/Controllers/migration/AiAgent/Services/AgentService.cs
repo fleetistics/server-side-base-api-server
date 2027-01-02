@@ -29,10 +29,11 @@ namespace api_server.AiAgent
 	public sealed class AgentService : IAgentService
 	{
 		public AgentService(IRepository repository, IChatModelClient model, IAgentLedgerService ledger, IAgentDataService data, IAiRequestLogService requestLog,
-			IOptions<AiOptions> options, TimeProvider clock, IAgentTopicDataService topicData, ITrainingAccess training)
+			IOptions<AiOptions> options, TimeProvider clock, IAgentTopicDataService topicData, ITrainingAccess training, api_server.OrgAccess.IOrgAccessService access)
 		{
 			mTopicData = topicData;
 			mTraining = training;
+			mAccess = access;
 			mRepository = repository;
 			mModel = model;
 			mLedger = ledger;
@@ -53,6 +54,13 @@ namespace api_server.AiAgent
 			var done = mRepository.GetQueryable<AiAgentRun>(r => r.CompanyId == companyId && r.StatusId == AiAgentRunStatus.Done).AsNoTracking();
 			// A training answer is listed for training administrators only. (The column's collation does not allow a text search, hence the explicit one.)
 			var listed = trainer ? done : done.Where(r => !EF.Functions.Collate(r.SkillKeys, "default").Contains(AgentSkills.TrainingKey));
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (!reach.IsAll)
+			{
+				// An answer may name anything its asker could see then: only one's own, and none made with more than one sees now.
+				var units = reach.UnitIds!;
+				listed = listed.Where(r => r.UserId == userId && r.ReachUnitIds != null && r.ReachUnitIds.All(u => units.Contains(u)));
+			}
 			var recent = await listed.OrderByDescending(r => r.Id).Take(10).ToListAsync(cancellationToken);
 			return new AgentStateDto
 			{
@@ -155,6 +163,8 @@ namespace api_server.AiAgent
 		{
 			var run = await mRepository.GetQueryable<AiAgentRun>(r => r.Id == runId && r.CompanyId == companyId && r.StatusId == AiAgentRunStatus.Done).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (run?.AnswerJson == null) return new(AgentOutcome.NotFound);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (!reach.IsAll && (run.UserId != userId || !reach.Covers(run.ReachUnitIds))) return new(AgentOutcome.NotFound);
 			if (run.SkillKeys.Contains(AgentSkills.TrainingKey) && !await mTraining.IsAdminAsync(userId, companyId, cancellationToken)) return new(AgentOutcome.NotFound);
 			var result = JsonSerializer.Deserialize<AgentResultDto>(run.AnswerJson);
 			if (result == null) return new(AgentOutcome.NotFound);
@@ -210,7 +220,7 @@ namespace api_server.AiAgent
 			var read = topics.Contains(AiAgentTopic.Savings) ? topics.Union(SavingsTopics).ToList() : topics;
 			var needFleet = read.Contains(AiAgentTopic.Fleet);
 			var needTeam = read.Contains(AiAgentTopic.Employees);
-			var data = await mData.LoadAsync(companyId, cancellationToken, needFleet, needTeam);
+			var data = await mData.LoadAsync(companyId, userId, cancellationToken, needFleet, needTeam);
 			data = await mTopicData.AddAsync(data, userId, companyId, read, cancellationToken);
 			var byTopic = new Dictionary<short, AgentFacts>();
 			foreach (var t in topics.Where(t => t != AiAgentTopic.Savings)) byTopic[t] = factsFor(t, data);
@@ -223,10 +233,12 @@ namespace api_server.AiAgent
 			if (mOptions.MaskEntities.Agent)
 			{
 				// The typed question may name a vehicle or a colleague even when their data is not read.
-				var names = needFleet && needTeam ? default : await mData.NamesAsync(companyId, cancellationToken);
+				// A limited person's data has not every name: the typed question is masked with all of them.
+				var whole = (await mAccess.ReachAsync(companyId, userId, cancellationToken)).IsAll;
+				var names = needFleet && needTeam && whole ? default : await mData.NamesAsync(companyId, cancellationToken);
 				masker = buildMasker(data,
-					needFleet ? data.Vehicles.Select(v => (v.DeviceId, v.Name)) : names.Vehicles,
-					needTeam ? data.Members.Select(m => (m.UserId, m.Name)) : names.Members);
+					needFleet && whole ? data.Vehicles.Select(v => (v.DeviceId, v.Name)) : names.Vehicles,
+					needTeam && whole ? data.Members.Select(m => (m.UserId, m.Name)) : names.Members);
 			}
 			var (system, user) = AgentPrompt.Build(question, skills, facts, byTopic, data, masker);
 			var agent = mOptions.Agent;
@@ -277,6 +289,7 @@ namespace api_server.AiAgent
 				RunId = run.Id, Mode = answered ? "model" : "fallback", Label = label, Question = question, Credits = Math.Min(charged, run.Credits), Answer = answer,
 				Skills = refs(skills), Sources = sources(topics, data), Followups = AgentSkills.Followups(skills[0].TopicId).ToList(), CreationDate = unix(run.CreationDate),
 			};
+			run.ReachUnitIds = (await mAccess.ReachAsync(companyId, userId, CancellationToken.None)).Stamp;
 			await mLedger.CommitAsync(run, answered ? AiAgentMode.Model : AiAgentMode.Fallback, charged, JsonSerializer.Serialize(result), requestId, CancellationToken.None);
 			result.Credits = answered ? run.Credits : 0;
 			result.Balance = toDto(await mLedger.GetBalanceAsync(companyId, CancellationToken.None));
@@ -377,6 +390,7 @@ namespace api_server.AiAgent
 		private static readonly short[] SavingsTopics = [AiAgentTopic.Fleet, AiAgentTopic.Employees, AiAgentTopic.Inventory, AiAgentTopic.Jobs];
 
 		private readonly IAgentTopicDataService mTopicData;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 		private readonly ITrainingAccess mTraining;
 		private readonly IRepository mRepository;
 		private readonly IChatModelClient mModel;

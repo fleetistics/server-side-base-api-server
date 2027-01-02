@@ -39,17 +39,17 @@ namespace api_server.Dashboard
 
 		[HttpGet("/api/dashboard/assets")]
 		[ProducesResponseType(typeof(DashboardAssetsDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetAssets(CancellationToken cancellationToken) => Ok(await figures.AssetsAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetAssets(CancellationToken cancellationToken) => Ok(await figures.AssetsAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/dashboard/lifecycle")]
 		[ProducesResponseType(typeof(LifecycleDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetLifecycle(CancellationToken cancellationToken) => Ok(await lifecycle.FiguresAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetLifecycle(CancellationToken cancellationToken) => Ok(await lifecycle.FiguresAsync(CompanyId, UserId, cancellationToken));
 
 		/// <summary><paramref name="filter"/>: all (also when unknown), target, due, soon, unknown-age or age-&lt;whole years&gt;.</summary>
 		[HttpGet("/api/dashboard/lifecycle/assets")]
 		[ProducesResponseType(typeof(LifecyclePageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetLifecycleAssets([FromQuery] string? filter, [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await lifecycle.AssetsAsync(CompanyId, filter, page, cancellationToken));
+			Ok(await lifecycle.AssetsAsync(CompanyId, UserId, filter, page, cancellationToken));
 
 		[HttpGet("/api/dashboard/jobs")]
 		[ProducesResponseType(typeof(DashboardJobsDto), StatusCodes.Status200OK)]
@@ -65,7 +65,7 @@ namespace api_server.Dashboard
 
 		[HttpGet("/api/dashboard/stock")]
 		[ProducesResponseType(typeof(DashboardStockDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetStock(CancellationToken cancellationToken) => Ok(await figures.StockAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetStock(CancellationToken cancellationToken) => Ok(await figures.StockAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/dashboard/aging")]
 		[ProducesResponseType(typeof(DashboardAgingDto), StatusCodes.Status200OK)]

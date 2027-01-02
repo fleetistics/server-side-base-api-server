@@ -38,14 +38,14 @@ namespace api_server.DemoAccounts
 
 		public async Task CreateAsync(DemoAccount demo, DemoProfile profile, int userId, DateOnly today, CancellationToken cancellationToken)
 		{
-			var vehicleIds = await AssetsAsync(demo, profile, today, cancellationToken);
+			var vehicleIds = await AssetsAsync(demo, profile, userId, today, cancellationToken);
 			await CustomersAsync(demo, profile, userId, cancellationToken);
 			await StockAsync(demo.CompanyId, userId, cancellationToken);
 			await WorkOrdersAsync(demo, vehicleIds, userId, today, cancellationToken);
 			await JobsAsync(demo, userId, today, cancellationToken);
 		}
 
-		private async Task<List<int>> AssetsAsync(DemoAccount demo, DemoProfile profile, DateOnly today, CancellationToken cancellationToken)
+		private async Task<List<int>> AssetsAsync(DemoAccount demo, DemoProfile profile, int userId, DateOnly today, CancellationToken cancellationToken)
 		{
 			var names = new[] { profile.Truck, profile.Van, profile.Pickup };
 			var vehicleIds = new List<int>();
@@ -53,7 +53,7 @@ namespace api_server.DemoAccounts
 			{
 				var status = i % 7 == 6 ? AssetStatus.OutOfService : i % 5 == 3 ? AssetStatus.InShop : AssetStatus.Active;
 				var name = names[i % names.Length].Split(' ', 2);
-				vehicleIds.Add(await AssetAsync(demo.CompanyId, new AssetCreateDto
+				vehicleIds.Add(await AssetAsync(demo.CompanyId, userId, new AssetCreateDto
 				{
 					AssetCode = $"DEMO-{i + 1:D3}", AssetTypeId = AssetType.Vehicle, StatusId = status, Year = (short)(today.Year - 1 - i % 6),
 					Make = name[0], Model = name.Length > 1 ? name[1] : null, Notes = Note,
@@ -66,7 +66,7 @@ namespace api_server.DemoAccounts
 			];
 			for (var i = 0; i < others.Length; i++)
 			{
-				await AssetAsync(demo.CompanyId, new AssetCreateDto
+				await AssetAsync(demo.CompanyId, userId, new AssetCreateDto
 				{
 					AssetCode = $"DEMO-{demo.FleetSize + i + 1:D3}", AssetTypeId = others[i].Type, StatusId = others[i].Status, Make = others[i].Make, Model = others[i].Model, Notes = Note,
 				}, cancellationToken);
@@ -74,9 +74,9 @@ namespace api_server.DemoAccounts
 			return vehicleIds;
 		}
 
-		private async Task<int> AssetAsync(int companyId, AssetCreateDto request, CancellationToken cancellationToken)
+		private async Task<int> AssetAsync(int companyId, int userId, AssetCreateDto request, CancellationToken cancellationToken)
 		{
-			var result = await assets.CreateAsync(companyId, request, cancellationToken);
+			var result = await assets.CreateAsync(companyId, userId, request, cancellationToken);
 			if (result.Outcome != AssetOutcome.Done) throw new DemoStepException("Asset", result.Outcome.ToString());
 			return result.Value!.Id;
 		}

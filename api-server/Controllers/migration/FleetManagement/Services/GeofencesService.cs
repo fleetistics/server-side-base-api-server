@@ -39,15 +39,16 @@ namespace api_server.FleetManagement
 		Task<GeofenceOutcome> DeleteAsync(int companyId, int geofenceId, CancellationToken cancellationToken);
 
 		/// <summary>Today's counts in the company's time zone and the latest events.</summary>
-		Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, string? show, CancellationToken cancellationToken);
+		Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, int userId, string? show, CancellationToken cancellationToken);
 	}
 
 	public sealed class GeofencesService : IGeofencesService
 	{
 		private const int LatestEvents = 50;
 
-		public GeofencesService(IRepository repository, ICompanySettingsService companySettings, TimeProvider time)
+		public GeofencesService(IRepository repository, ICompanySettingsService companySettings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mCompanySettings = companySettings;
 			mTime = time;
@@ -200,7 +201,7 @@ namespace api_server.FleetManagement
 			return deleted == 0 ? GeofenceOutcome.GeofenceNotFound : GeofenceOutcome.Done;
 		}
 
-		public async Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, string? show, CancellationToken cancellationToken)
+		public async Task<FleetGeofenceActivityDto> ActivityAsync(int companyId, int userId, string? show, CancellationToken cancellationToken)
 		{
 			var zoneId = await mCompanySettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var now = mTime.GetUtcNow();
@@ -210,7 +211,8 @@ namespace api_server.FleetManagement
 			var start = StartOfDayUtc(today, zone);
 			var end = StartOfDayUtc(today.AddDays(1), zone);
 
-			var events = mRepository.GetQueryable<FleetGeofenceEvent>(e => e.CompanyId == companyId).AsNoTracking();
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var events = mAccess.Records(reach, mRepository.GetQueryable<FleetGeofenceEvent>(e => e.CompanyId == companyId), e => (int?)e.CompanyAssetId).AsNoTracking();
 			var todays = events.Where(e => e.EventDate >= start && e.EventDate < end);
 			var counts = await todays.GroupBy(e => e.IsAlert).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
 			var shown = show switch { "today" => todays, "alerts" => todays.Where(e => e.IsAlert), _ => events };
@@ -239,6 +241,8 @@ namespace api_server.FleetManagement
 			var offset = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);
 			return DateTime.SpecifyKind(local - offset, DateTimeKind.Utc);
 		}
+
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 
 		private async Task<GeofenceBoundsDto?> AssetBoundsAsync(int companyId, CancellationToken cancellationToken)
 		{

@@ -9,22 +9,22 @@ namespace api_server.Dashboard
 {
 	public interface IDashboardLifecycleService
 	{
-		Task<LifecycleDto> FiguresAsync(int companyId, CancellationToken cancellationToken);
-		Task<LifecyclePageDto> AssetsAsync(int companyId, string? filter, int page, CancellationToken cancellationToken);
+		Task<LifecycleDto> FiguresAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<LifecyclePageDto> AssetsAsync(int companyId, int userId, string? filter, int page, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
 	/// The age of the assets and their replacement targets; sold assets are left out. A target is the asset's turnover kind together with the value of that kind. The meters are those of the
 	/// maintenance page (the newer of the device and the manual reading), so the assets are read and worked out in memory.
 	/// </summary>
-	public sealed class DashboardLifecycleService(IRepository repository, IFleetAssetsService fleetAssets, ICompanySettingsService settings, TimeProvider time) : IDashboardLifecycleService
+	public sealed class DashboardLifecycleService(IRepository repository, IFleetAssetsService fleetAssets, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IDashboardLifecycleService
 	{
 		private const int PageSize = 20;
 		private const int Shares = 8;
 
-		public async Task<LifecycleDto> FiguresAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<LifecycleDto> FiguresAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var assets = await ReadAsync(companyId, cancellationToken);
+			var assets = await ReadAsync(companyId, userId, cancellationToken);
 			var ages = assets.Where(a => a.AgeDays != null).Select(a => a.AgeDays!.Value).ToList();
 			var measured = assets.Where(a => a.Row.TargetMeters != null || a.Row.TargetEngineSeconds != null).ToList();
 			return new LifecycleDto
@@ -42,9 +42,9 @@ namespace api_server.Dashboard
 			};
 		}
 
-		public async Task<LifecyclePageDto> AssetsAsync(int companyId, string? filter, int page, CancellationToken cancellationToken)
+		public async Task<LifecyclePageDto> AssetsAsync(int companyId, int userId, string? filter, int page, CancellationToken cancellationToken)
 		{
-			var assets = (await ReadAsync(companyId, cancellationToken)).Where(a => filter switch
+			var assets = (await ReadAsync(companyId, userId, cancellationToken)).Where(a => filter switch
 			{
 				"target" => a.HasTarget,
 				"due" => a.Row.Due,
@@ -58,11 +58,11 @@ namespace api_server.Dashboard
 
 		private sealed record Asset(LifecycleAssetDto Row, int? AgeDays, bool HasTarget);
 
-		private async Task<List<Asset>> ReadAsync(int companyId, CancellationToken cancellationToken)
+		private async Task<List<Asset>> ReadAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
 			var zone = await settings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var today = CompanyToday.In(zone, time.GetUtcNow(), out _);
-			var assets = await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking()
+			var assets = await access.Vehicles(await access.ReachAsync(companyId, userId, cancellationToken), repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold)).AsNoTracking()
 				.Select(a => new
 				{
 					a.Id, a.AssetCode, a.Year, a.Make, a.Model, a.InServiceDate, a.AcquisitionDate, a.ManualOdometerMeters, a.ManualEngineSeconds, a.MeterReadingDate,

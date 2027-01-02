@@ -23,24 +23,24 @@ namespace api_server.Rideshare
 
 		[HttpGet(Base + "/figures")]
 		[ProducesResponseType(typeof(RideshareFiguresDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetRideshareFigures(CancellationToken cancellationToken) => Ok(await reads.FiguresAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetRideshareFigures(CancellationToken cancellationToken) => Ok(await reads.FiguresAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet(Base + "/dashboard")]
 		[ProducesResponseType(typeof(RideshareDashboardDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetRideshareDashboard(CancellationToken cancellationToken) => Ok(await reads.DashboardAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetRideshareDashboard(CancellationToken cancellationToken) => Ok(await reads.DashboardAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet(Base + "/board")]
 		[ProducesResponseType(typeof(RideshareBoardDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetRideshareBoard([FromQuery] DateOnly? from, [FromQuery] bool showExcluded, CancellationToken cancellationToken) =>
-			Ok(await reads.BoardAsync(CompanyId, from, showExcluded, cancellationToken));
+			Ok(await reads.BoardAsync(CompanyId, UserId, from, showExcluded, cancellationToken));
 
 		[HttpGet(Base + "/options")]
 		[ProducesResponseType(typeof(RideshareOptionsDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetRideshareOptions(CancellationToken cancellationToken) => Ok(await reads.OptionsAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetRideshareOptions(CancellationToken cancellationToken) => Ok(await reads.OptionsAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet(Base + "/assets")]
 		[ProducesResponseType(typeof(RideshareAssetListDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetRideshareAssets(CancellationToken cancellationToken) => Ok(await reads.AssetsAsync(CompanyId, null, cancellationToken));
+		public async Task<IActionResult> GetRideshareAssets(CancellationToken cancellationToken) => Ok(await reads.AssetsAsync(CompanyId, UserId, null, cancellationToken));
 
 		[HttpPut(Base + "/assets/{assetId:int}")]
 		[ProducesResponseType(typeof(RideshareAssetDto), StatusCodes.Status200OK)]
@@ -49,7 +49,7 @@ namespace api_server.Rideshare
 		[ProducesResponseType(typeof(RideshareAssetConflictDto), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> SaveRideshareAsset([FromRoute] int assetId, [FromBody] RideshareAssetSaveDto body, CancellationToken cancellationToken)
 		{
-			var result = await service.SaveAssetAsync(CompanyId, assetId, body, cancellationToken);
+			var result = await service.SaveAssetAsync(CompanyId, UserId, assetId, body, cancellationToken);
 			if (result.Code == null) return Ok(result.Asset);
 			if (result.Errors != null) return FailFields(result.Status, result.Code, result.Detail!, result.Errors);
 			if (result.Coming == null) return Fail(result.Status, result.Code, result.Detail!);
@@ -69,14 +69,14 @@ namespace api_server.Rideshare
 			if (query.Page < 1) errors["Page"] = ["The first page is 1."];
 			return errors.Count > 0
 				? FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the entries.", errors)
-				: Ok(await reads.ListAsync(CompanyId, query, cancellationToken));
+				: Ok(await reads.ListAsync(CompanyId, UserId, query, cancellationToken));
 		}
 
 		[HttpGet(Reservations + "/{id:int}")]
 		[ProducesResponseType(typeof(RideshareReservationDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetRideshareReservation([FromRoute] int id, CancellationToken cancellationToken) =>
-			Answer(await service.GetAsync(CompanyId, id, cancellationToken));
+			Answer(await service.GetAsync(CompanyId, UserId, id, cancellationToken));
 
 		[HttpPost(Reservations)]
 		[Idempotent]
@@ -95,7 +95,7 @@ namespace api_server.Rideshare
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> UpdateRideshareReservation([FromRoute] int id, [FromBody] RideshareReservationSaveDto body, CancellationToken cancellationToken) =>
-			Answer(await service.UpdateAsync(CompanyId, id, body, PortalUrl(), cancellationToken));
+			Answer(await service.UpdateAsync(CompanyId, UserId, id, body, PortalUrl(), cancellationToken));
 
 		[HttpPost(Reservations + "/{id:int}/cancel")]
 		[Idempotent]
@@ -144,7 +144,7 @@ namespace api_server.Rideshare
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
 		public async Task<IActionResult> GetRideshareFile([FromRoute] int id, [FromRoute] int fileId, CancellationToken cancellationToken)
 		{
-			var result = await files.OpenAsync(CompanyId, id, fileId, cancellationToken);
+			var result = await files.OpenAsync(CompanyId, UserId, id, fileId, cancellationToken);
 			if (result.Outcome != IncidentFileOutcome.Done) return Failure(result.Outcome);
 			Response.Headers["X-Content-Type-Options"] = "nosniff";
 			Response.Headers["Cache-Control"] = "private";
@@ -158,7 +158,7 @@ namespace api_server.Rideshare
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> RemoveRideshareFile([FromRoute] int id, [FromRoute] int fileId, CancellationToken cancellationToken)
 		{
-			var result = await files.RemoveAsync(CompanyId, id, fileId, cancellationToken);
+			var result = await files.RemoveAsync(CompanyId, UserId, id, fileId, cancellationToken);
 			if (result.StageClosed) return Closed();
 			return result.Outcome == IncidentFileOutcome.Done ? NoContent() : Failure(result.Outcome);
 		}
@@ -182,12 +182,12 @@ namespace api_server.Rideshare
 
 		[HttpGet(Base + "/reports")]
 		[ProducesResponseType(typeof(RideshareReportsDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetRideshareReports(CancellationToken cancellationToken) => Ok(await reads.ReportsAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetRideshareReports(CancellationToken cancellationToken) => Ok(await reads.ReportsAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet(Base + "/reports/export")]
 		[ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "text/csv")]
 		public async Task<IActionResult> ExportRideshareReservations(CancellationToken cancellationToken) =>
-			File(await reads.ExportAsync(CompanyId, cancellationToken), "text/csv; charset=utf-8", "rideshare-reservations.csv");
+			File(await reads.ExportAsync(CompanyId, UserId, cancellationToken), "text/csv; charset=utf-8", "rideshare-reservations.csv");
 
 		/// <summary>The configured address of the portal, or the caller's origin when the API's own CORS list allows it (as for scheduled reports).</summary>
 		private string? PortalUrl()

@@ -22,12 +22,12 @@ namespace api_server.Inventory
 		Task<List<int>> CompaniesAsync(CancellationToken cancellationToken);
 		/// <summary>The automatic run of one company: from 8:00 of its day; a locked check-out is left to whoever holds it.</summary>
 		Task RunAsync(int companyId, CancellationToken cancellationToken);
-		Task<CheckoutRemindResultDto> RemindDueAsync(int companyId, string? portalUrl, CancellationToken cancellationToken);
+		Task<CheckoutRemindResultDto> RemindDueAsync(int companyId, int userId, string? portalUrl, CancellationToken cancellationToken);
 		Task<StockResult<bool>> RemindAsync(int companyId, int userId, int id, string? portalUrl, CancellationToken cancellationToken);
 		Task<StockResult<bool>> SetAsync(int companyId, int userId, int id, CheckoutReminderDto request, string? portalUrl, CancellationToken cancellationToken);
 	}
 
-	public sealed class CheckoutReminderService(IRepository repository, ICompanySettingsService settings, IServiceProvider services, TimeProvider time) : ICheckoutReminderService
+	public sealed class CheckoutReminderService(IRepository repository, ICompanySettingsService settings, IServiceProvider services, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : ICheckoutReminderService
 	{
 		private const int FirstHour = 8;
 		private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
@@ -62,7 +62,7 @@ namespace api_server.Inventory
 			}, cancellationToken);
 		}
 
-		public async Task<CheckoutRemindResultDto> RemindDueAsync(int companyId, string? portalUrl, CancellationToken cancellationToken)
+		public async Task<CheckoutRemindResultDto> RemindDueAsync(int companyId, int userId, string? portalUrl, CancellationToken cancellationToken)
 		{
 			var today = await TodayAsync(companyId, cancellationToken);
 			return await StockTransactions.RunAsync(repository, async () =>
@@ -74,7 +74,10 @@ namespace api_server.Inventory
 						AND c."DueDate" - r."DaysBefore" <= {today}
 					ORDER BY c."Id" FOR UPDATE OF c, r
 					""").ToListAsync(cancellationToken);
-				var sent = await SendDueAsync(companyId, ids, today, portalUrl, cancellationToken);
+				// A person reminds about the check-outs of their level only; the worker's run above is the company's.
+				var seen = await CheckoutStock.Seen(repository, access, await access.ReachAsync(companyId, userId, cancellationToken))
+					.Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken);
+				var sent = await SendDueAsync(companyId, seen, today, portalUrl, cancellationToken);
 				return (sent, sent.Checkouts > 0);
 			}, cancellationToken);
 		}
@@ -131,12 +134,12 @@ namespace api_server.Inventory
 		}
 
 		/// <summary>The check-out of the company with its row locked, as a return locks it, or null.</summary>
-		private async Task<StockCheckout?> LockAsync(int companyId, int id, CancellationToken cancellationToken)
+		private async Task<StockCheckout?> LockAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
 			await repository.DbContext.Database.SqlQuery<int>($"""
 				SELECT "Id" AS "Value" FROM stock_checkout WHERE "Id" = {id} AND "CompanyId" = {companyId} FOR UPDATE
 				""").ToListAsync(cancellationToken);
-			return await repository.GetQueryable<StockCheckout>(c => c.Id == id && c.CompanyId == companyId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+			return await CheckoutStock.Seen(repository, access, await access.ReachAsync(companyId, userId, cancellationToken)).Where(c => c.Id == id).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 		}
 
 		private Task<StockCheckoutReminder?> ReminderAsync(int checkoutId, CancellationToken cancellationToken) =>
@@ -147,7 +150,7 @@ namespace api_server.Inventory
 			var today = await TodayAsync(companyId, cancellationToken);
 			return await StockTransactions.RunAsync<StockResult<bool>>(repository, async () =>
 			{
-				var checkout = await LockAsync(companyId, id, cancellationToken);
+				var checkout = await LockAsync(companyId, userId, id, cancellationToken);
 				if (checkout == null) return (StockOutcome.CheckoutNotFound, false);
 				if (checkout.ReturnedDate != null) return (StockOutcome.AlreadyReturned, false);
 				if ((await NoticeWriter.PeopleAsync(repository, companyId, [checkout.PersonUserId], cancellationToken)).Count == 0) return (StockOutcome.PersonLeft, false);
@@ -173,7 +176,7 @@ namespace api_server.Inventory
 				return Task.FromResult(StockResult<bool>.Field("DaysBefore", "Choose 1, 2, 3 or 7 days."));
 			return StockTransactions.RunAsync<StockResult<bool>>(repository, async () =>
 			{
-				var checkout = await LockAsync(companyId, id, cancellationToken);
+				var checkout = await LockAsync(companyId, userId, id, cancellationToken);
 				if (checkout == null) return (StockOutcome.CheckoutNotFound, false);
 				if (checkout.ReturnedDate != null) return (StockOutcome.AlreadyReturned, false);
 				var reminder = await ReminderAsync(id, cancellationToken);

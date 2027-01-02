@@ -86,7 +86,7 @@ namespace api_server.Notifications
 			var known = (await StatesAsync(rule, cancellationToken)).ToDictionary(s => s.SubjectId);
 			var found = new List<(ServiceScheduleState Service, bool Overdue)>();
 			var later = new List<int>();
-			foreach (var service in (await schedules.StatesAsync(rule.CompanyId, null, cancellationToken)).Where(s => s.IsPending))
+			foreach (var service in (await schedules.StatesAsync(rule.CompanyId, null, null, cancellationToken)).Where(s => s.IsPending))
 			{
 				var row = known.GetValueOrDefault(service.Schedule.Id);
 				if (service.Due.State == ServiceDueState.Later)

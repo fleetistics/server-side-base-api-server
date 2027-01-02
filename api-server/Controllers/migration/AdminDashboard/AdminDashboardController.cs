@@ -16,6 +16,6 @@ namespace api_server.AdminDashboard
 
 		[HttpGet("/api/admin-dashboard/organization")]
 		[ProducesResponseType(typeof(AdminOrganizationDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetOrganization(CancellationToken cancellationToken) => Ok(await dashboard.OrganizationAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetOrganization(CancellationToken cancellationToken) => Ok(await dashboard.OrganizationAsync(CompanyId, UserId, cancellationToken));
 	}
 }
