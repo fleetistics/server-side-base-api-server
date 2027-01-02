@@ -19,7 +19,7 @@ namespace api_server.FleetManagement
 		/// <summary>Every technician, by name. Without the hourly rate.</summary>
 		[HttpGet("/api/fleet/technicians")]
 		[ProducesResponseType(typeof(TechnicianListDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetTechnicians(CancellationToken cancellationToken) => Ok(await mTechnicians.ListAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetTechnicians(CancellationToken cancellationToken) => Ok(await mTechnicians.ListAsync(CompanyId, UserId, cancellationToken));
 
 		/// <summary>One technician for the window, with the hourly rate.</summary>
 		[HttpGet("/api/fleet/technicians/{userId:int}")]
@@ -27,7 +27,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetTechnician([FromRoute] int userId, CancellationToken cancellationToken)
 		{
-			var value = await mTechnicians.GetAsync(CompanyId, userId, cancellationToken);
+			var value = await mTechnicians.GetAsync(CompanyId, UserId, userId, cancellationToken);
 			return value != null ? Ok(value) : NotATechnician();
 		}
 
@@ -38,7 +38,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> SaveTechnician([FromRoute] int userId, [FromBody] TechnicianSaveDto body, CancellationToken cancellationToken)
 		{
-			var result = await mTechnicians.SaveAsync(CompanyId, userId, body, cancellationToken);
+			var result = await mTechnicians.SaveAsync(CompanyId, UserId, userId, body, cancellationToken);
 			return result.Outcome switch
 			{
 				TechnicianOutcome.Done => Ok(result.Value),
@@ -51,45 +51,45 @@ namespace api_server.FleetManagement
 		[HttpGet("/api/fleet/technicians/reports/productivity")]
 		[ProducesResponseType(typeof(ProductivityReportDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetProductivity([FromQuery] string? period, CancellationToken cancellationToken) =>
-			await mReports.ProductivityAsync(CompanyId, period, cancellationToken) is { } value ? Ok(value) : NoSuchPeriod();
+			await mReports.ProductivityAsync(CompanyId, UserId, period, cancellationToken) is { } value ? Ok(value) : NoSuchPeriod();
 
 		[HttpGet("/api/fleet/technicians/reports/cost-of-ownership")]
 		[ProducesResponseType(typeof(OwnershipReportDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetCostOfOwnership(CancellationToken cancellationToken) => Ok(await mReports.OwnershipAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetCostOfOwnership(CancellationToken cancellationToken) => Ok(await mReports.OwnershipAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/fleet/technicians/reports/out-of-service")]
 		[ProducesResponseType(typeof(OutOfServiceReportDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetOutOfService(CancellationToken cancellationToken) => Ok(await mReports.OutOfServiceAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetOutOfService(CancellationToken cancellationToken) => Ok(await mReports.OutOfServiceAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/fleet/technicians/reports/repair-summary")]
 		[ProducesResponseType(typeof(RepairSummaryDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetRepairSummary([FromQuery] string? period, CancellationToken cancellationToken) =>
-			await mReports.RepairSummaryAsync(CompanyId, period, cancellationToken) is { } value ? Ok(value) : NoSuchPeriod();
+			await mReports.RepairSummaryAsync(CompanyId, UserId, period, cancellationToken) is { } value ? Ok(value) : NoSuchPeriod();
 
 		[HttpGet("/api/fleet/technicians/reports/maintenance-status")]
 		[ProducesResponseType(typeof(MaintenanceStatusDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetMaintenanceStatus([FromQuery] string? period, CancellationToken cancellationToken) =>
-			await mReports.MaintenanceStatusAsync(CompanyId, period, cancellationToken) is { } value ? Ok(value) : NoSuchPeriod();
+			await mReports.MaintenanceStatusAsync(CompanyId, UserId, period, cancellationToken) is { } value ? Ok(value) : NoSuchPeriod();
 
 		/// <summary>One page of the open orders. Sort: days (default, longest first), number, asset, title, technician, status, priority. Assignee 0 is Unassigned.</summary>
 		[HttpGet("/api/fleet/technicians/open-orders")]
 		[ProducesResponseType(typeof(OpenOrderPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetOpenOrders([FromQuery] string? search, [FromQuery] string? sort, [FromQuery] bool descending, [FromQuery] int? assigneeUserId,
 			[FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
-			Ok(await mReports.OpenOrdersAsync(CompanyId, new OpenOrderQuery(search, sort, descending, assigneeUserId), page, cancellationToken));
+			Ok(await mReports.OpenOrdersAsync(CompanyId, UserId, new OpenOrderQuery(search, sort, descending, assigneeUserId), page, cancellationToken));
 
 		/// <summary>All open orders matching the same filters and sort.</summary>
 		[HttpGet("/api/fleet/technicians/open-orders/export")]
 		[ProducesResponseType(typeof(OpenOrderPageDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> ExportOpenOrders([FromQuery] string? search, [FromQuery] string? sort, [FromQuery] bool descending, [FromQuery] int? assigneeUserId,
 			CancellationToken cancellationToken) =>
-			Ok(await mReports.OpenOrdersAsync(CompanyId, new OpenOrderQuery(search, sort, descending, assigneeUserId), null, cancellationToken));
+			Ok(await mReports.OpenOrdersAsync(CompanyId, UserId, new OpenOrderQuery(search, sort, descending, assigneeUserId), null, cancellationToken));
 
 		/// <summary>The technicians qualified for a category, each with free times. <paramref name="orderId"/> is the order being edited.</summary>
 		[HttpGet("/api/fleet/technicians/schedule")]
 		[ProducesResponseType(typeof(ScheduleDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetSchedule([FromQuery] short? categoryId, [FromQuery] int? orderId, CancellationToken cancellationToken) =>
-			Ok(await mSchedule.GetAsync(CompanyId, categoryId, orderId, cancellationToken));
+			Ok(await mSchedule.GetAsync(CompanyId, UserId, categoryId, orderId, cancellationToken));
 
 		private ObjectResult NotATechnician() => Fail(StatusCodes.Status404NotFound, "TechnicianNotFound", "This person is not a technician of your company.");
 

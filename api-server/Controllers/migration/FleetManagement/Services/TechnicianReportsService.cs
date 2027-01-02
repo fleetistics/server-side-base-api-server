@@ -7,6 +7,7 @@ using db_model.Assets;
 using db_model.FleetManagement;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using db_model.UserManagement;
 
 namespace api_server.FleetManagement
 {
@@ -15,16 +16,16 @@ namespace api_server.FleetManagement
 	/// <summary>The five reports of Fleet ▸ Technicians and the open orders. A period that does not exist answers null.</summary>
 	public interface ITechnicianReportsService
 	{
-		Task<ProductivityReportDto?> ProductivityAsync(int companyId, string? period, CancellationToken cancellationToken);
-		Task<OwnershipReportDto> OwnershipAsync(int companyId, CancellationToken cancellationToken);
-		Task<OutOfServiceReportDto> OutOfServiceAsync(int companyId, CancellationToken cancellationToken);
-		Task<RepairSummaryDto?> RepairSummaryAsync(int companyId, string? period, CancellationToken cancellationToken);
-		Task<MaintenanceStatusDto?> MaintenanceStatusAsync(int companyId, string? period, CancellationToken cancellationToken);
+		Task<ProductivityReportDto?> ProductivityAsync(int companyId, int callerId, string? period, CancellationToken cancellationToken);
+		Task<OwnershipReportDto> OwnershipAsync(int companyId, int callerId, CancellationToken cancellationToken);
+		Task<OutOfServiceReportDto> OutOfServiceAsync(int companyId, int callerId, CancellationToken cancellationToken);
+		Task<RepairSummaryDto?> RepairSummaryAsync(int companyId, int callerId, string? period, CancellationToken cancellationToken);
+		Task<MaintenanceStatusDto?> MaintenanceStatusAsync(int companyId, int callerId, string? period, CancellationToken cancellationToken);
 		/// <summary>One page of the open orders; all matching ones with <paramref name="page"/> null.</summary>
-		Task<OpenOrderPageDto> OpenOrdersAsync(int companyId, OpenOrderQuery query, int? page, CancellationToken cancellationToken);
+		Task<OpenOrderPageDto> OpenOrdersAsync(int companyId, int callerId, OpenOrderQuery query, int? page, CancellationToken cancellationToken);
 	}
 
-	public sealed class TechnicianReportsService(IRepository repository, IFleetAssetsService fleetAssets, ICompanySettingsService settings, TimeProvider time) : ITechnicianReportsService
+	public sealed class TechnicianReportsService(IRepository repository, IFleetAssetsService fleetAssets, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : ITechnicianReportsService
 	{
 		private const string Unassigned = "Unassigned";
 
@@ -36,26 +37,45 @@ namespace api_server.FleetManagement
 			return new Calendar(CompanyToday.In(id, time.GetUtcNow(), out _), AuditLogRules.ZoneOf(id), instant => CompanyToday.DateOf(id, instant));
 		}
 
-		private IQueryable<FleetWorkOrder> Orders(int companyId) => repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId).AsNoTracking();
+		private IQueryable<FleetWorkOrder> Orders(api_server.OrgAccess.OrgReach reach) =>
+			WorkOrderReach.Seen(access, reach, repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == reach.CompanyId)).AsNoTracking();
 
-		private IQueryable<FleetWorkOrder> Open(int companyId) => Orders(companyId).Where(o => o.StatusId != WorkOrderStatus.Completed && o.StatusId != WorkOrderStatus.Archived);
+		private IQueryable<CompanyAsset> Assets(api_server.OrgAccess.OrgReach reach) =>
+			access.Vehicles(reach, repository.GetQueryable<CompanyAsset>(a => a.CompanyId == reach.CompanyId)).AsNoTracking();
 
-		public async Task<ProductivityReportDto?> ProductivityAsync(int companyId, string? period, CancellationToken cancellationToken)
+		private IQueryable<FleetWorkOrder> Open(api_server.OrgAccess.OrgReach reach) => Orders(reach).Where(o => o.StatusId != WorkOrderStatus.Completed && o.StatusId != WorkOrderStatus.Archived);
+
+		public async Task<ProductivityReportDto?> ProductivityAsync(int companyId, int callerId, string? period, CancellationToken cancellationToken)
 		{
 			var calendar = await CalendarAsync(companyId, cancellationToken);
 			if (TechnicianReportMath.Period(period, calendar.Today) is not { } days) return null;
 			var from = AuditLogRules.StartOfDayUtc(days.From, calendar.Zone);
-			var completed = await TechnicianReader.CompletedAsync(repository, companyId, from, AuditLogRules.StartOfDayUtc(days.Before, calendar.Zone), cancellationToken);
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var technicians = await TechnicianReader.TechniciansAsync(repository, companyId, null, cancellationToken, q => access.People(reach, q, u => (int?)u.Id));
+			var completed = await TechnicianReader.CompletedAsync(repository, companyId, from, AuditLogRules.StartOfDayUtc(days.Before, calendar.Zone), cancellationToken, q => WorkOrderReach.Seen(access, reach, q));
+			// A person report: orders of people outside the caller's level are left out of the rows and the total alike.
+			if (!reach.IsAll)
+			{
+				var credited = completed.Where(o => o.CreditUserId != null).Select(o => o.CreditUserId!.Value).Distinct().ToList();
+				var shownPeople = (await access.People(reach, repository.GetQueryable<User>(u => credited.Contains(u.Id)), u => (int?)u.Id).AsNoTracking().Select(u => u.Id).ToListAsync(cancellationToken)).ToHashSet();
+				completed = completed.Where(o => o.CreditUserId == null || shownPeople.Contains(o.CreditUserId.Value)).ToList();
+			}
 
 			var assetIds = completed.Where(o => o.CategoryId != null).Select(o => o.AssetId).Distinct().ToList();
-			var later = await Orders(companyId).Where(o => o.CategoryId != null && assetIds.Contains(o.CompanyAssetId) && o.CreationDate > from)
+			var later = await Orders(reach).Where(o => o.CategoryId != null && assetIds.Contains(o.CompanyAssetId) && o.CreationDate > from)
 				.Select(o => new LaterOrder(o.Id, o.CompanyAssetId, o.CategoryId!.Value, o.CreationDate)).ToListAsync(cancellationToken);
 			var comebacks = TechnicianReportMath.Comebacks(completed, later, calendar.DayOf);
 
-			var open = (await Open(companyId).GroupBy(o => o.AssigneeUserId).Select(g => new { UserId = g.Key, Count = g.Count() }).ToListAsync(cancellationToken));
+			var seenOpen = Open(reach);
+			if (!reach.IsAll)
+			{
+				var persons = access.PersonIds(reach);
+				var me = reach.UserId;
+				seenOpen = seenOpen.Where(o => o.AssigneeUserId == null || o.AssigneeUserId == me || persons.Contains(o.AssigneeUserId.Value));
+			}
+			var open = (await seenOpen.GroupBy(o => o.AssigneeUserId).Select(g => new { UserId = g.Key, Count = g.Count() }).ToListAsync(cancellationToken));
 			var openOf = open.Where(o => o.UserId != null).ToDictionary(o => o.UserId!.Value, o => o.Count);
 			var openUnassigned = open.Where(o => o.UserId == null).Sum(o => o.Count);
-			var technicians = await TechnicianReader.TechniciansAsync(repository, companyId, null, cancellationToken);
 			var ids = technicians.Select(t => t.UserId).Concat(completed.Where(o => o.CreditUserId != null).Select(o => o.CreditUserId!.Value)).Concat(openOf.Keys).Distinct().ToList();
 			var names = await TechnicianReader.NamesAsync(repository, ids, cancellationToken);
 			var byPerson = completed.ToLookup(o => o.CreditUserId);
@@ -86,9 +106,10 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<OwnershipReportDto> OwnershipAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<OwnershipReportDto> OwnershipAsync(int companyId, int callerId, CancellationToken cancellationToken)
 		{
-			var assets = await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking()
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var assets = await Assets(reach).Where(a => a.StatusId != AssetStatus.Sold)
 				.Select(a => new
 				{
 					a.Id, a.AssetCode, a.Year, a.Make, a.Model, a.PurchasePrice, a.AcquisitionCost, a.StartingMeters, a.StartingEngineSeconds, a.ManualOdometerMeters, a.ManualEngineSeconds,
@@ -137,11 +158,12 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<OutOfServiceReportDto> OutOfServiceAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<OutOfServiceReportDto> OutOfServiceAsync(int companyId, int callerId, CancellationToken cancellationToken)
 		{
-			var assets = repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId).AsNoTracking();
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var assets = Assets(reach);
 			var marks = await (from p in repository.GetQueryable<FleetWorkOrderOutOfService>(p => p.EndDate == null).AsNoTracking()
-				join o in Orders(companyId) on p.WorkOrderId equals o.Id
+				join o in Orders(reach) on p.WorkOrderId equals o.Id
 				join a in assets on o.CompanyAssetId equals a.Id
 				select new { p.StartDate, o.Id, o.Number, o.Title, o.PriorityId, AssetId = a.Id, a.AssetCode, a.Year, a.Make, a.Model }).ToListAsync(cancellationToken);
 			var calendar = await CalendarAsync(companyId, cancellationToken);
@@ -161,15 +183,16 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<RepairSummaryDto?> RepairSummaryAsync(int companyId, string? period, CancellationToken cancellationToken)
+		public async Task<RepairSummaryDto?> RepairSummaryAsync(int companyId, int callerId, string? period, CancellationToken cancellationToken)
 		{
 			var calendar = await CalendarAsync(companyId, cancellationToken);
 			if (TechnicianReportMath.Period(period, calendar.Today) is not { } days) return null;
 			var before = AuditLogRules.StartOfDayUtc(days.Before, calendar.Zone);
-			var completed = await TechnicianReader.CompletedAsync(repository, companyId, AuditLogRules.StartOfDayUtc(days.From, calendar.Zone), before, cancellationToken);
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var completed = await TechnicianReader.CompletedAsync(repository, companyId, AuditLogRules.StartOfDayUtc(days.From, calendar.Zone), before, cancellationToken, q => WorkOrderReach.Seen(access, reach, q));
 			var lastDay = days.Before.AddDays(-1);
 			var firstMonth = new DateOnly(lastDay.Year, lastDay.Month, 1).AddMonths(-5);
-			var trend = (await FleetOrderReader.Completed(repository, companyId, AuditLogRules.StartOfDayUtc(firstMonth, calendar.Zone), before)
+			var trend = (await WorkOrderReach.Seen(access, reach, FleetOrderReader.Completed(repository, companyId, AuditLogRules.StartOfDayUtc(firstMonth, calendar.Zone), before))
 					.Select(o => new { o.CategoryId, o.CompletedDate }).ToListAsync(cancellationToken))
 				.Select(o => (o.CategoryId, Day: calendar.DayOf(o.CompletedDate!.Value))).Select(o => (o.CategoryId, Month: new DateOnly(o.Day.Year, o.Day.Month, 1))).ToList();
 			var perCategory = trend.GroupBy(o => (o.CategoryId, o.Month)).ToDictionary(g => g.Key, g => g.Count());
@@ -202,26 +225,28 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<MaintenanceStatusDto?> MaintenanceStatusAsync(int companyId, string? period, CancellationToken cancellationToken)
+		public async Task<MaintenanceStatusDto?> MaintenanceStatusAsync(int companyId, int callerId, string? period, CancellationToken cancellationToken)
 		{
 			var calendar = await CalendarAsync(companyId, cancellationToken);
 			if (TechnicianReportMath.Period(period, calendar.Today) is not { } days) return null;
-			var created = await Open(companyId).Select(o => o.CreationDate).ToListAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var created = await Open(reach).Select(o => o.CreationDate).ToListAsync(cancellationToken);
 			return new MaintenanceStatusDto
 			{
 				PeriodLabel = days.Label,
 				OpenNow = created.Count,
-				Closed = await FleetOrderReader.Completed(repository, companyId, AuditLogRules.StartOfDayUtc(days.From, calendar.Zone), AuditLogRules.StartOfDayUtc(days.Before, calendar.Zone))
+				Closed = await WorkOrderReach.Seen(access, reach, FleetOrderReader.Completed(repository, companyId, AuditLogRules.StartOfDayUtc(days.From, calendar.Zone), AuditLogRules.StartOfDayUtc(days.Before, calendar.Zone)))
 					.CountAsync(cancellationToken),
 				AverageDaysOpen = created.Count == 0 ? null : TechnicianReportMath.Round(created.Average(c => (double)DaysOpen(calendar, c))),
 			};
 		}
 
-		public async Task<OpenOrderPageDto> OpenOrdersAsync(int companyId, OpenOrderQuery query, int? page, CancellationToken cancellationToken)
+		public async Task<OpenOrderPageDto> OpenOrdersAsync(int companyId, int callerId, OpenOrderQuery query, int? page, CancellationToken cancellationToken)
 		{
-			var assets = repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId).AsNoTracking();
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var assets = Assets(reach);
 			// Only the columns of the list; several thousand rows are filtered and sorted here.
-			var orders = await (from o in Open(companyId)
+			var orders = await (from o in Open(reach)
 				join a in assets on o.CompanyAssetId equals a.Id
 				select new { o.Id, o.Number, a.AssetCode, o.Title, o.AssigneeUserId, o.StatusId, o.PriorityId, o.CreationDate }).ToListAsync(cancellationToken);
 			var names = await TechnicianReader.NamesAsync(repository, orders.Where(o => o.AssigneeUserId != null).Select(o => o.AssigneeUserId!.Value).Distinct().ToList(), cancellationToken);

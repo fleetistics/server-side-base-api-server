@@ -9,14 +9,15 @@ namespace api_server.FleetManagement
 	/// <summary>"Schedule Technician" of the order window. It only suggests: nothing is saved and nothing is refused.</summary>
 	public interface ITechnicianScheduleService
 	{
-		Task<ScheduleDto> GetAsync(int companyId, short? categoryId, int? orderId, CancellationToken cancellationToken);
+		Task<ScheduleDto> GetAsync(int companyId, int callerId, short? categoryId, int? orderId, CancellationToken cancellationToken);
 	}
 
-	public sealed class TechnicianScheduleService(IRepository repository, ICompanySettingsService settings, TimeProvider time) : ITechnicianScheduleService
+	public sealed class TechnicianScheduleService(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : ITechnicianScheduleService
 	{
-		public async Task<ScheduleDto> GetAsync(int companyId, short? categoryId, int? orderId, CancellationToken cancellationToken)
+		public async Task<ScheduleDto> GetAsync(int companyId, int callerId, short? categoryId, int? orderId, CancellationToken cancellationToken)
 		{
-			var people = await TechnicianReader.TechniciansAsync(repository, companyId, null, cancellationToken);
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var people = await TechnicianReader.TechniciansAsync(repository, companyId, null, cancellationToken, q => access.People(reach, q, u => (int?)u.Id));
 			if (people.Count == 0) return new ScheduleDto();
 			var ids = people.Select(p => p.UserId).ToList();
 			var profiles = (await repository.GetQueryable<FleetTechnicianProfile>(p => p.CompanyId == companyId && ids.Contains(p.UserId)).AsNoTracking().ToListAsync(cancellationToken))

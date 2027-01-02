@@ -13,24 +13,25 @@ namespace api_server.FleetManagement
 	/// <summary>The roster of Fleet ▸ Technicians and one person's profile.</summary>
 	public interface ITechniciansService
 	{
-		Task<TechnicianListDto> ListAsync(int companyId, CancellationToken cancellationToken);
-		Task<TechnicianDto?> GetAsync(int companyId, int userId, CancellationToken cancellationToken);
-		Task<TechnicianResult> SaveAsync(int companyId, int userId, TechnicianSaveDto request, CancellationToken cancellationToken);
+		Task<TechnicianListDto> ListAsync(int companyId, int callerId, CancellationToken cancellationToken);
+		Task<TechnicianDto?> GetAsync(int companyId, int callerId, int userId, CancellationToken cancellationToken);
+		Task<TechnicianResult> SaveAsync(int companyId, int callerId, int userId, TechnicianSaveDto request, CancellationToken cancellationToken);
 	}
 
-	public sealed class TechniciansService(IRepository repository, ICompanySettingsService settings, TimeProvider time) : ITechniciansService
+	public sealed class TechniciansService(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : ITechniciansService
 	{
-		public async Task<TechnicianListDto> ListAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<TechnicianListDto> ListAsync(int companyId, int callerId, CancellationToken cancellationToken)
 		{
-			var people = await TechnicianReader.TechniciansAsync(repository, companyId, null, cancellationToken);
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var people = await TechnicianReader.TechniciansAsync(repository, companyId, null, cancellationToken, q => access.People(reach, q, u => (int?)u.Id));
 			if (people.Count == 0) return new TechnicianListDto();
 			var ids = people.Select(p => p.UserId).ToList();
 			var profiles = (await repository.GetQueryable<FleetTechnicianProfile>(p => p.CompanyId == companyId && ids.Contains(p.UserId)).AsNoTracking().ToListAsync(cancellationToken))
 				.ToDictionary(p => p.UserId);
-			var open = (await repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId && o.StatusId != WorkOrderStatus.Completed && o.StatusId != WorkOrderStatus.Archived && o.AssigneeUserId != null)
+			var open = (await WorkOrderReach.Seen(access, reach, repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId && o.StatusId != WorkOrderStatus.Completed && o.StatusId != WorkOrderStatus.Archived && o.AssigneeUserId != null))
 					.GroupBy(o => o.AssigneeUserId!.Value).Select(g => new { UserId = g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
 				.ToDictionary(g => g.UserId, g => g.Count);
-			var done = (await TechnicianReader.CompletedAsync(repository, companyId, TechnicianReader.Ever, TechnicianReader.Never, cancellationToken))
+			var done = (await TechnicianReader.CompletedAsync(repository, companyId, TechnicianReader.Ever, TechnicianReader.Never, cancellationToken, q => WorkOrderReach.Seen(access, reach, q)))
 				.Where(o => o.CreditUserId != null).GroupBy(o => o.CreditUserId!.Value).ToDictionary(g => g.Key, g => g.Count());
 			var (today, dayOf) = await CalendarAsync(companyId, cancellationToken);
 
@@ -51,9 +52,10 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<TechnicianDto?> GetAsync(int companyId, int userId, CancellationToken cancellationToken)
+		public async Task<TechnicianDto?> GetAsync(int companyId, int callerId, int userId, CancellationToken cancellationToken)
 		{
-			var person = (await TechnicianReader.TechniciansAsync(repository, companyId, userId, cancellationToken)).SingleOrDefault();
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			var person = (await TechnicianReader.TechniciansAsync(repository, companyId, userId, cancellationToken, q => access.People(reach, q, u => (int?)u.Id))).SingleOrDefault();
 			if (person == null) return null;
 			var profile = await repository.GetQueryable<FleetTechnicianProfile>(p => p.CompanyId == companyId && p.UserId == userId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			var (today, dayOf) = await CalendarAsync(companyId, cancellationToken);
@@ -68,9 +70,10 @@ namespace api_server.FleetManagement
 			};
 		}
 
-		public async Task<TechnicianResult> SaveAsync(int companyId, int userId, TechnicianSaveDto request, CancellationToken cancellationToken)
+		public async Task<TechnicianResult> SaveAsync(int companyId, int callerId, int userId, TechnicianSaveDto request, CancellationToken cancellationToken)
 		{
-			if ((await TechnicianReader.TechniciansAsync(repository, companyId, userId, cancellationToken)).Count == 0) return new(TechnicianOutcome.NotFound);
+			var reach = await access.ReachAsync(companyId, callerId, cancellationToken);
+			if ((await TechnicianReader.TechniciansAsync(repository, companyId, userId, cancellationToken, q => access.People(reach, q, u => (int?)u.Id))).Count == 0) return new(TechnicianOutcome.NotFound);
 			var (today, dayOf) = await CalendarAsync(companyId, cancellationToken);
 			var errors = Validate(request, today);
 			if (errors.Count > 0) return new(TechnicianOutcome.Invalid, Errors: errors);
@@ -115,7 +118,7 @@ namespace api_server.FleetManagement
 			{
 				return new(TechnicianOutcome.Changed);
 			}
-			return new(TechnicianOutcome.Done, await GetAsync(companyId, userId, cancellationToken));
+			return new(TechnicianOutcome.Done, await GetAsync(companyId, callerId, userId, cancellationToken));
 		}
 
 		private static Dictionary<string, string[]> Validate(TechnicianSaveDto request, DateOnly today)
