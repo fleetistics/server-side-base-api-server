@@ -20,7 +20,7 @@ namespace api_server.BillingManagement
 	/// </summary>
 	public sealed class PurchaseSigningService : IPurchaseSigningService
 	{
-		public const string ConsentText = "I agree to do this transaction electronically: to sign with an electronic signature and to receive the signed agreement as a PDF that I can download, save and print.";
+		public const string ConsentText = "I agree to do this transaction electronically: to sign with an electronic signature and to receive the signed agreement as a copy that I can print or save.";
 
 		private static readonly string[] StepIds = ["quote-opened", "terms-opened", "consent", "agreed", "check-opened"];
 
