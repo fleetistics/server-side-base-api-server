@@ -58,6 +58,8 @@ namespace db_model.ScheduledReports
 		/// <summary>Started by hand ("Send now"); then <see cref="RequestedByUserId"/> says who.</summary>
 		public bool IsManual { get; set; }
 		public int? RequestedByUserId { get; set; }
+		/// <summary>The organization units its content was made with; null for the whole company.</summary>
+		public int[]? ReachUnitIds { get; set; }
 		public short? PeriodId { get; set; }
 		/// <summary>The first and last day of the data; null for a report without a period.</summary>
 		public DateOnly? FromDate { get; set; }

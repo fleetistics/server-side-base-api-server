@@ -196,6 +196,8 @@ namespace api_server.ScheduledReports
 					await FailAsync(repository, run, until, "The report could not be made.", cancellationToken);
 					return;
 				}
+				var reach = await services.GetRequiredService<api_server.OrgAccess.IOrgAccessService>().ReachAsync(run.CompanyId, ownerId, cancellationToken);
+				var stamp = reach.Stamp;
 				var report = await services.GetRequiredService<IReportCsvService>().BuildAsync(run.CompanyId, ownerId, run.ReportId, run.FromDate, run.ToDate, cancellationToken);
 				if (report.Content.LongLength > ScheduledReportLimits.FileBytes)
 				{
@@ -208,7 +210,7 @@ namespace api_server.ScheduledReports
 				stored = name;
 				var finished = time.GetUtcNow().UtcDateTime;
 				var won = await repository.GetQueryable<ReportRun>(r => r.Id == id && r.StatusId == ReportRunStatus.Waiting && r.FileName == null && r.LeaseUntil == until)
-					.ExecuteUpdateAsync(set => set.SetProperty(r => r.FileName, name).SetProperty(r => r.SizeBytes, report.Content.LongLength)
+					.ExecuteUpdateAsync(set => set.SetProperty(r => r.ReachUnitIds, stamp).SetProperty(r => r.FileName, name).SetProperty(r => r.SizeBytes, report.Content.LongLength)
 						.SetProperty(r => r.RowCount, report.Rows).SetProperty(r => r.StatusId, ReportRunStatus.Delivering).SetProperty(r => r.FinishedDate, finished)
 						.SetProperty(r => r.LeaseUntil, (DateTime?)null).SetProperty(r => r.NextAttempt, (DateTime?)null).SetProperty(r => r.Problem, (string?)null), cancellationToken);
 				if (won == 0) files.Delete(name);

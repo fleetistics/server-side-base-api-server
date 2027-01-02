@@ -16,6 +16,12 @@ namespace api_server.OrgAccess
 		public int CompanyId { get; }
 		public int UserId { get; }
 
+		/// <summary>What a stored answer or file was made with: null for everything, else the units.</summary>
+		public int[]? Stamp => UnitIds?.Order().ToArray();
+
+		/// <summary>May this reach be shown what was made with that stamp? A limited reach never gets what was made with more than it has.</summary>
+		public bool Covers(int[]? stamp) => IsAll || (stamp != null && stamp.All(unit => SeesUnit(unit)));
+
 		/// <summary>Null when the person is not limited.</summary>
 		public List<int>? UnitIds { get; }
 

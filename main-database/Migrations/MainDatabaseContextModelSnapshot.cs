@@ -238,6 +238,9 @@ namespace main_database.Migrations
                     b.Property<short?>("ModeId")
                         .HasColumnType("smallint");
 
+                    b.PrimitiveCollection<int[]>("ReachUnitIds")
+                        .HasColumnType("integer[]");
+
                     b.Property<string>("SkillKeys")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -18037,6 +18040,9 @@ namespace main_database.Migrations
                     b.Property<string>("Problem")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.PrimitiveCollection<int[]>("ReachUnitIds")
+                        .HasColumnType("integer[]");
 
                     b.Property<short>("ReportId")
                         .HasColumnType("smallint");
