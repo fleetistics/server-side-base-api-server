@@ -59,11 +59,13 @@ namespace api_server.BillingManagement
 				{
 					if (month < charge.StartMonth) charge.StartMonth = month;
 				}
-				else
+				else if (item.Line.Quantity - progress.ReturnedUnits is var quantity && quantity > 0)
+					// Units of returned devices are not billed.
 					repository.Create(new BillingRecurringCharge
 					{
 						SellerCompanyId = order.SellerCompanyId, BuyerCompanyId = order.BuyerCompanyId, BuyerContactUserId = order.BuyerContactUserId, OrderId = order.Id, OrderLineId = item.Line.Id, ProductId = item.Line.ProductId,
-						Sku = item.Line.Sku, Name = item.Line.Name, Quantity = item.Line.Quantity, Unit = item.Line.Unit, MonthlyAmount = DocumentRules.MonthlyOf(item.Line.LineAmount, item.Line.Unit), StartMonth = month, CreationDate = now,
+						Sku = item.Line.Sku, Name = item.Line.Name, Quantity = quantity, Unit = item.Line.Unit,
+						MonthlyAmount = DocumentRules.MonthlyOf(progress.ReturnedUnits == 0 ? item.Line.LineAmount : DocumentRules.Round2(item.Line.LineAmount * quantity / item.Line.Quantity), item.Line.Unit), StartMonth = month, CreationDate = now,
 					});
 			}
 			if (order.StatusId == BillingDocumentStatus.Open && items.All(i => (!i.IsHardware || i.Progress?.DeliveredDate != null) && (!i.IsService || i.Progress?.DoneDate != null)))

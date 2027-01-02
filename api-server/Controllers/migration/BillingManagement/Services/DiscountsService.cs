@@ -55,7 +55,7 @@ namespace api_server.BillingManagement
 	public sealed class DiscountsService : IDiscountsService
 	{
 		/// <summary>First key of pg_advisory_xact_lock(key1, key2): giving a credit, for its number. The second key is the company id.</summary>
-		private const int CreditLockClass = 0x44435244;
+		internal const int CreditLockClass = 0x44435244;
 
 		public DiscountsService(IRepository repository, IDiscountRuleService rules, TimeProvider time)
 		{
