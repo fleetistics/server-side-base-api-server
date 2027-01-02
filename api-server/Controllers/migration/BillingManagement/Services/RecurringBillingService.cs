@@ -294,10 +294,11 @@ namespace api_server.BillingManagement
 			var month = DocumentRules.FirstOfMonth(requested);
 			if (IsAfterToday(month, today)) return MonthRefused<RecurringPreviewDto>();
 			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
-			if (await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken)) rate = 0m;
+			var started = await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken);
+			if (started) rate = 0m;
 			var (batch, older, sales, hasMore) = await BuyersAsync(companyId, month, cancellationToken);
 			var invoices = await BuildAsync(companyId, month, rate, batch, older, sales, cancellationToken);
-			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { Month = month, Invoices = invoices, HasMore = hasMore, AccessFee = invoices.Sum(i => i.AccessFee) });
+			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { UsesStateRules = started, Month = month, Invoices = invoices, HasMore = hasMore, AccessFee = invoices.Sum(i => i.AccessFee) });
 		}
 
 		public async Task<RecurringNext?> NextAsync(int sellerCompanyId, int buyerCompanyId, CancellationToken cancellationToken)

@@ -180,6 +180,7 @@ namespace api_server.BillingManagement
 			if (h == null) return PurchaseResult<PurchaseInvoiceDto>.Fail(PurchaseOutcome.InvoiceNotFound);
 			var d0 = h.Doc;
 			var lines = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).AsNoTracking().OrderBy(l => l.Position).ToListAsync(cancellationToken);
+			var taxRow = await mRepository.GetQueryable<BillingInvoiceTax>(t => t.DocumentId == id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			var payments = await (from p in mRepository.GetQueryable<BillingPayment>(p => p.InvoiceId == id && !p.IsVoid).AsNoTracking()
 								  join m in mRepository.GetQueryable<BillingPaymentMethod>().AsNoTracking() on p.MethodId equals m.Id
 								  orderby p.PaymentDate descending, p.Id descending
@@ -202,6 +203,7 @@ namespace api_server.BillingManagement
 				SourceOrderNumber = item.SourceOrderNumber, BilledMonth = item.BilledMonth, IssueDate = item.IssueDate, DueDate = item.DueDate, Total = item.Total, Balance = item.Balance, DaysPastDue = item.DaysPastDue,
 				BuyerName = d0.BuyerName ?? h.LiveName, BuyerAddress = d0.BuyerAddress, BuyerContactName = d0.BuyerContactName, BuyerContactEmail = d0.BuyerContactEmail, PaymentTermName = h.TermName,
 				TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, DiscountPercent = d0.DiscountPercent ?? 0m, DiscountAmount = d0.DiscountAmount ?? 0m, ShippingCost = d0.ShippingCost ?? 0m, ShipToAddress = d0.ShipToAddress,
+				TaxLines = taxRow == null ? null : InvoiceTaxes.LinesOf(taxRow),
 				TaxAmount = d0.TaxAmount, CustomerNotes = d0.CustomerNote, PaidAmount = d0.PaidAmount, WrittenOffAmount = d0.WrittenOffAmount,
 				Lines = lines.Select((l, i) => new PurchaseInvoiceLineDto { Part = parts?[i], Id = l.Id, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false }).ToList(),
 				Payments = payments,

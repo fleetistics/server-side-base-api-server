@@ -19,6 +19,8 @@ namespace api_server.BillingManagement
 		public required decimal ShippingCost { get; set; }
 		public string? ShipToAddress { get; set; }
 		public required decimal TaxAmount { get; set; }
+		/// <summary>State and local tax, or the one line saying there is none; null for an invoice with one tax rate.</summary>
+		public List<InvoiceTaxLineDto>? TaxLines { get; set; }
 		public string? CustomerNotes { get; set; }
 		public required decimal PaidAmount { get; set; }
 		public required decimal WrittenOffAmount { get; set; }

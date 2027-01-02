@@ -3,6 +3,8 @@ namespace api_server.BillingManagement
 	/// <summary>What a run of the month would make now. At most 200 buyers; HasMore says there are others.</summary>
 	public class RecurringPreviewDto
 	{
+		/// <summary>The seller charges tax by state: monthly invoices start without it.</summary>
+		public bool UsesStateRules { get; set; }
 		public required DateOnly Month { get; set; }
 		public required List<RecurringPreviewInvoiceDto> Invoices { get; set; }
 		public required bool HasMore { get; set; }
