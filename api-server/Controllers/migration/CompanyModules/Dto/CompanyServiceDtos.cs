@@ -24,6 +24,7 @@ namespace api_server.CompanyModules
 		public string? Unit { get; set; }
 		public int MinLicences { get; set; }
 		public int ProductId { get; set; }
+		public int SellerCompanyId { get; set; }
 		/// <summary>The company is in the seller's account list and the price is set: Quick Order takes it.</summary>
 		public bool CanOrder { get; set; }
 		public bool IsCurrent { get; set; }

@@ -176,7 +176,7 @@ namespace api_server.CompanyModules
 					var product = products.GetValueOrDefault(p.ProductId);
 					return new CompanyPlanOptionDto
 					{
-						Id = p.Id, Name = p.Name, Text = p.Text, ServiceKeys = p.ServiceKeys, Price = product?.Price, Unit = product?.Unit, MinLicences = p.MinLicences, ProductId = p.ProductId,
+						Id = p.Id, Name = p.Name, Text = p.Text, ServiceKeys = p.ServiceKeys, Price = product?.Price, Unit = product?.Unit, MinLicences = p.MinLicences, ProductId = p.ProductId, SellerCompanyId = p.OwnerCompanyId,
 						CanOrder = product?.IsSellable == true && sellers.Contains(p.OwnerCompanyId), IsCurrent = p.Id == own?.PackageId,
 					};
 				}).ToList(),
