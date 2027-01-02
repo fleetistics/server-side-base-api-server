@@ -12,6 +12,8 @@ namespace db_model.AuditLogs
 		public const short AccountPaymentSettingsChanged = 54;
 		public const short AccessFeeStarted = 55;
 		public const short AccountReactivated = 56;
+		public const short ServicePricingChanged = 57;
+		public const short AccountServicesChanged = 58;
 
 		public static AuditActionType[] All() =>
 		[
@@ -71,6 +73,8 @@ namespace db_model.AuditLogs
 			new AuditActionType { Id = AccountPaymentSettingsChanged, CategoryId = 2, Name = "Account payment settings changed" },
 			new AuditActionType { Id = AccessFeeStarted, CategoryId = 2, Name = "Access fee started" },
 			new AuditActionType { Id = AccountReactivated, CategoryId = 2, Name = "Account reactivated" },
+			new AuditActionType { Id = ServicePricingChanged, CategoryId = 2, Name = "Service pricing changed" },
+			new AuditActionType { Id = AccountServicesChanged, CategoryId = 2, Name = "Account services changed" },
 		];
 	}
 }
