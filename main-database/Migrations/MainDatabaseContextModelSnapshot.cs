@@ -2719,6 +2719,13 @@ namespace main_database.Migrations
                             CategoryId = (short)2,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Account services changed"
+                        },
+                        new
+                        {
+                            Id = (short)59,
+                            CategoryId = (short)2,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Sales tax settings saved"
                         });
                 });
 
@@ -3364,6 +3371,9 @@ namespace main_database.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<bool>("TaxLater")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("TaxRate")
                         .HasPrecision(6, 3)
                         .HasColumnType("numeric(6,3)");
@@ -3629,6 +3639,12 @@ namespace main_database.Migrations
                             Id = (short)9,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Refund recorded"
+                        },
+                        new
+                        {
+                            Id = (short)10,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Sales tax changed"
                         });
                 });
 
@@ -3975,6 +3991,86 @@ namespace main_database.Migrations
                             Name = "Purchase order",
                             Prefix = "PO"
                         });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingInvoiceTax", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("ChoiceId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ChosenPlace")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ChosenState")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ExcessAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsLocalMissing")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsQuoteSilent")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsStateOff")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsStateUnknown")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal>("LocalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("LocalRate")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
+                    b.Property<string>("Place")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<short>("ReasonId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<decimal>("StateAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("StateRate")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_invoice_tax_document");
+
+                    b.ToTable("bill_invoice_tax", (string)null);
                 });
 
             modelBuilder.Entity("db_model.BillingManagement.BillingOrderLineProgress", b =>
@@ -5988,6 +6084,179 @@ namespace main_database.Migrations
                     b.ToTable("bill_signature_document", null, t =>
                         {
                             t.HasCheckConstraint("CK_bill_signature_document_status", "\"StatusId\" BETWEEN 1 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxAcknowledgment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Changes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Statement")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("TextVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("IX_bill_tax_acknowledgment_company");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_bill_tax_acknowledgment_UserId");
+
+                    b.ToTable("bill_tax_acknowledgment", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxLocalRate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Place")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PlaceKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "State", "PlaceKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_tax_local_rate_place");
+
+                    b.ToTable("bill_tax_local_rate", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_tax_local_rate_rate", "\"Rate\" >= 0 AND \"Rate\" <= 25");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("LastConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_tax_settings_company");
+
+                    b.ToTable("bill_tax_settings", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxState", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsOn")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal?>("Rate")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_tax_state_company_code");
+
+                    b.ToTable("bill_tax_state", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_tax_state_rate", "\"Rate\" IS NULL OR (\"Rate\" >= 0 AND \"Rate\" <= 25)");
                         });
                 });
 
@@ -24098,6 +24367,15 @@ namespace main_database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingInvoiceTax", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingOrderLineProgress", b =>
                 {
                     b.HasOne("db_model.BillingManagement.BillingDocumentLine", null)
@@ -24654,6 +24932,48 @@ namespace main_database.Migrations
                     b.HasOne("db_model.UserManagement.User", null)
                         .WithMany()
                         .HasForeignKey("SignerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxAcknowledgment", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxLocalRate", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxSettings", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingTaxState", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -52,6 +52,10 @@ namespace api_server.BillingManagement
 		JobStep,
 		/// <summary>409 <c>JobHasInvoice</c>: the job has an invoice that is not void, and no confirmation was sent.</summary>
 		JobHasInvoice,
+		/// <summary>409 <c>SalesTaxStateUnknown</c>: a draft with no state and no decision is not issued.</summary>
+		SalesTaxStateUnknown,
+		/// <summary>409 <c>SalesTaxCannotApply</c>: no state, or the state is off.</summary>
+		SalesTaxCannotApply,
 	}
 
 	public sealed record InvoiceResult<T>(InvoiceOutcome Outcome, T? Value = default, IReadOnlyDictionary<string, string[]>? Errors = null, string? Message = null)

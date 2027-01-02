@@ -80,8 +80,8 @@ namespace api_server.SalesManagement
 			await repository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == companyId && a.CompanyId == customerId && a.TaxExempt).AsNoTracking().AnyAsync(cancellationToken);
 
 		/// <summary>The tax rate a new quote of this customer copies.</summary>
-		private async Task<decimal> RateAsync(int companyId, int customerId, CancellationToken cancellationToken) =>
-			await IsExemptAsync(companyId, customerId, cancellationToken) ? 0m : (await BillingTaxReader.ReadAsync(repository, companyId, cancellationToken)).Rate;
+		private async Task<(decimal Rate, bool TaxLater)> RateAsync(int companyId, int customerId, CancellationToken cancellationToken) =>
+			await InvoiceTaxes.QuoteRateAsync(repository, companyId, await IsExemptAsync(companyId, customerId, cancellationToken), cancellationToken);
 
 		// ---------------------------------------------------------------- read
 
@@ -212,13 +212,19 @@ namespace api_server.SalesManagement
 		public async Task<SalesQuoteSettingsDto> SettingsAsync(int companyId, int userId, int? customerId, CancellationToken cancellationToken)
 		{
 			var (rate, isSet) = await BillingTaxReader.ReadAsync(repository, companyId, cancellationToken);
+			var started = await InvoiceTaxes.StartedAsync(repository, companyId, cancellationToken);
+			if (started) rate = 0m;
 			var dto = new SalesQuoteSettingsDto
 			{
-				Today = await TodayAsync(companyId, cancellationToken), TaxRate = rate, IsTaxRateSet = isSet, Contacts = [], Owners = [], Opportunities = [],
+				TaxLater = started, Today = await TodayAsync(companyId, cancellationToken), TaxRate = rate, IsTaxRateSet = isSet || started, Contacts = [], Owners = [], Opportunities = [],
 			};
 			if (SalesAccess.IsClosed(companyId) || customerId is not int customer || !await SeesCustomerAsync(companyId, userId, customer, cancellationToken)) return dto;
 			dto.IsExempt = await IsExemptAsync(companyId, customer, cancellationToken);
-			if (dto.IsExempt) dto.TaxRate = 0m;
+			if (dto.IsExempt)
+			{
+				dto.TaxRate = 0m;
+				dto.TaxLater = false;
+			}
 			var contacts = await ContactIds(companyId, userId, customer).Distinct().ToListAsync(cancellationToken);
 			var owners = await OwnerIdsAsync(companyId, customer, cancellationToken);
 			var names = await JobContacts.NamesAsync(repository, contacts.Concat(owners), cancellationToken);
@@ -244,17 +250,23 @@ namespace api_server.SalesManagement
 			var seller = await repository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => c.Name).SingleAsync(cancellationToken);
 			var invoice = await (from i in repository.GetQueryable<SalesDocumentInfo>(i => i.QuoteId == id).AsNoTracking()
 								 join x in SalesDocuments.Invoices(repository, companyId, userId).AsNoTracking() on i.DocumentId equals x.Id
-								 select new { x.Id, x.Number }).FirstOrDefaultAsync(cancellationToken);
+								 select new { x.Id, x.Number, x.StatusId }).FirstOrDefaultAsync(cancellationToken);
+			// Accept leaves the invoice a draft when its sales tax needs a person.
+			var draftTax = invoice?.StatusId != BillingDocumentStatus.Draft ? null : await InvoiceTaxes.RowAsync(repository, invoice.Id, cancellationToken);
+			var draftReason = draftTax == null ? null
+				: draftTax.ReasonId == BillingTaxReason.StateUnknown ? "The state for sales tax is not known."
+				: draftTax.IsQuoteSilent ? "The quote did not mention sales tax." : null;
 			return new(SalesQuoteOutcome.Done, new SalesQuoteDto
 			{
 				Id = d.Id, Number = d.Number, StatusId = d.StatusId, IsExpired = DocumentRules.IsExpired(d.StatusId, d.ExpiryDate, today), CompanyId = d.BuyerCompanyId, CompanyName = row.CompanyName,
 				ContactUserId = contactId, ContactName = names.GetValueOrDefault(contactId) ?? "", Phone = phone, Email = email, OwnerUserId = row.Info.OwnerUserId,
 				OwnerName = names.GetValueOrDefault(row.Info.OwnerUserId) ?? "", OpportunityId = row.Info.OpportunityId, OpportunityName = row.OpportunityName,
-				IssueDate = d.IssueDate, ExpiryDate = d.ExpiryDate!.Value, Today = today, SellerName = seller, TaxRate = d.TaxRate, Subtotal = d.Subtotal, TaxAmount = d.TaxAmount, Total = d.Total,
+				IssueDate = d.IssueDate, ExpiryDate = d.ExpiryDate!.Value, Today = today, SellerName = seller, TaxLater = d.TaxLater, TaxRate = d.TaxRate, Subtotal = d.Subtotal, TaxAmount = d.TaxAmount, Total = d.Total,
 				CustomerNotes = d.CustomerNote, InternalNotes = d.InternalNote,
 				Lines = lines.Select(l => new JobQuoteLineDto { ProductId = l.ProductId, Sku = l.Sku, Text = l.Name, Description = l.Description, Quantity = l.Quantity, UnitPrice = l.UnitPrice, Amount = l.LineAmount }).ToList(),
 				History = events.Select(e => new JobHistoryDto { TypeId = e.TypeId, Date = e.Date, By = names.GetValueOrDefault(e.UserId), Note = e.Note }).ToList(),
-				InvoiceId = invoice?.Id, InvoiceNumber = invoice?.Number, Version = DocumentRules.VersionOf(d.LatestUpdate),
+				InvoiceId = invoice?.Id, InvoiceNumber = invoice?.Number, InvoiceDraftReason = draftReason,
+				TaxAtAccept = d.TaxAmount == 0m && await InvoiceTaxes.StartedAsync(repository, companyId, cancellationToken), Version = DocumentRules.VersionOf(d.LatestUpdate),
 			});
 		}
 
@@ -364,12 +376,13 @@ namespace api_server.SalesManagement
 			{
 				var (form, errors) = await CheckAsync(companyId, userId, request, null, null, [], today, cancellationToken);
 				if (form == null) return (new SalesQuoteResult<CreatedJobQuoteDto>(SalesQuoteOutcome.Invalid, Errors: errors), false);
+				var tax = await RateAsync(companyId, form.CustomerId, cancellationToken);
 				var doc = new BillingDocument
 				{
 					SellerCompanyId = companyId, DocumentTypeId = BillingDocumentType.Quote, ContextId = BillingDocumentContext.Sales,
 					Number = await numbers.NextAsync(companyId, BillingDocumentType.Quote, today.Year, cancellationToken), StatusId = BillingDocumentStatus.Draft,
 					BuyerCompanyId = form.CustomerId, BuyerContactUserId = form.ContactUserId, IssueDate = today, ExpiryDate = form.ExpiryDate,
-					TaxRate = await RateAsync(companyId, form.CustomerId, cancellationToken), CustomerNote = form.CustomerNote, InternalNote = form.InternalNote,
+					TaxRate = tax.Rate, TaxLater = tax.TaxLater, CustomerNote = form.CustomerNote, InternalNote = form.InternalNote,
 					CreatedByUserId = userId, CreationDate = Now, Lines = form.Lines,
 				};
 				Total(doc, form.Lines);
@@ -421,7 +434,7 @@ namespace api_server.SalesManagement
 				// A new customer copies the rate again; an edit that keeps the customer keeps the rate.
 				if (form.CustomerId != doc.BuyerCompanyId)
 				{
-					doc.TaxRate = await RateAsync(companyId, form.CustomerId, cancellationToken);
+					(doc.TaxRate, doc.TaxLater) = await RateAsync(companyId, form.CustomerId, cancellationToken);
 					doc.BuyerCompanyId = form.CustomerId;
 				}
 				doc.BuyerContactUserId = form.ContactUserId;

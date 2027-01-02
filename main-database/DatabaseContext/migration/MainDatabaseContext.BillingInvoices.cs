@@ -45,7 +45,8 @@ namespace mf.aiApi.mainDatabase.DatabaseContext
 					new BillingDocumentEventType { Id = BillingDocumentEventType.Closed, Name = "Closed" },
 					new BillingDocumentEventType { Id = BillingDocumentEventType.Archived, Name = "Archived" },
 					new BillingDocumentEventType { Id = BillingDocumentEventType.Unarchived, Name = "Unarchived" },
-					new BillingDocumentEventType { Id = BillingDocumentEventType.RefundRecorded, Name = "Refund recorded" });
+					new BillingDocumentEventType { Id = BillingDocumentEventType.RefundRecorded, Name = "Refund recorded" },
+					new BillingDocumentEventType { Id = BillingDocumentEventType.SalesTaxChanged, Name = "Sales tax changed" });
 			});
 
 			// A third HasData call adds to the rows of items 13 and 14.

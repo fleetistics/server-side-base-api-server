@@ -218,6 +218,30 @@ namespace api_server.BillingManagement
 			return result.Outcome == InvoiceOutcome.Done ? Ok(result.Value) : Failure(result);
 		}
 
+		/// <summary>Removes or applies the sales tax of a draft, sets its tax address, or takes the Sales Tax settings for an older draft.</summary>
+		[HttpPost("/api/billing/invoices/{id:int}/sales-tax")]
+		[ProducesResponseType(typeof(InvoiceDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> ChangeInvoiceSalesTax([FromRoute] int id, [FromBody] InvoiceTaxActionDto body, CancellationToken cancellationToken)
+		{
+			var result = await mInvoices.ChangeSalesTaxAsync(CompanyId, UserId, id, body, cancellationToken);
+			return result.Outcome == InvoiceOutcome.Done ? Ok(result.Value) : Failure(result);
+		}
+
+		/// <summary>The figures a save of the draft would give. Saves nothing.</summary>
+		[HttpPost("/api/billing/invoices/{id:int}/sales-tax/preview")]
+		[ProducesResponseType(typeof(InvoiceTaxPreviewResultDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> PreviewInvoiceSalesTax([FromRoute] int id, [FromBody] InvoiceTaxPreviewDto body, CancellationToken cancellationToken)
+		{
+			var result = await mInvoices.PreviewSalesTaxAsync(CompanyId, id, body, cancellationToken);
+			return result.Outcome == InvoiceOutcome.Done ? Ok(result.Value) : Failure(result);
+		}
+
 		private ObjectResult Failure<T>(InvoiceResult<T> result) => result.Outcome switch
 		{
 			InvoiceOutcome.NoCompany => Fail(StatusCodes.Status400BadRequest, nameof(InvoiceOutcome.NoCompany), "You are not in a company."),
@@ -242,6 +266,8 @@ namespace api_server.BillingManagement
 			InvoiceOutcome.OrderNothingToInvoice => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.OrderNothingToInvoice), "This order has no one-time line to invoice."),
 			InvoiceOutcome.JobNotFound => Fail(StatusCodes.Status404NotFound, nameof(InvoiceOutcome.JobNotFound), "There is no such job."),
 			InvoiceOutcome.JobStep => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.JobStep), result.Message ?? "This job cannot be invoiced now."),
+			InvoiceOutcome.SalesTaxStateUnknown => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.SalesTaxStateUnknown), "The state for sales tax is not known. Choose it, or issue without sales tax."),
+			InvoiceOutcome.SalesTaxCannotApply => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.SalesTaxCannotApply), result.Message ?? "Sales tax cannot be applied."),
 			InvoiceOutcome.JobHasInvoice => Fail(StatusCodes.Status409Conflict, nameof(InvoiceOutcome.JobHasInvoice), result.Message ?? "This job already has an invoice."),
 			_ => throw new InvalidOperationException($"Unhandled outcome {result.Outcome}"),
 		};

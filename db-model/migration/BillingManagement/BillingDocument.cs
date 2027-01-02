@@ -39,6 +39,8 @@ namespace db_model.BillingManagement
 		public decimal RecurringMonthly { get; set; }
 		/// <summary>Quotes only: true for a draft made by a customer through Quick Order.</summary>
 		public bool IsCustomerRequest { get; set; }
+		/// <summary>Quotes and orders: any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 
 		// ---- Orders only (type 2): required for orders, null for every other type (CK_bill_document_order_fields). ----
 		/// <summary>The quote the order came from (self reference). One order per quote (unique).</summary>

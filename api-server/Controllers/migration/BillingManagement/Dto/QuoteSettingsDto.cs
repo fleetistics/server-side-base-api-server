@@ -5,6 +5,8 @@ namespace api_server.BillingManagement
 	{
 		/// <summary>Percent (7.5 means 7.5 %); 0 when no valid rate is set.</summary>
 		public required decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		/// <summary>False when the company (and the global default) has no valid taxRate: the page shows "No tax rate set".</summary>
 		public required bool TaxRateIsSet { get; set; }
 		/// <summary>Today in the seller's time zone.</summary>

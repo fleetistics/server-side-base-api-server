@@ -27,6 +27,10 @@ namespace api_server.BillingManagement
 		public required decimal ShippingCost { get; set; }
 		public string? ShipToAddress { get; set; }
 		public required decimal TaxAmount { get; set; }
+		/// <summary>Null for an invoice with one tax rate.</summary>
+		public InvoiceTaxDto? SalesTax { get; set; }
+		/// <summary>A draft from before the company switched on its first state.</summary>
+		public bool CanUseSalesTaxSettings { get; set; }
 		public string? CustomerNotes { get; set; }
 		public string? InternalNotes { get; set; }
 		public DateTime? IssuedAt { get; set; }

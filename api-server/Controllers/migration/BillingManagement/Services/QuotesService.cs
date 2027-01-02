@@ -53,7 +53,9 @@ namespace api_server.BillingManagement
 		{
 			var (rate, isSet) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
-			return new QuoteSettingsDto { TaxRate = rate, TaxRateIsSet = isSet, Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone };
+			var started = await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken);
+			if (started) rate = 0m;
+			return new QuoteSettingsDto { TaxLater = started, TaxRate = rate, TaxRateIsSet = isSet || started, Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone };
 		}
 
 		public async Task<List<QuoteListItemDto>> ListAsync(int companyId, CancellationToken cancellationToken)
@@ -102,9 +104,8 @@ namespace api_server.BillingManagement
 			// Everything that can fail is read before the transaction, so the counter lock is held only for the insert.
 			var buyerCompanyId = await FindBuyerCompanyAsync(companyId, userId, request.BuyerContactUserId, cancellationToken);
 			if (buyerCompanyId == null) return QuoteResult<QuoteDto>.Fail(QuoteOutcome.InvalidBuyer);
-			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			// An exempt buyer account copies a rate of 0 (item 14). A buyer that is not in the book is not exempt.
-			if (await IsExemptAsync(companyId, buyerCompanyId.Value, cancellationToken)) rate = 0m;
+			var (rate, taxLater) = await InvoiceTaxes.QuoteRateAsync(mRepository, companyId, await IsExemptAsync(companyId, buyerCompanyId.Value, cancellationToken), cancellationToken);
 			var lines = request.Lines!;
 			var products = await FindProductsAsync(companyId, lines, cancellationToken);
 			var errors = new Dictionary<string, string[]>();
@@ -129,7 +130,7 @@ namespace api_server.BillingManagement
 				{
 					SellerCompanyId = companyId, DocumentTypeId = BillingDocumentType.Quote, ContextId = BillingDocumentContext.Platform, Number = number,
 					StatusId = request.Send ? BillingDocumentStatus.Sent : BillingDocumentStatus.Draft, BuyerCompanyId = buyerCompanyId.Value, BuyerContactUserId = request.BuyerContactUserId,
-					IssueDate = issue, ExpiryDate = request.ExpiryDate, TaxRate = rate, Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total, RecurringMonthly = totals.RecurringMonthly,
+					IssueDate = issue, ExpiryDate = request.ExpiryDate, TaxRate = rate, TaxLater = taxLater, Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total, RecurringMonthly = totals.RecurringMonthly,
 					CustomerNote = QuoteRules.Normalize(request.CustomerNotes), InternalNote = QuoteRules.Normalize(request.InternalNotes), CreatedByUserId = userId, CreationDate = now,
 					Lines = lines.Select((l, i) => NewLine(i, l, copies[i].Sku, copies[i].Name, copies[i].Unit, amounts[i], recurring[i])).ToList(),
 				};
@@ -183,7 +184,7 @@ namespace api_server.BillingManagement
 						// A new buyer company copies the rate again: 0 when its account is exempt, else the seller's current rate. An edit that keeps the company keeps the rate.
 						if (buyerCompanyId.Value != doc.BuyerCompanyId)
 						{
-							doc.TaxRate = await IsExemptAsync(companyId, buyerCompanyId.Value, cancellationToken) ? 0m : (await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken)).Rate;
+							(doc.TaxRate, doc.TaxLater) = await InvoiceTaxes.QuoteRateAsync(mRepository, companyId, await IsExemptAsync(companyId, buyerCompanyId.Value, cancellationToken), cancellationToken);
 							doc.BuyerCompanyId = buyerCompanyId.Value;
 						}
 					}
@@ -357,7 +358,7 @@ namespace api_server.BillingManagement
 				BuyerContactName = QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.DisplayName, h.FirstName, h.LastName, h.UserName), BuyerContactEmail = h.Email,
 				IssueDate = d0.IssueDate, ExpiryDate = d0.ExpiryDate!.Value, Total = d0.Total,
 				RecurringMonthly = d0.RecurringMonthly, IsCustomerRequest = d0.IsCustomerRequest, OrderId = h.OrderId, OrderNumber = h.OrderNumber,
-				SellerName = h.SellerName, TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, TaxAmount = d0.TaxAmount, CustomerNotes = d0.CustomerNote, InternalNotes = d0.InternalNote,
+				SellerName = h.SellerName, TaxLater = d0.TaxLater, TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, TaxAmount = d0.TaxAmount, CustomerNotes = d0.CustomerNote, InternalNotes = d0.InternalNote,
 				Version = DocumentRules.VersionOf(d0.LatestUpdate),
 				Lines = lines.Select(l => new QuoteLineDto
 				{

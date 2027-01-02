@@ -170,8 +170,20 @@ namespace api_server.BillingManagement
 			var charged = WithTax(DocumentRules.Round2(productLines.Sum(l => l.LineAmount) * (100m - discount) / 100m));
 
 			var others = await repository.GetQueryable<BillingReturn>(r => r.InvoiceId == invoice.Id && r.Id != row.Id).AsNoTracking()
-				.Select(r => new { r.LineId, r.ValueAmount, Fee = r.FinalFeeAmount ?? r.FeeAmount, r.TakenOffAmount, r.CreditedAmount, r.RefundAmount }).ToListAsync(cancellationToken);
+				.Select(r => new { r.LineId, r.Quantity, r.ValueAmount, Fee = r.FinalFeeAmount ?? r.FeeAmount, r.TakenOffAmount, r.CreditedAmount, r.RefundAmount }).ToListAsync(cancellationToken);
 			var sameProduct = context.Items.Where(i => i.Line.ProductId == item.Line.ProductId).Select(i => i.Line.Id).ToHashSet();
+			// An invoice with a tax row gives back what it charged for these units: their part of the net and of the state and local tax. Counted up over the
+			// returns, so that all units together give back exactly the charge.
+			var taxRow = await repository.GetQueryable<BillingInvoiceTax>(t => t.DocumentId == invoice.Id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			if (taxRow != null)
+			{
+				charged = await InvoiceTaxes.ChargedAsync(repository, invoice, taxRow, context.InvoiceLines, item.Line.ProductId, cancellationToken);
+				var gross = productLines.Sum(l => l.LineAmount);
+				decimal Gross(int lineId, decimal quantity) => quantity * context.InvoiceLine(context.Item(lineId)!)!.UnitPrice;
+				var before = others.Where(r => sameProduct.Contains(r.LineId)).Sum(r => Gross(r.LineId, r.Quantity));
+				decimal UpTo(decimal part) => gross == 0m ? 0m : DocumentRules.Round2(charged * Math.Min(part, gross) / gross);
+				value = UpTo(before + Gross(row.LineId, row.Quantity)) - UpTo(before);
+			}
 			// What an earlier return used of the write-off: what it was worth and did not get otherwise.
 			decimal Covered(decimal worth, decimal got) => Math.Max(0m, worth - got);
 			var earlier = others.Select(r => new { r.LineId, Got = r.TakenOffAmount + r.CreditedAmount + r.RefundAmount, Covered = invoice.WrittenOffAmount > 0m ? Covered(r.ValueAmount - r.Fee, r.TakenOffAmount + r.CreditedAmount + r.RefundAmount) : 0m }).ToList();

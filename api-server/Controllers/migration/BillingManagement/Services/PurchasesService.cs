@@ -175,7 +175,7 @@ namespace api_server.BillingManagement
 				IssueDate = d0.IssueDate, ExpiryDate = d0.ExpiryDate ?? d0.IssueDate, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, OrderId = h.OrderId, OrderNumber = h.OrderNumber,
 				BuyerCompanyName = h.BuyerName,
 				BuyerContactName = h.HasContact ? QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.Display, h.First, h.Last, h.UserName) : "", BuyerContactEmail = h.Email,
-				TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, TaxAmount = d0.TaxAmount, CustomerNotes = d0.CustomerNote, Lines = lines.Select(ToLine).ToList(),
+				TaxLater = d0.TaxLater, TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, TaxAmount = d0.TaxAmount, CustomerNotes = d0.CustomerNote, Lines = lines.Select(ToLine).ToList(),
 			});
 		}
 
@@ -304,7 +304,7 @@ namespace api_server.BillingManagement
 				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.OrderShown(d0.StatusId), IssueDate = d0.IssueDate,
 				SourceQuoteId = d0.SourceQuoteId!.Value, SourceQuoteNumber = h.QuoteNumber, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, InvoiceId = h.InvoiceId, InvoiceNumber = h.InvoiceNumber,
 				BuyerContactName = h.HasContact ? QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.Display, h.First, h.Last, h.UserName) : null, BuyerContactEmail = h.Email,
-				TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, DiscountPercent = d0.DiscountPercent ?? 0m, DiscountAmount = d0.DiscountAmount ?? 0m, ShippingMethodName = h.MethodName, ShippingCost = d0.ShippingCost ?? 0m,
+				TaxLater = d0.TaxLater, TaxRate = d0.TaxRate, Subtotal = d0.Subtotal, DiscountPercent = d0.DiscountPercent ?? 0m, DiscountAmount = d0.DiscountAmount ?? 0m, ShippingMethodName = h.MethodName, ShippingCost = d0.ShippingCost ?? 0m,
 				ShipToAddress = d0.ShipToAddress, TaxAmount = d0.TaxAmount, PaymentTermName = h.TermName, CustomerNotes = d0.CustomerNote, ClosedAt = d0.ClosedAt, Lines = orderLines,
 				Today = today, Invoices = history, IsSalesOrder = isSales, Items = lines.Select(l => new PurchaseItemDto { Quantity = l.Quantity, Name = l.Name }).ToList(),
 				Stage = !isSales || d0.StatusId != BillingDocumentStatus.Open || stageOf.Count == 0 ? null : stageOf.All(l => l.DeliveredDate != null) ? "delivered" : stageOf.All(l => l.ShippedDate != null) ? "shipped"

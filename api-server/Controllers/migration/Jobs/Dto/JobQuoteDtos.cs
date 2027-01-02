@@ -46,6 +46,8 @@ namespace api_server.Jobs
 	{
 		/// <summary>Percent; 0 for a tax-exempt buyer.</summary>
 		public decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public bool IsTaxRateSet { get; set; }
 		public bool IsExempt { get; set; }
 		public DateOnly Today { get; set; }
@@ -115,6 +117,8 @@ namespace api_server.Jobs
 		public DateOnly Today { get; set; }
 		public string SellerName { get; set; } = default!;
 		public decimal TaxRate { get; set; }
+		/// <summary>Any sales tax is added on the invoice.</summary>
+		public bool TaxLater { get; set; }
 		public decimal Subtotal { get; set; }
 		public decimal TaxAmount { get; set; }
 		public decimal Total { get; set; }
