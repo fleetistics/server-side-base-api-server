@@ -2727,6 +2727,9 @@ namespace main_database.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<int?>("ReturnId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("SellerCompanyId")
                         .HasColumnType("integer");
 
@@ -2747,6 +2750,11 @@ namespace main_database.Migrations
 
                     b.HasIndex("CreatedByUserId")
                         .HasDatabaseName("IX_bill_account_credit_CreatedByUserId");
+
+                    b.HasIndex("ReturnId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_account_credit_ReturnId")
+                        .HasFilter("\"ReturnId\" IS NOT NULL");
 
                     b.HasIndex("VoidedByUserId")
                         .HasDatabaseName("IX_bill_account_credit_VoidedByUserId");
@@ -3434,6 +3442,12 @@ namespace main_database.Migrations
                             Id = (short)8,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Unarchived"
+                        },
+                        new
+                        {
+                            Id = (short)9,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Refund recorded"
                         });
                 });
 
@@ -3818,6 +3832,9 @@ namespace main_database.Migrations
                     b.Property<int>("LineId")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ReturnedUnits")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly?>("ShippedDate")
                         .HasColumnType("date");
 
@@ -3957,6 +3974,9 @@ namespace main_database.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int?>("ReturnId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("SellerCompanyId")
                         .HasColumnType("integer");
 
@@ -3983,6 +4003,11 @@ namespace main_database.Migrations
 
                     b.HasIndex("MethodId")
                         .HasDatabaseName("IX_bill_payment_MethodId");
+
+                    b.HasIndex("ReturnId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_payment_ReturnId")
+                        .HasFilter("\"ReturnId\" IS NOT NULL");
 
                     b.HasIndex("VoidedByUserId")
                         .HasDatabaseName("IX_bill_payment_VoidedByUserId");
@@ -4055,6 +4080,60 @@ namespace main_database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("db_model.BillingManagement.BillingPaymentIssueMark", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("InvoiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("ReopenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ReopenedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ResolvedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SellerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReopenedByUserId")
+                        .HasDatabaseName("IX_bill_payment_issue_mark_ReopenedByUserId");
+
+                    b.HasIndex("ResolvedByUserId")
+                        .HasDatabaseName("IX_bill_payment_issue_mark_ResolvedByUserId");
+
+                    b.HasIndex("SellerCompanyId")
+                        .HasDatabaseName("IX_bill_payment_issue_mark_SellerCompanyId");
+
+                    b.HasIndex("InvoiceId", "KindId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_payment_issue_mark_open")
+                        .HasFilter("\"ReopenedAt\" IS NULL");
+
+                    b.ToTable("bill_payment_issue_mark", (string)null);
+                });
+
             modelBuilder.Entity("db_model.BillingManagement.BillingPaymentMethod", b =>
                 {
                     b.Property<short>("Id")
@@ -4117,6 +4196,12 @@ namespace main_database.Migrations
                             Id = (short)7,
                             LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             Name = "Wire"
+                        },
+                        new
+                        {
+                            Id = (short)8,
+                            LatestUpdate = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Return"
                         });
                 });
 
@@ -4412,6 +4497,51 @@ namespace main_database.Migrations
                         .HasDatabaseName("UX_bill_promotion_code_section");
 
                     b.ToTable("bill_promotion_code_section", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingQuoteReminder", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("QuoteId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SellerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SentByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SentTo")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SellerCompanyId")
+                        .HasDatabaseName("IX_bill_quote_reminder_SellerCompanyId");
+
+                    b.HasIndex("SentByUserId")
+                        .HasDatabaseName("IX_bill_quote_reminder_SentByUserId");
+
+                    b.HasIndex("QuoteId", "SentAt")
+                        .HasDatabaseName("IX_bill_quote_reminder_quote");
+
+                    b.ToTable("bill_quote_reminder", (string)null);
                 });
 
             modelBuilder.Entity("db_model.BillingManagement.BillingQuoteRequest", b =>
@@ -4924,6 +5054,258 @@ namespace main_database.Migrations
                         .HasDatabaseName("IX_bill_remit_to_UpdatedByUserId");
 
                     b.ToTable("bill_remit_to", (string)null);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingReturn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BuyerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Carrier")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("CloseNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("ConditionId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("CreditedAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly>("DeliveredDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ExceptionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("FeeAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateTime?>("FeeChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("FeeChangedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("FeePercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<string>("FeeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal?>("FinalFeeAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int?>("InvoiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("KindId")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("LineId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PlanNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ReceiveNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateOnly?>("ReceivedDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("RefundAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("ReplacementCarrier")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("ReplacementFirst")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ReplacementSerials")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateOnly?>("ReplacementShippedDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ReplacementTracking")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("RequestedByStaff")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("RequestedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("ResolutionId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("SellerCompanyId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("SellerPaysShipping")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("SendBy")
+                        .HasColumnType("date");
+
+                    b.Property<string>("SendTo")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<string>("Serials")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<int?>("ShipmentItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<short>("StatusId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int?>("StockItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("TakenOffAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("TrackingNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("ValueAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerCompanyId")
+                        .HasDatabaseName("IX_bill_return_BuyerCompanyId");
+
+                    b.HasIndex("FeeChangedByUserId")
+                        .HasDatabaseName("IX_bill_return_FeeChangedByUserId");
+
+                    b.HasIndex("InvoiceId")
+                        .HasDatabaseName("IX_bill_return_InvoiceId");
+
+                    b.HasIndex("LineId")
+                        .HasDatabaseName("IX_bill_return_LineId");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("IX_bill_return_OrderId");
+
+                    b.HasIndex("RequestedByUserId")
+                        .HasDatabaseName("IX_bill_return_RequestedByUserId");
+
+                    b.HasIndex("ShipmentItemId")
+                        .HasDatabaseName("IX_bill_return_ShipmentItemId");
+
+                    b.HasIndex("StockItemId")
+                        .HasDatabaseName("IX_bill_return_StockItemId");
+
+                    b.HasIndex("SellerCompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("UX_bill_return_number");
+
+                    b.HasIndex("SellerCompanyId", "StatusId")
+                        .HasDatabaseName("IX_bill_return_status");
+
+                    b.ToTable("bill_return", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_bill_return_quantity", "\"Quantity\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingReturnEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InternalNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("LatestUpdate")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("ReturnId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReturnId")
+                        .HasDatabaseName("IX_bill_return_event_ReturnId");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_bill_return_event_UserId");
+
+                    b.ToTable("bill_return_event", (string)null);
                 });
 
             modelBuilder.Entity("db_model.BillingManagement.BillingSalesLine", b =>
@@ -22537,6 +22919,11 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("db_model.BillingManagement.BillingReturn", null)
+                        .WithMany()
+                        .HasForeignKey("ReturnId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("db_model.Companies.Company", null)
                         .WithMany()
                         .HasForeignKey("SellerCompanyId")
@@ -22838,6 +23225,11 @@ namespace main_database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("db_model.BillingManagement.BillingReturn", null)
+                        .WithMany()
+                        .HasForeignKey("ReturnId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("db_model.Companies.Company", null)
                         .WithMany()
                         .HasForeignKey("SellerCompanyId")
@@ -22855,6 +23247,32 @@ namespace main_database.Migrations
                     b.HasOne("db_model.BillingManagement.BillingPayment", null)
                         .WithOne()
                         .HasForeignKey("db_model.BillingManagement.BillingPaymentDetail", "PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingPaymentIssueMark", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReopenedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("ResolvedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SellerCompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -22924,6 +23342,27 @@ namespace main_database.Migrations
                     b.HasOne("db_model.BillingManagement.BillingCatalogSection", null)
                         .WithMany()
                         .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingQuoteReminder", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SellerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("SentByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -23096,6 +23535,74 @@ namespace main_database.Migrations
                     b.HasOne("db_model.UserManagement.User", null)
                         .WithMany()
                         .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingReturn", b =>
+                {
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("BuyerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("FeeChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.BillingManagement.BillingDocumentLine", null)
+                        .WithMany()
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.BillingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SellerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.BillingManagement.BillingShipmentItem", null)
+                        .WithMany()
+                        .HasForeignKey("ShipmentItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("db_model.Inventory.StockItem", null)
+                        .WithMany()
+                        .HasForeignKey("StockItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("db_model.BillingManagement.BillingReturnEvent", b =>
+                {
+                    b.HasOne("db_model.BillingManagement.BillingReturn", null)
+                        .WithMany()
+                        .HasForeignKey("ReturnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("db_model.UserManagement.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

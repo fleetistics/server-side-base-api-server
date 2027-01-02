@@ -8,6 +8,8 @@ namespace db_model.BillingManagement
 		/// <summary>Copied from the invoice at insert, so the buyer's statement reads one table.</summary>
 		public int BuyerCompanyId { get; set; }
 		public int InvoiceId { get; set; }
+		/// <summary>The return a payment with the method Return comes from.</summary>
+		public int? ReturnId { get; set; }
 		/// <summary>"PAY-2026-0001", from the same per-seller counter table as the documents (type Payment).</summary>
 		public string Number { get; set; } = default!;
 		public decimal Amount { get; set; }
