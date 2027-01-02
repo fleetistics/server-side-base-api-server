@@ -1,6 +1,8 @@
 using api_server.Controllers.Base;
+using api_server.Controllers.Menu.Services;
 using api_server.Controllers.Roles.Dto;
 using api_server.Controllers.Roles.Services;
+using api_server.RoleGuards;
 using Microsoft.AspNetCore.Mvc;
 
 namespace api_server.Controllers.Roles
@@ -49,10 +51,12 @@ namespace api_server.Controllers.Roles
 		public async Task<IActionResult> CreateRole([FromBody] CreateRoleDto request, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			var (outcome, roleId) = await mRoles.CreateAsync(companyId, request, cancellationToken);
+			var editor = Editor();
+			var (outcome, roleId) = await mRoles.CreateAsync(companyId, request, cancellationToken, editor);
 			if (outcome != RoleAdminOutcome.Done) return RolesProblems.Failure(this, outcome);
 
 			var created = (await mPermissions.ListRolesAsync(companyId, cancellationToken)).Single(r => r.Id == roleId);
+			if (request.CopyFromRoleId != null) created.RightsLeftOut = editor.LeftOut;
 			return Created($"/api/company/roles/{roleId}/menu-permissions", created);
 		}
 
@@ -75,17 +79,18 @@ namespace api_server.Controllers.Roles
 
 		/// <summary>
 		/// Deletes a role of the caller's company, with its access rights. 404 for an unknown role; 409 for a system role or one
-		/// that users still have (give them another role first).
+		/// that users still have. With moveToRoleId the users, invitations and the join code move to that role first (400 when it is
+		/// not another usable role; 409 when the caller has the deleted role or the last active Administrator would be lost).
 		/// </summary>
 		[HttpDelete("/api/company/roles/{roleId:int}")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ProducesResponseType(StatusCodes.Status403Forbidden)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-		public async Task<IActionResult> DeleteRole(int roleId, CancellationToken cancellationToken)
+		public async Task<IActionResult> DeleteRole(int roleId, CancellationToken cancellationToken, [FromQuery] int? moveToRoleId = null)
 		{
 			var companyId = CompanyId;
-			var outcome = await mRoles.DeleteAsync(companyId, roleId, cancellationToken);
+			var outcome = await mRoles.DeleteAsync(companyId, roleId, cancellationToken, moveToRoleId, UserId);
 			return outcome == RoleAdminOutcome.Done ? NoContent() : RolesProblems.Failure(this, outcome, roleId);
 		}
 
@@ -99,7 +104,7 @@ namespace api_server.Controllers.Roles
 		public async Task<IActionResult> GetMenuPermissions(int roleId, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			var result = await mPermissions.GetAsync(companyId, roleId, cancellationToken);
+			var result = await mPermissions.GetAsync(companyId, roleId, cancellationToken, Editor());
 			return result == null ? RolesProblems.NoSuchRole(this, roleId) : Ok(result);
 		}
 
@@ -116,7 +121,8 @@ namespace api_server.Controllers.Roles
 		public async Task<IActionResult> SetMenuPermissions(int roleId, [FromBody] SetRoleMenuPermissionsDto request, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			return RolesProblems.Result(this, await mPermissions.SetAsync(companyId, roleId, request, cancellationToken), roleId);
+			var editor = Editor();
+			return RolesProblems.Result(this, await mPermissions.SetAsync(companyId, roleId, request, cancellationToken, editor), roleId, editor.Refused);
 		}
 
 		/// <summary>
@@ -130,7 +136,8 @@ namespace api_server.Controllers.Roles
 		public async Task<IActionResult> ResetMenuPermissions(int roleId, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			return RolesProblems.Result(this, await mPermissions.ResetAsync(companyId, roleId, cancellationToken), roleId);
+			var editor = Editor();
+			return RolesProblems.Result(this, await mPermissions.ResetAsync(companyId, roleId, cancellationToken, editor), roleId, editor.Refused);
 		}
 
 		// ---- users ----
@@ -160,6 +167,12 @@ namespace api_server.Controllers.Roles
 			var companyId = CompanyId;
 			var outcome = await mRoles.AssignUsersAsync(companyId, UserId, roleId, request.UserIds ?? [], cancellationToken);
 			return outcome == RoleAdminOutcome.Done ? NoContent() : RolesProblems.Failure(this, outcome, roleId);
+		}
+
+		private RightsEditor Editor()
+		{
+			var superUsers = HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetSection(MenuService.SuperUserIdsKey).Get<int[]>() ?? [];
+			return new RightsEditor(UserId, superUsers.Contains(UserId));
 		}
 
 		private readonly IRoleMenuPermissionsService mPermissions;

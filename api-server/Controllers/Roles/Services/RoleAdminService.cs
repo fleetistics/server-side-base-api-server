@@ -1,6 +1,7 @@
 ﻿using api_server.Services;
 using api_server.Controllers.Menu.Services;
 using api_server.Controllers.Roles.Dto;
+using api_server.RoleGuards;
 using db_model.AppStructure;
 using db_model.Companies;
 using db_model.Permissions;
@@ -31,18 +32,26 @@ namespace api_server.Controllers.Roles.Services
 		UserNotFound,
 		/// <summary>A user in the list was suspended by the site admin: nobody else may change them.</summary>
 		MemberNotEditable,
+		/// <summary>The company would be left without an active Administrator.</summary>
+		LastAdministrator,
+		/// <summary>The role to move the users to is not another role the company can use.</summary>
+		TargetRoleNotAllowed,
 	}
 
 	public interface IRoleAdminService
 	{
 		/// <summary>A new role of the company; with <see cref="CreateRoleDto.CopyFromRoleId"/> it starts with that role's access rights.</summary>
-		Task<(RoleAdminOutcome Outcome, int? RoleId)> CreateAsync(int companyId, CreateRoleDto request, CancellationToken cancellationToken);
+		/// <paramref name="editor"/> limits the copied rights to the editor's own.
+		Task<(RoleAdminOutcome Outcome, int? RoleId)> CreateAsync(int companyId, CreateRoleDto request, CancellationToken cancellationToken, RightsEditor? editor = null);
 
 		/// <summary>Renames and/or re-describes a role of the company.</summary>
 		Task<RoleAdminOutcome> UpdateAsync(int companyId, int roleId, UpdateRoleDto request, CancellationToken cancellationToken);
 
-		/// <summary>Deletes a role of the company that nobody has, with its access rights.</summary>
-		Task<RoleAdminOutcome> DeleteAsync(int companyId, int roleId, CancellationToken cancellationToken);
+		/// <summary>
+		/// Deletes a role of the company with its access rights. Without <paramref name="moveToRoleId"/> only a role nobody has; with it every membership,
+		/// invitation and the join code that name the role move to that role first.
+		/// </summary>
+		Task<RoleAdminOutcome> DeleteAsync(int companyId, int roleId, CancellationToken cancellationToken, int? moveToRoleId = null, int currentUserId = 0);
 
 		/// <summary>The company's users (deleted ones left out) with their roles.</summary>
 		Task<IReadOnlyList<RoleUserDto>> ListUsersAsync(int companyId, int currentUserId, CancellationToken cancellationToken);
@@ -58,7 +67,7 @@ namespace api_server.Controllers.Roles.Services
 			mRepository = repository;
 		}
 
-		public async Task<(RoleAdminOutcome Outcome, int? RoleId)> CreateAsync(int companyId, CreateRoleDto request, CancellationToken cancellationToken)
+		public async Task<(RoleAdminOutcome Outcome, int? RoleId)> CreateAsync(int companyId, CreateRoleDto request, CancellationToken cancellationToken, RightsEditor? editor = null)
 		{
 			var name = RoleAdminRules.NormalizeName(request.Name);
 			if (!RoleAdminRules.IsValidName(name)) return (RoleAdminOutcome.InvalidName, null);
@@ -88,7 +97,17 @@ namespace api_server.Controllers.Roles.Services
 					if (scope != null)
 					{
 						var rights = await scope.LoadRightsAsync(mRepository, companyId, from, cancellationToken);
-						RoleRights.CreateRows(mRepository, role.Id, companyId, scope.VisibleItems, scope.Effective(rights, companyId));
+						var copied = scope.Effective(rights, companyId);
+						if (editor is { IsSuperUser: false })
+						{
+							var mine = await RightsLimit.OfUserAsync(mRepository, scope, companyId, editor.UserId, cancellationToken);
+							var byId = scope.VisibleItems.ToDictionary(i => i.Id);
+							// Effective may hand back stored rows, which are not tracked: changing them changes only the copy.
+							editor.LeftOut = copied.Where(row => byId.ContainsKey(row.ApplicationMenuItemId))
+								.Where(row => RightsLimit.Mask(row, byId[row.ApplicationMenuItemId], mine))
+								.Select(row => RightsLimit.KeyOf(byId[row.ApplicationMenuItemId])).Distinct().Count();
+						}
+						RoleRights.CreateRows(mRepository, role.Id, companyId, scope.VisibleItems, copied);
 					}
 					await mRepository.SaveAsync(cancellationToken);
 				}
@@ -120,8 +139,10 @@ namespace api_server.Controllers.Roles.Services
 			return RoleAdminOutcome.Done;
 		}
 
-		public async Task<RoleAdminOutcome> DeleteAsync(int companyId, int roleId, CancellationToken cancellationToken)
+		public async Task<RoleAdminOutcome> DeleteAsync(int companyId, int roleId, CancellationToken cancellationToken, int? moveToRoleId = null, int currentUserId = 0)
 		{
+			if (moveToRoleId is int target) return await DeleteMovingAsync(companyId, roleId, target, currentUserId, cancellationToken);
+
 			var usable = await UsableRolesAsync(companyId, cancellationToken);
 			var role = usable.SingleOrDefault(r => r.Id == roleId);
 			if (role == null) return RoleAdminOutcome.RoleNotFound;
@@ -136,6 +157,35 @@ namespace api_server.Controllers.Roles.Services
 			mRepository.Delete(role);
 			await mRepository.SaveAsync(cancellationToken);
 			return RoleAdminOutcome.Done;
+		}
+
+		private async Task<RoleAdminOutcome> DeleteMovingAsync(int companyId, int roleId, int targetRoleId, int currentUserId, CancellationToken cancellationToken)
+		{
+			var (refused, outcome) = await LastAdministrator.GuardAsync(mRepository, companyId, async () =>
+			{
+				var usable = await UsableRolesAsync(companyId, cancellationToken);
+				var role = usable.SingleOrDefault(r => r.Id == roleId);
+				if (role == null) return RoleAdminOutcome.RoleNotFound;
+				if (role.CompanyId == null) return RoleAdminOutcome.SystemRole;
+				if (targetRoleId == roleId || usable.All(r => r.Id != targetRoleId)) return RoleAdminOutcome.TargetRoleNotAllowed;
+
+				// Every membership moves, whatever its status; only the role changes.
+				var memberships = await mRepository.GetQueryable<User2Company>(m => m.PermissionRoleId == roleId).ToListAsync(cancellationToken);
+				if (memberships.Any(m => m.UserId == currentUserId)) return RoleAdminOutcome.CannotChangeSelf;
+				foreach (var membership in memberships) membership.PermissionRoleId = targetRoleId;
+
+				// Whatever its status: an accepted one may still wait for approval and an expired one can be renewed, and both read the role later.
+				var invitations = await mRepository.GetQueryable<UserJoinInvitation>(i => i.CompanyId == companyId && i.PermissionRoleId == roleId).ToListAsync(cancellationToken);
+				foreach (var invitation in invitations) invitation.PermissionRoleId = targetRoleId;
+				await mRepository.SaveAsync(cancellationToken);
+
+				mRepository.DeleteAll(await mRepository.GetQueryable<Role2MenuItem>(g => g.PermissionRoleId == roleId).ToListAsync(cancellationToken));
+				mRepository.DeleteAll(await mRepository.GetQueryable<PermissionRole2ApplicationPage>(g => g.PermissionRoleId == roleId).ToListAsync(cancellationToken));
+				mRepository.Delete(role);
+				await mRepository.SaveAsync(cancellationToken);
+				return RoleAdminOutcome.Done;
+			}, cancellationToken);
+			return refused ? RoleAdminOutcome.LastAdministrator : outcome;
 		}
 
 		public async Task<IReadOnlyList<RoleUserDto>> ListUsersAsync(int companyId, int currentUserId, CancellationToken cancellationToken)
@@ -179,6 +229,13 @@ namespace api_server.Controllers.Roles.Services
 			if (ids.Contains(currentUserId)) return RoleAdminOutcome.CannotChangeSelf;
 			if (ids.Count == 0) return RoleAdminOutcome.Done;
 
+			// The whole list is judged together: refused as one when it would take the last Administrator.
+			var (refused, outcome) = await LastAdministrator.GuardAsync(mRepository, companyId, () => AssignAsync(companyId, roleId, ids, cancellationToken), cancellationToken);
+			return refused ? RoleAdminOutcome.LastAdministrator : outcome;
+		}
+
+		private async Task<RoleAdminOutcome> AssignAsync(int companyId, int roleId, List<int> ids, CancellationToken cancellationToken)
+		{
 			var memberships = (await mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && ids.Contains(m.UserId))
 					.ToListAsync(cancellationToken))
 				.Where(m => !RoleAdminRules.IsDeleted(m.StatusId))

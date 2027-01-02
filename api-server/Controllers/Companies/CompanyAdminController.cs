@@ -201,6 +201,7 @@ namespace api_server.Companies
 		{
 			CompanyAdminPatchOutcome.Updated => NoContent(),
 			CompanyAdminPatchOutcome.NotFound => Fail(StatusCodes.Status404NotFound, "MemberNotFound", "This user is not a member of the company."),
+			CompanyAdminPatchOutcome.LastAdministrator => Fail(StatusCodes.Status409Conflict, api_server.RoleGuards.LastAdministrator.Code, api_server.RoleGuards.LastAdministrator.Message),
 			CompanyAdminPatchOutcome.SelfNotAllowed => Problem(detail: "You can't change your own membership.", statusCode: StatusCodes.Status403Forbidden),
 			CompanyAdminPatchOutcome.StatusNotAllowed => Problem(detail: "StatusId must be Active, Suspended or Deleted.", statusCode: StatusCodes.Status400BadRequest),
 			CompanyAdminPatchOutcome.RoleNotAllowed => Problem(detail: "PermissionRoleId is not a role this company can use.", statusCode: StatusCodes.Status400BadRequest),
