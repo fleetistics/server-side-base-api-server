@@ -55,6 +55,8 @@ namespace api_server.SignupReview
 
 	public class SignupDetailDto
 	{
+		/// <summary>The company is in your account list and may not yet pay by purchase order.</summary>
+		public bool CanAllowPurchaseOrders { get; set; }
 		public SignupRowDto Entry { get; set; } = default!;
 		public string? Email { get; set; }
 		public string? Reason { get; set; }

@@ -142,6 +142,8 @@ namespace api_server.AccountManagement
 			var terms = pageIds.Count == 0 ? [] : await (from a in mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == callerCompanyId && pageIds.Contains(a.CompanyId)).AsNoTracking()
 														join t in mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking() on a.PaymentTermId equals t.Id
 														select new { a.CompanyId, t.Name }).ToDictionaryAsync(t => t.CompanyId, t => t.Name, cancellationToken);
+			var payments = pageIds.Count == 0 ? [] : await mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == callerCompanyId && pageIds.Contains(a.CompanyId)).AsNoTracking()
+				.ToDictionaryAsync(a => a.CompanyId, cancellationToken);
 			return CompanyAccountResult<CompanyAccountListDto>.Ok(new CompanyAccountListDto
 			{
 				Items = page.Select(r => new CompanyAccountDto
@@ -150,6 +152,8 @@ namespace api_server.AccountManagement
 					Balance = money.TryGetValue(r.CompanyId, out var m) ? m.Balance : 0m, PastDue = m.PastDue, Mrr = mrr.GetValueOrDefault(r.CompanyId),
 					Status = CompanyAccountRules.StatusOf(r.StatusId, m.PastDue),
 					Orders = orders.GetValueOrDefault(r.CompanyId), CustomerSince = since.TryGetValue(r.CompanyId, out var day) ? day : null, PaymentTermName = terms.GetValueOrDefault(r.CompanyId),
+					PurchaseOrdersAllowed = payments.GetValueOrDefault(r.CompanyId)?.PurchaseOrdersAllowed ?? false, FeeEnabled = payments.GetValueOrDefault(r.CompanyId)?.FeeEnabled ?? false,
+					FeeStartMonth = payments.GetValueOrDefault(r.CompanyId)?.FeeStartMonth,
 				}).ToList(),
 				TotalMatching = matching,
 				Page = query.Page,
@@ -234,7 +238,8 @@ namespace api_server.AccountManagement
 					linkState = linkOwner == callerCompanyId ? CompanyAccountRules.LinkAlreadyYours : CompanyAccountRules.LinkOtherCompany;
 				}
 
-				mRepository.Create(new CompanyAccount { OwnerCompanyId = callerCompanyId, CompanyId = companyId, ContactLinkCreated = linked == 1 });
+				// A new account's fee starts with its first signed quote that names it.
+				mRepository.Create(new CompanyAccount { OwnerCompanyId = callerCompanyId, CompanyId = companyId, ContactLinkCreated = linked == 1, FeeStartsWithQuote = true });
 				try
 				{
 					await mRepository.SaveAsync(cancellationToken);
@@ -254,7 +259,7 @@ namespace api_server.AccountManagement
 			var vehicles = await VehiclesAsync([companyId], cancellationToken);
 			return CompanyAccountResult<CompanyAccountAddedDto>.Ok(new CompanyAccountAddedDto
 			{
-				Account = new CompanyAccountDto { CompanyId = company.Id, Name = company.Name, AccountNumber = CompanyAccountRules.NumberOf(company.Id, stored), Vehicles = vehicles.GetValueOrDefault(company.Id), Balance = 0m, PastDue = 0m, Mrr = 0m, Status = CompanyAccountRules.StatusOf(company.StatusId) },
+				Account = new CompanyAccountDto { CompanyId = company.Id, Name = company.Name, AccountNumber = CompanyAccountRules.NumberOf(company.Id, stored), Vehicles = vehicles.GetValueOrDefault(company.Id), Balance = 0m, PastDue = 0m, Mrr = 0m, Status = CompanyAccountRules.StatusOf(company.StatusId), FeeEnabled = true },
 				ContactLinkCreated = linkState == CompanyAccountRules.LinkCreated,
 				ContactLink = linkState,
 			});

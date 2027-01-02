@@ -1,3 +1,5 @@
+using db_model.AccountManagement;
+using api_server.AccountManagement;
 using System.Text.Json;
 using api_server.AccountAccess;
 using api_server.Auth;
@@ -29,8 +31,8 @@ namespace api_server.SignupReview
 	public interface ISignupReviewService
 	{
 		Task<SignupResult<SignupListDto>> ListAsync(int callerId, SignupQuery query, CancellationToken cancellationToken);
-		Task<SignupResult<SignupDetailDto>> GetAsync(int callerId, int userId, CancellationToken cancellationToken);
-		Task<SignupResult<SignupDetailDto>> ApproveAsync(SignupCaller caller, int userId, CancellationToken cancellationToken);
+		Task<SignupResult<SignupDetailDto>> GetAsync(int callerId, int userId, int callerCompanyId, CancellationToken cancellationToken);
+		Task<SignupResult<SignupDetailDto>> ApproveAsync(SignupCaller caller, int userId, bool allowPurchaseOrders, CancellationToken cancellationToken);
 		Task<SignupResult<SignupDetailDto>> BlockAsync(SignupCaller caller, int userId, string? reason, CancellationToken cancellationToken);
 		Task<SignupResult<SignupDetailDto>> EndSessionsAsync(SignupCaller caller, int userId, CancellationToken cancellationToken);
 		Task<SignupResult<SignupDetailDto>> UnblockAsync(SignupCaller caller, int userId, CancellationToken cancellationToken);
@@ -180,7 +182,7 @@ namespace api_server.SignupReview
 			return repository.GetQueryable<UserSession>(s => s.UserId == userId && s.StatusId == UserSessionStatus.Active && s.Token.ExpirationTime > now).AsNoTracking();
 		}
 
-		public async Task<SignupResult<SignupDetailDto>> GetAsync(int callerId, int userId, CancellationToken cancellationToken)
+		public async Task<SignupResult<SignupDetailDto>> GetAsync(int callerId, int userId, int callerCompanyId, CancellationToken cancellationToken)
 		{
 			var start = await StartAsync(cancellationToken);
 			// The flags compare against every entry, so all are read.
@@ -197,8 +199,12 @@ namespace api_server.SignupReview
 			var open = await OpenSessions(userId).CountAsync(cancellationToken);
 			var unendable = await OpenSessions(userId).CountAsync(s => s.SessionKey == null || s.SessionKey == "", cancellationToken);
 			var row = Row(entry, callerId, isOperator, memberships[userId], flags, (await FirstSignInsAsync([userId], cancellationToken)).GetValueOrDefault(userId));
+			// Only a company already in the caller's book can be allowed purchase orders here; approving adds no company to it.
+			var signupCompany = await repository.GetQueryable<User>(u => u.Id == userId).AsNoTracking().Select(u => u.CompanyId).FirstOrDefaultAsync(cancellationToken);
+			var canAllow = await repository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == callerCompanyId && a.CompanyId == signupCompany && !a.PurchaseOrdersAllowed).AnyAsync(cancellationToken);
 			return SignupResult<SignupDetailDto>.Ok(new SignupDetailDto
 			{
+				CanAllowPurchaseOrders = canAllow,
 				Entry = row, Email = entry.Email, Reason = review?.Reason,
 				DecidedByName = review?.DecidedByUserId is { } by ? names.GetValueOrDefault(by) : null, DecidedAt = Utc(review?.DecidedAt),
 				History = events.Select(e => new SignupEventDto { Kind = EventNames[e.KindId - 1], Text = e.Text, ByName = names.GetValueOrDefault(e.ByUserId) ?? "", At = Utc(e.CreationDate) }).ToList(),
@@ -235,7 +241,7 @@ namespace api_server.SignupReview
 				}, cancellationToken);
 			}
 			finally { repository.DbContext.ChangeTracker.Clear(); }
-			return refused ?? await GetAsync(caller.UserId, userId, cancellationToken);
+			return refused ?? await GetAsync(caller.UserId, userId, caller.CompanyId, cancellationToken);
 		}
 
 		private Task<bool> CallerActiveAsync(SignupCaller caller, CancellationToken cancellationToken)
@@ -282,7 +288,7 @@ namespace api_server.SignupReview
 			return keys.Count;
 		}
 
-		public Task<SignupResult<SignupDetailDto>> ApproveAsync(SignupCaller caller, int userId, CancellationToken cancellationToken) =>
+		public Task<SignupResult<SignupDetailDto>> ApproveAsync(SignupCaller caller, int userId, bool allowPurchaseOrders, CancellationToken cancellationToken) =>
 			DecideAsync(caller, userId, async p =>
 			{
 				if (p.ReviewStatusId != SignupReviewStatus.Pending) return Changed(p);
@@ -292,6 +298,14 @@ namespace api_server.SignupReview
 				review.DecidedAt = time.GetUtcNow().UtcDateTime;
 				AddEvent(caller, userId, SignupReviewEventKind.Approved, null);
 				Audit(caller, AuditActionTypeSeed.SignupApproved, $"Approved the signup of {Named(p)}", new { userId });
+				if (allowPurchaseOrders)
+				{
+					var account = await repository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == caller.CompanyId && a.CompanyId == p.CompanyId).SingleOrDefaultAsync(cancellationToken);
+					if (account == null) return SignupResult<SignupDetailDto>.Invalid("AllowPurchaseOrders", "This company is not in your account list.");
+					var now = time.GetUtcNow().UtcDateTime;
+					if (await PaymentSettings.SetPurchaseOrdersAsync(repository, account, true, caller.UserId, now, cancellationToken))
+						Audit(caller, AuditActionTypeSeed.AccountPaymentSettingsChanged, "Allowed purchase orders for the company of an approved signup", new Dictionary<string, string> { ["purchase orders"] = "Off to On" });
+				}
 				await repository.SaveAsync(cancellationToken);
 				return null;
 			}, cancellationToken);
@@ -338,7 +352,7 @@ namespace api_server.SignupReview
 				logger.LogWarning("Could not end a new session of blocked user {UserId}: {Error}", userId, e.GetType().Name);
 			}
 			finally { repository.DbContext.ChangeTracker.Clear(); }
-			return await GetAsync(caller.UserId, userId, cancellationToken);
+			return await GetAsync(caller.UserId, userId, caller.CompanyId, cancellationToken);
 		}
 
 		public Task<SignupResult<SignupDetailDto>> EndSessionsAsync(SignupCaller caller, int userId, CancellationToken cancellationToken) =>
