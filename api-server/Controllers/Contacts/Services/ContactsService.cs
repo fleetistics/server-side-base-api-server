@@ -424,6 +424,7 @@ namespace api_server.Controllers.Contacts.Services
 					case CompanyAdminPatchOutcome.Updated: break;
 					case CompanyAdminPatchOutcome.NotFound: return ContactResult<ContactPersonDto>.NotFound();
 					case CompanyAdminPatchOutcome.SelfNotAllowed: return ContactResult<ContactPersonDto>.Invalid("You cannot change your own status.");
+					case CompanyAdminPatchOutcome.LastAdministrator: return ContactResult<ContactPersonDto>.Invalid(api_server.RoleGuards.LastAdministrator.Message);
 					default: return ContactResult<ContactPersonDto>.Invalid("This colleague's status cannot be changed from here.");
 				}
 				if (target != UserStatus.Active) await ReplacePrimaryAsync(ownerCompanyId, ownerCompanyId, personId, now, cancellationToken);

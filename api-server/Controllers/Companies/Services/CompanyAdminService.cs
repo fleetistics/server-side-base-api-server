@@ -1,4 +1,5 @@
 ﻿using api_server.Controllers.Companies.Dto;
+using api_server.RoleGuards;
 using api_server.Users;
 using db_model.Companies;
 using db_model.UserManagement;
@@ -96,6 +97,8 @@ namespace api_server.Companies
 		UserNotAllowed,
 		/// <summary>Another group of the company already has this name.</summary>
 		NameTaken,
+		/// <summary>The company would be left without an active Administrator.</summary>
+		LastAdministrator,
 	}
 
 	public sealed class CompanyAdminService : ICompanyAdminService
@@ -180,6 +183,13 @@ namespace api_server.Companies
 			int? newRoleId = patch.PermissionRoleId.IsSet ? patch.PermissionRoleId.Value : null;
 			if (newStatusId is { } s && s != User2CompanyStatus.Active && s != User2CompanyStatus.Suspended && s != User2CompanyStatus.Deleted)
 				return CompanyAdminPatchOutcome.StatusNotAllowed;
+
+			var (refused, outcome) = await LastAdministrator.GuardAsync(mRepository, companyId, () => ApplyPatchAsync(companyId, userId, newStatusId, newRoleId, cancellationToken), cancellationToken);
+			return refused ? CompanyAdminPatchOutcome.LastAdministrator : outcome;
+		}
+
+		private async Task<CompanyAdminPatchOutcome> ApplyPatchAsync(int companyId, int userId, short? newStatusId, int? newRoleId, CancellationToken cancellationToken)
+		{
 
 			var item = await mRepository.GetQueryable<User2Company>(x => x.CompanyId == companyId && x.UserId == userId)
 				.SingleOrDefaultAsync(cancellationToken);

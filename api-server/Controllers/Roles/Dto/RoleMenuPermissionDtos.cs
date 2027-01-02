@@ -32,6 +32,9 @@ namespace api_server.Controllers.Roles.Dto
 		public required int EditCount { get; set; }
 
 		public required int DeleteCount { get; set; }
+
+		/// <summary>Set only by the answer to a create as a copy: on how many menus rights were left out because the caller does not have them.</summary>
+		public int? RightsLeftOut { get; set; }
 	}
 
 	/// <summary>The whole menu as a tree, each item with the flags this role has on it (all false for an item it has no row for).</summary>
@@ -48,6 +51,9 @@ namespace api_server.Controllers.Roles.Dto
 		public required bool IsOverridden { get; set; }
 
 		public List<RoleMenuItemPermissionDto> Items { get; set; } = [];
+
+		/// <summary>Default roles only: how many Portal Admin menus are set for the role. They are not listed and stay as they are.</summary>
+		public int? PortalAdminSetCount { get; set; }
 	}
 
 	public class RoleMenuItemPermissionDto

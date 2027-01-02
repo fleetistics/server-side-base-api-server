@@ -245,6 +245,8 @@ namespace api_server.core
 				.AddScoped<api_server.CompanyMap.ICompanyMapCustomerService, api_server.CompanyMap.CompanyMapCustomerService>()
 				.AddSingleton<api_server.CompanyMap.NotFoundAddresses>()
 				.AddScoped<api_server.LockedMenus.ILockedMenuService, api_server.LockedMenus.LockedMenuService>()
+				.AddScoped<api_server.RoleGuards.IMenuPreviewService, api_server.RoleGuards.MenuPreviewService>()
+				.AddScoped<api_server.RoleGuards.ICustomerRolesService, api_server.RoleGuards.CustomerRolesService>()
 				.AddScoped<api_server.FieldApp.IFieldAppRecordService, api_server.FieldApp.FieldAppRecordService>()
 				.AddScoped<api_server.FieldApp.IFieldAppSettingsService, api_server.FieldApp.FieldAppSettingsService>()
 				.AddScoped<api_server.Roadside.IRoadsideService, api_server.Roadside.RoadsideService>()
