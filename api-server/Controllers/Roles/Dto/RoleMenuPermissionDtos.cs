@@ -54,6 +54,12 @@ namespace api_server.Controllers.Roles.Dto
 
 		/// <summary>Default roles only: how many Portal Admin menus are set for the role. They are not listed and stay as they are.</summary>
 		public int? PortalAdminSetCount { get; set; }
+
+		/// <summary>
+		/// Company screen only: the caller's own rights per menu item. A save may add only these to the role. Null when nothing limits the caller
+		/// (the default roles, and a super user).
+		/// </summary>
+		public List<RoleMenuItemGrantDto>? OwnRights { get; set; }
 	}
 
 	public class RoleMenuItemPermissionDto

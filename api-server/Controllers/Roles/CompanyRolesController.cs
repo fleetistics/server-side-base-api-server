@@ -104,7 +104,7 @@ namespace api_server.Controllers.Roles
 		public async Task<IActionResult> GetMenuPermissions(int roleId, CancellationToken cancellationToken)
 		{
 			var companyId = CompanyId;
-			var result = await mPermissions.GetAsync(companyId, roleId, cancellationToken);
+			var result = await mPermissions.GetAsync(companyId, roleId, cancellationToken, Editor());
 			return result == null ? RolesProblems.NoSuchRole(this, roleId) : Ok(result);
 		}
 

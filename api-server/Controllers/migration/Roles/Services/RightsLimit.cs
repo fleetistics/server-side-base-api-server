@@ -1,4 +1,5 @@
 using api_server.Controllers.Menu.Services;
+using api_server.Controllers.Roles.Dto;
 using db_model.AppStructure;
 using db_model.Companies;
 using exs.Database.Commons.Interfaces;
@@ -82,5 +83,14 @@ namespace api_server.RoleGuards
 		}
 
 		public static Target KeyOf(ApplicationMenuItem item) => TargetOf(item);
+
+		public static RoleMenuItemGrantDto Grant(int itemId, Rights rights) => new()
+		{
+			ApplicationMenuItemId = itemId,
+			CanView = rights.HasFlag(Rights.View),
+			CanCreate = rights.HasFlag(Rights.Create),
+			CanEdit = rights.HasFlag(Rights.Edit),
+			CanDelete = rights.HasFlag(Rights.Delete),
+		};
 	}
 }

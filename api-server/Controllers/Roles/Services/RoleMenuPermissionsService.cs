@@ -39,7 +39,7 @@ namespace api_server.Controllers.Roles.Services
 		Task<IReadOnlyList<RoleSummaryDto>> ListRolesAsync(int? companyId, CancellationToken cancellationToken);
 
 		/// <summary>The whole menu with the role's flags on it; null when the role does not exist in the scope.</summary>
-		Task<RoleMenuPermissionsDto?> GetAsync(int? companyId, int roleId, CancellationToken cancellationToken);
+		Task<RoleMenuPermissionsDto?> GetAsync(int? companyId, int roleId, CancellationToken cancellationToken, RightsEditor? editor = null);
 
 		/// <summary>
 		/// Replaces the role's flags on the menu in the scope. For the defaults, what the request lists is stored and everything else
@@ -96,7 +96,7 @@ namespace api_server.Controllers.Roles.Services
 			}).ToList();
 		}
 
-		public async Task<RoleMenuPermissionsDto?> GetAsync(int? companyId, int roleId, CancellationToken cancellationToken)
+		public async Task<RoleMenuPermissionsDto?> GetAsync(int? companyId, int roleId, CancellationToken cancellationToken, RightsEditor? editor = null)
 		{
 			var role = await UsableRoles(companyId).AsNoTracking().SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
 			if (role == null) return null;
@@ -108,6 +108,13 @@ namespace api_server.Controllers.Roles.Services
 			var effective = (scope?.Effective(rights, companyId) ?? []).ToDictionary(g => g.ApplicationMenuItemId);
 			var hiddenSet = effective.Values.Count(g => hidden.Contains(g.ApplicationMenuItemId) && (g.CanView == true || g.CanCreate == true || g.CanEdit == true || g.CanDelete == true));
 
+			List<RoleMenuItemGrantDto>? own = null;
+			if (editor is { IsSuperUser: false } && companyId is int forCompany && scope != null)
+			{
+				var mine = await RightsLimit.OfUserAsync(mRepository, scope, forCompany, editor.UserId, cancellationToken);
+				own = items.Select(i => RightsLimit.Grant(i.Id, mine.GetValueOrDefault(RightsLimit.KeyOf(i)))).ToList();
+			}
+
 			return new RoleMenuPermissionsDto
 			{
 				RoleId = role.Id,
@@ -116,6 +123,7 @@ namespace api_server.Controllers.Roles.Services
 				IsOverridden = companyId is int company && rights.HasCompanyRows(company),
 				Items = RoleMenuPermissionRules.BuildTree(items, effective),
 				PortalAdminSetCount = companyId == null ? hiddenSet : null,
+				OwnRights = own,
 			};
 		}
 
