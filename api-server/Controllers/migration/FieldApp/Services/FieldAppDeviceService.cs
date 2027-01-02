@@ -20,7 +20,7 @@ namespace api_server.FieldApp
 	/// The phones on the company's map. Who may see them, which there are and which are hidden come from the map's own code, so this page can never
 	/// show more than the map does.
 	/// </summary>
-	public sealed class FieldAppDeviceService(IRepository repository, ICompanySettingsService settings, TimeProvider time) : IFieldAppDeviceService
+	public sealed class FieldAppDeviceService(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService orgAccess, TimeProvider time) : IFieldAppDeviceService
 	{
 		private const int TrackPoints = 2000;
 
@@ -32,6 +32,14 @@ namespace api_server.FieldApp
 			return (access, await CompanyMapDeviceSetReader.ReadAsync(repository, companyId, members, cancellationToken));
 		}
 
+		/// <summary>The people among these that the caller's level has. Null when the caller is not limited.</summary>
+		private async Task<HashSet<int>?> SeenAsync(int userId, int companyId, List<int> people, CancellationToken cancellationToken)
+		{
+			var reach = await orgAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (reach.IsAll) return null;
+			return await orgAccess.People(reach, repository.GetQueryable<User>(u => people.Contains(u.Id)), u => (int?)u.Id).AsNoTracking().Select(u => u.Id).ToHashSetAsync(cancellationToken);
+		}
+
 		public async Task<(CompanyMapAccess Access, List<FieldAppDeviceDto> Devices)> ListAsync(int userId, int companyId, CancellationToken cancellationToken)
 		{
 			var (access, set) = await SetAsync(userId, companyId, cancellationToken);
@@ -39,6 +47,8 @@ namespace api_server.FieldApp
 			var devices = await repository.GetQueryable<GpsDevice>(d => set.ActiveDeviceIds.Contains(d.Id) && d.ProviderId == GpsDeviceProvider.Mobile).AsNoTracking()
 				.Select(d => new { d.Id, d.Name, d.ProviderId }).ToListAsync(cancellationToken);
 			var ownerIds = devices.Where(d => set.UserOfDevice.ContainsKey(d.Id)).Select(d => set.UserOfDevice[d.Id]).Distinct().ToList();
+			if (await SeenAsync(userId, companyId, ownerIds, cancellationToken) is { } seen)
+				devices = devices.Where(d => set.UserOfDevice.TryGetValue(d.Id, out var owner) && seen.Contains(owner)).ToList();
 			var names = await repository.GetQueryable<User>(u => ownerIds.Contains(u.Id)).AsNoTracking()
 				.ToDictionaryAsync(u => u.Id, u => u.DisplayName ?? (u.FirstName + " " + u.LastName), cancellationToken);
 			// Nothing about the position of a hidden phone is even read.
@@ -81,6 +91,8 @@ namespace api_server.FieldApp
 			if (set == null || !set.ActiveDeviceIds.Contains(deviceId)
 				|| !await repository.GetQueryable<GpsDevice>(d => d.Id == deviceId && d.ProviderId == GpsDeviceProvider.Mobile).AnyAsync(cancellationToken))
 				return (access, null);
+			var known = set.UserOfDevice.TryGetValue(deviceId, out var person);
+			if (await SeenAsync(userId, companyId, known ? [person] : [], cancellationToken) is { } seen && !(known && seen.Contains(person))) return (access, null);
 			if (set.HiddenDeviceIds.Contains(deviceId)) return (access, new FieldAppTrackDto { IsHidden = true });
 
 			var zone = AuditLogRules.ZoneOf(await settings.GetTimeZoneIdAsync(companyId, cancellationToken));
