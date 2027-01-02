@@ -35,10 +35,14 @@ namespace api_server.BillingManagement
 
 		public SalesProgress.Item? Item(int lineId) => Items.FirstOrDefault(i => i.Line.Id == lineId);
 
+		/// <summary>The invoice line of an order line: the same product at the same price, as one product may be on two lines; when a draft was edited, the first line of the product.</summary>
+		public BillingDocumentLine? InvoiceLine(SalesProgress.Item item) =>
+			InvoiceLines.FirstOrDefault(l => l.ProductId == item.Line.ProductId && l.UnitPrice == item.Line.UnitPrice) ?? InvoiceLines.FirstOrDefault(l => l.ProductId == item.Line.ProductId);
+
 		/// <summary>The price the units are billed at and the document's discount: of the invoice line when one bills the product, else of the order line.</summary>
 		public (decimal UnitPrice, decimal Discount) Price(SalesProgress.Item item)
 		{
-			var billed = InvoiceLines.FirstOrDefault(l => l.ProductId == item.Line.ProductId);
+			var billed = InvoiceLine(item);
 			return billed != null ? (billed.UnitPrice, Invoice!.DiscountPercent ?? 0m) : (item.Line.UnitPrice, Order.DiscountPercent ?? 0m);
 		}
 

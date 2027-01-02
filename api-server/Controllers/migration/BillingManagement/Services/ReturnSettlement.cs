@@ -27,7 +27,8 @@ namespace api_server.BillingManagement
 			var context = await ReturnContext.ReadAsync(repository, order, cancellationToken);
 			var settlement = await SettlementAsync(context, row, fee ?? row.FeeAmount, true, cancellationToken);
 			var item = context.Item(row.LineId)!;
-			var stock = row.KindId == ReturnKind.Unused && item.Line.ProductId is { } productId
+			// Only what was received unused goes back on the shelf, whatever the customer asked for.
+			var stock = row.ConditionId == ReturnCondition.Unused && item.Line.ProductId is { } productId
 				? await repository.GetQueryable<StockItem>(x => x.CompanyId == companyId && x.ProductId == productId && x.Quantity != null && x.ArchivedDate == null).AsNoTracking()
 					.OrderBy(x => x.PartNumber).ThenBy(x => x.Id).Select(x => new ReturnStockItemDto { Id = x.Id, Name = x.PartNumber ?? x.Name ?? item.Line.Name, Quantity = x.Quantity!.Value }).ToListAsync(cancellationToken)
 				: [];
@@ -76,7 +77,7 @@ namespace api_server.BillingManagement
 				// Stock first: a movement wants no other unsaved change.
 				if (request.StockItemId is { } stockId)
 				{
-					if (row.KindId != ReturnKind.Unused || !await repository.GetQueryable<StockItem>(x => x.Id == stockId && x.CompanyId == companyId && x.ProductId == item.Line.ProductId && x.ArchivedDate == null).AnyAsync(cancellationToken))
+					if (row.ConditionId != ReturnCondition.Unused || !await repository.GetQueryable<StockItem>(x => x.Id == stockId && x.CompanyId == companyId && x.ProductId == item.Line.ProductId && x.ArchivedDate == null).AnyAsync(cancellationToken))
 						return (ReturnResult<BillingDocument>.Fail(ReturnOutcome.StockRefused), false);
 					var moved = await movements.MoveAsync(companyId, userId, [new StockMove(stockId, row.Quantity, StockMovementType.Return, "Return", number)], cancellationToken);
 					if (moved.Outcome != StockOutcome.Done) return (ReturnResult<BillingDocument>.Fail(ReturnOutcome.StockRefused), false);
@@ -159,7 +160,7 @@ namespace api_server.BillingManagement
 			var discount = invoice.DiscountPercent ?? 0m;
 			var taxable = item.Sales.Taxable;
 			decimal WithTax(decimal net) => net + (taxable ? DocumentRules.TaxOf(net, invoice.TaxRate) : 0m);
-			var value = WithTax(ReturnRules.Net(row.Quantity, productLines[0].UnitPrice, discount));
+			var value = WithTax(ReturnRules.Net(row.Quantity, context.InvoiceLine(item)!.UnitPrice, discount));
 			var charged = WithTax(DocumentRules.Round2(productLines.Sum(l => l.LineAmount) * (100m - discount) / 100m));
 
 			var others = await repository.GetQueryable<BillingReturn>(r => r.InvoiceId == invoice.Id && r.Id != row.Id).AsNoTracking()
