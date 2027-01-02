@@ -1012,6 +1012,7 @@ namespace api_server.BillingManagement
 				RemitTo = remitTo,
 				Id = d0.Id, Number = d0.Number, StatusId = d0.StatusId, ShownStatus = DocumentRules.ShownStatus(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today),
 				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id, isSales), QuoteNumber = quoteNumber, SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,
+				PaymentMethodIds = await PlatformPayments.LimitAsync(mRepository, d0.SellerCompanyId, d0.ContextId, cancellationToken),
 				PurchaseOrderNumber = d0.PurchaseOrderNumber, PreferredPaymentMethod = await QuotePayments.PreferredOfOrderAsync(mRepository, d0.SourceOrderId, cancellationToken),
 				BilledMonth = d0.BilledMonth, IssueDate = IssueDateOf(d0.StatusId, d0.IssueDate, d0.DueDate), DueDate = d0.DueDate, Total = d0.Total,
 				Balance = DocumentRules.BalanceOf(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount), DaysPastDue = DaysPastDue(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today), IsArchived = d0.IsArchived,

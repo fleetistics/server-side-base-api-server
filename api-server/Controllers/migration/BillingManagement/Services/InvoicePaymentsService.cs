@@ -45,6 +45,8 @@ namespace api_server.BillingManagement
 			else if (doc.StatusId == BillingDocumentStatus.Issued && paymentDate < doc.IssueDate) errors["PaymentDate"] = ["PaymentDate must not be before the invoice's issue date."];
 			// Account credit is applied by the issue of a sales order's invoice and Return by the settlement of a return, never recorded by hand.
 			if (request.MethodId == BillingPaymentMethod.AccountCredit || request.MethodId == BillingPaymentMethod.Return || !await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id == request.MethodId).AnyAsync(cancellationToken)) errors["MethodId"] = ["Choose a known payment method."];
+			else if (await PlatformPayments.LimitAsync(mRepository, companyId, doc.ContextId, cancellationToken) is { } limited && !limited.Contains(request.MethodId))
+				errors["MethodId"] = ["This invoice is paid by credit card, ACH or check."];
 			var reference = InvoiceRules.Normalize(request.Reference);
 			var note = InvoiceRules.Normalize(request.Note);
 			if (CardNumberRule.HoldsFullCard(reference)) errors["Reference"] = [CardNumberRule.FullCardMessage];
