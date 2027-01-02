@@ -34,6 +34,10 @@ namespace api_server.BillingManagement
 		AmountExceedsBalance,
 		/// <summary>409 <c>PaymentStatusChanged</c>: the payment is already void.</summary>
 		PaymentStatusChanged,
+		/// <summary>409 <c>ReturnPayment</c>: a payment made by a return cannot be voided by hand.</summary>
+		ReturnPayment,
+		/// <summary>409 <c>PaymentReturned</c>: a return gave this money back, so the payment stays.</summary>
+		PaymentReturned,
 		/// <summary>409 <c>OrderAlreadyInvoiced</c>.</summary>
 		OrderAlreadyInvoiced,
 		/// <summary>409 <c>OrderStatusChanged</c>: the order is cancelled.</summary>

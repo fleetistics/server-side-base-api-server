@@ -43,8 +43,8 @@ namespace api_server.BillingManagement
 			var errors = new Dictionary<string, string[]>();
 			if (paymentDate > today) errors["PaymentDate"] = ["PaymentDate must not be after today."];
 			else if (doc.StatusId == BillingDocumentStatus.Issued && paymentDate < doc.IssueDate) errors["PaymentDate"] = ["PaymentDate must not be before the invoice's issue date."];
-			// Account credit is applied by the issue of a sales order's invoice, never recorded by hand.
-			if (request.MethodId == BillingPaymentMethod.AccountCredit || !await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id == request.MethodId).AnyAsync(cancellationToken)) errors["MethodId"] = ["Choose a known payment method."];
+			// Account credit is applied by the issue of a sales order's invoice and Return by the settlement of a return, never recorded by hand.
+			if (request.MethodId == BillingPaymentMethod.AccountCredit || request.MethodId == BillingPaymentMethod.Return || !await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id == request.MethodId).AnyAsync(cancellationToken)) errors["MethodId"] = ["Choose a known payment method."];
 			var reference = InvoiceRules.Normalize(request.Reference);
 			var note = InvoiceRules.Normalize(request.Note);
 			if (CardNumberRule.HoldsFullCard(reference)) errors["Reference"] = [CardNumberRule.FullCardMessage];
@@ -104,6 +104,7 @@ namespace api_server.BillingManagement
 			if (doc == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.InvoiceNotFound);
 			var payment = await mRepository.GetQueryable<BillingPayment>(p => p.Id == paymentId && p.InvoiceId == invoiceId && p.SellerCompanyId == companyId).AsNoTracking().Select(p => new { p.Amount, p.Number, p.MethodId }).FirstOrDefaultAsync(cancellationToken);
 			if (payment == null) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.PaymentNotFound);
+			if (payment.MethodId == BillingPaymentMethod.Return) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.ReturnPayment);
 			var amount = payment.Amount;
 			var reason = InvoiceRules.Normalize(request.Reason)!;
 			if (CardNumberRule.HoldsFullCard(reason))
@@ -124,6 +125,14 @@ namespace api_server.BillingManagement
 				rows = await Invoices(companyId).Where(d => d.Id == invoiceId && d.StatusId == BillingDocumentStatus.Issued)
 					.ExecuteUpdateAsync(s => s.SetProperty(d => d.PaidAmount, d => d.PaidAmount - amount), cancellationToken);
 				if (rows != 1) { failure = InvoiceOutcome.InvoiceStatusChanged; return; }
+				// What returns gave back or recorded as refunded stays covered by what is left of the payments. The invoice row is locked by the update above.
+				var given = await mRepository.GetQueryable<BillingReturn>(r => r.InvoiceId == invoiceId && r.SellerCompanyId == companyId).GroupBy(r => 1)
+					.Select(g => new { Credited = g.Sum(r => r.CreditedAmount), Refunded = g.Sum(r => r.RefundAmount) }).FirstOrDefaultAsync(cancellationToken);
+				if (given != null && given.Credited + given.Refunded > 0m)
+				{
+					var left = await mRepository.GetQueryable<BillingPayment>(p => p.InvoiceId == invoiceId && !p.IsVoid && p.MethodId != BillingPaymentMethod.Return).AsNoTracking().Select(p => new { p.MethodId, p.Amount }).ToListAsync(cancellationToken);
+					if (given.Credited + given.Refunded > left.Sum(p => p.Amount) || given.Refunded > left.Where(p => p.MethodId != BillingPaymentMethod.AccountCredit).Sum(p => p.Amount)) { failure = InvoiceOutcome.PaymentReturned; return; }
+				}
 				if (payment.MethodId == BillingPaymentMethod.AccountCredit) await SalesMarks.ReleaseUsedCreditAsync(mRepository, invoiceId, now, cancellationToken);
 				mRepository.Create(new BillingDocumentEvent { DocumentId = invoiceId, EventTypeId = BillingDocumentEventType.PaymentVoided, UserId = userId, CreationDate = now, PaymentId = paymentId, Amount = amount, Note = reason });
 				await mRepository.SaveAsync(cancellationToken);
