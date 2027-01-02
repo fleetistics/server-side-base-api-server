@@ -213,6 +213,7 @@ namespace api_server.FieldApp
 				{
 					Id = a.Id, PersonName = names.GetValueOrDefault(a.UserId) ?? "", CreatedDate = a.CreatedDate, Latitude = a.Location?.Y, Longitude = a.Location?.X,
 					AcknowledgedByName = ack == null ? null : names.GetValueOrDefault(ack.UserId), AcknowledgedAt = ack?.Date,
+					GpsDeviceId = a.GpsDeviceId,
 				};
 			}).ToList();
 		}

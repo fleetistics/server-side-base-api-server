@@ -79,13 +79,16 @@ namespace api_server.Roadside
 			var orderIds = events.Select(e => e.WorkOrderId).OfType<int>().Distinct().ToList();
 			var orders = orderIds.Count == 0 ? [] : await repository.GetQueryable<FleetWorkOrder>(o => o.CompanyId == companyId && orderIds.Contains(o.Id)).AsNoTracking()
 				.Select(o => new { o.Id, o.Number }).ToDictionaryAsync(o => o.Id, o => o.Number, cancellationToken);
+			var assetIds = events.Select(e => e.CompanyAssetId).Distinct().ToList();
+			var devices = await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && assetIds.Contains(a.Id)).AsNoTracking()
+				.Select(a => new { a.Id, a.GpsDeviceId }).ToDictionaryAsync(a => a.Id, a => a.GpsDeviceId, cancellationToken);
 
 			return events.Select(e =>
 			{
 				var asset = names.Asset(e.CompanyAssetId);
 				return new RoadsideEventDto
 				{
-					Id = e.Id, Number = e.Number, AssetId = e.CompanyAssetId, AssetCode = asset?.Code ?? "", AssetName = asset?.Name,
+					Id = e.Id, Number = e.Number, AssetId = e.CompanyAssetId, GpsDeviceId = devices.GetValueOrDefault(e.CompanyAssetId), AssetCode = asset?.Code ?? "", AssetName = asset?.Name,
 					DriverUserId = e.DriverUserId, DriverName = names.User(e.DriverUserId), DriverPhone = e.DriverPhone, TypeId = e.TypeId, Location = e.Location,
 					Latitude = e.Point?.Y, Longitude = e.Point?.X, MileMarker = e.MileMarker, CustomerJob = e.CustomerJob,
 					WarningLights = e.WarningLights, ObjectInRoad = e.ObjectInRoad, LaneBlocked = e.LaneBlocked, Notes = e.Notes, StatusId = e.StatusId,

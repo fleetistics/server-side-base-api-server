@@ -45,6 +45,8 @@ namespace api_server.FieldApp
 		public double? Longitude { get; set; }
 		public string? AcknowledgedByName { get; set; }
 		public DateTime? AcknowledgedAt { get; set; }
+		/// <summary>The phone the call for help was sent from, to match it to a vehicle already on the caller's map.</summary>
+		public int? GpsDeviceId { get; set; }
 	}
 
 	public static class FieldAppRecordType
