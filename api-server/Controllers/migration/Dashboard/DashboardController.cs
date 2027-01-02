@@ -39,7 +39,7 @@ namespace api_server.Dashboard
 
 		[HttpGet("/api/dashboard/assets")]
 		[ProducesResponseType(typeof(DashboardAssetsDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetAssets(CancellationToken cancellationToken) => Ok(await figures.AssetsAsync(CompanyId, cancellationToken));
+		public async Task<IActionResult> GetAssets(CancellationToken cancellationToken) => Ok(await figures.AssetsAsync(CompanyId, UserId, cancellationToken));
 
 		[HttpGet("/api/dashboard/lifecycle")]
 		[ProducesResponseType(typeof(LifecycleDto), StatusCodes.Status200OK)]

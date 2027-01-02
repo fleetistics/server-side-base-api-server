@@ -25,7 +25,7 @@ namespace api_server.Dashboard
 
 	public interface IDashboardFiguresService
 	{
-		Task<DashboardAssetsDto> AssetsAsync(int companyId, CancellationToken cancellationToken);
+		Task<DashboardAssetsDto> AssetsAsync(int companyId, int userId, CancellationToken cancellationToken);
 		Task<DashboardJobsDto> JobsAsync(int companyId, CancellationToken cancellationToken);
 		Task<DashboardJobPageDto> JobListAsync(int companyId, DashboardJobQuery query, CancellationToken cancellationToken);
 		Task<DashboardJobProgressDto> JobProgressAsync(int companyId, CancellationToken cancellationToken);
@@ -47,8 +47,8 @@ namespace api_server.Dashboard
 		private async Task<DateOnly> TodayAsync(int companyId, CancellationToken cancellationToken) =>
 			CompanyToday.In(await settings.GetTimeZoneIdAsync(companyId, cancellationToken), time.GetUtcNow(), out _);
 
-		public async Task<DashboardAssetsDto> AssetsAsync(int companyId, CancellationToken cancellationToken) =>
-			new() { Statuses = (await assets.StatusCountsAsync(companyId, cancellationToken)).Select(s => new DashboardCountDto { Id = s.Key, Count = s.Value }).OrderBy(s => s.Id).ToList() };
+		public async Task<DashboardAssetsDto> AssetsAsync(int companyId, int userId, CancellationToken cancellationToken) =>
+			new() { Statuses = (await assets.StatusCountsAsync(companyId, userId, cancellationToken)).Select(s => new DashboardCountDto { Id = s.Key, Count = s.Value }).OrderBy(s => s.Id).ToList() };
 
 		private IQueryable<Job> Jobs(int companyId) => repository.GetQueryable<Job>(j => j.CompanyId == companyId).AsNoTracking();
 

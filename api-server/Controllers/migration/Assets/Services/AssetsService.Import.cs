@@ -12,21 +12,22 @@ namespace api_server.Assets
 {
 	public sealed partial class AssetsService
 	{
-		public async Task<AssetResult<AssetImportResultDto>> ImportAsync(int companyId, AssetImportDto request, CancellationToken cancellationToken)
+		public async Task<AssetResult<AssetImportResultDto>> ImportAsync(int companyId, int userId, AssetImportDto request, CancellationToken cancellationToken)
 		{
 			var rows = request.Rows!.Select(r => r!).ToList();
 			static string? T(string? value) => AssetRules.Text(value);
 
-			// Looked up once for the file, not per row.
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			// Looked up once for the file, not per row. Units and people outside the caller's level are unknown to the file.
 			var types = (await mRepository.GetQueryable<AssetType>().AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken)).ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
 			var statuses = (await mRepository.GetQueryable<AssetStatus>().AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken)).ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
 			var ownerships = (await mRepository.GetQueryable<AssetOwnership>().AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken)).ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
-			var branches = (await mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId && (u.OrgUnitLevelId == OrgUnitLevel.Branch || u.OrgUnitLevelId == OrgUnitLevel.Department)).AsNoTracking().Select(u => new { u.Id, u.Name }).ToListAsync(cancellationToken))
+			var branches = (await mAccess.OnUnits(reach, mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId && (u.OrgUnitLevelId == OrgUnitLevel.Branch || u.OrgUnitLevelId == OrgUnitLevel.Department)), u => (int?)u.Id).AsNoTracking().Select(u => new { u.Id, u.Name }).ToListAsync(cancellationToken))
 				.ToLookup(u => u.Name.Trim(), u => u.Id, StringComparer.OrdinalIgnoreCase);
 			var groups = (await mRepository.GetQueryable<FleetGroup>(g => g.CompanyId == companyId).AsNoTracking().Select(g => new { g.Id, g.Name }).ToListAsync(cancellationToken))
 				.ToLookup(g => g.Name.Trim(), g => g.Id, StringComparer.OrdinalIgnoreCase);
 			var members = rows.Any(r => T(r.Operator) != null)
-				? await (from m in mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)).AsNoTracking()
+				? await (from m in mAccess.People(reach, mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)), m => (int?)m.UserId).AsNoTracking()
 						 join u in mRepository.GetQueryable<User>(u => u.StatusId == UserStatus.Active).AsNoTracking() on m.UserId equals u.Id
 						 select new { u.Id, u.DisplayName, u.Email }).ToListAsync(cancellationToken)
 				: [];
@@ -79,6 +80,7 @@ namespace api_server.Assets
 					if (found.Count != 1) { Skip(found.Count == 0 ? $"No active member is \"{who}\"." : $"More than one member is \"{who}\"."); continue; }
 					asset.DriverUserId = found[0];
 				}
+				if (!reach.IsAll && asset.OrgUnitId == null) { Skip("Give a branch or department of your level."); continue; }
 				// The checks of adding one asset.
 				var problems = new List<ValidationResult>();
 				if (!Validator.TryValidateObject(asset, new ValidationContext(asset), problems, validateAllProperties: true)) { Skip(problems[0].ErrorMessage ?? "The row is not valid."); continue; }

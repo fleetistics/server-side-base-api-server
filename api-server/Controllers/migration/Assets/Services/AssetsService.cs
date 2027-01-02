@@ -1,4 +1,5 @@
 using api_server.FleetManagement;
+using api_server.OrgAccess;
 using api_server.OrgAssets;
 using db_model.Assets;
 using db_model.Companies;
@@ -49,23 +50,23 @@ namespace api_server.Assets
 
 	public interface IAssetsService
 	{
-		/// <summary>All assets of the company (Sold included), newest first, with branch, device and driver names. One query.</summary>
-		Task<List<AssetListDto>> ListAsync(int companyId, CancellationToken cancellationToken);
+		/// <summary>The assets within the caller's level (Sold included), newest first, with branch, device and driver names. One query.</summary>
+		Task<List<AssetListDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>The full record with its accessories; null when the asset does not exist or is not in <paramref name="companyId"/>.</summary>
-		Task<AssetDto?> GetAsync(int companyId, int assetId, CancellationToken cancellationToken);
+		Task<AssetDto?> GetAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken);
 
 		/// <summary>The number of assets per status, sold ones left out (the cards of the inventory).</summary>
-		Task<Dictionary<short, int>> StatusCountsAsync(int companyId, CancellationToken cancellationToken);
+		Task<Dictionary<short, int>> StatusCountsAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>Creates an asset. Fails with GpsDeviceNotFound, OrgUnitNotFound, OrgUnitNotBranch, OrgUnitInactive, UserNotMember, then CodeTaken or GpsDeviceTaken.</summary>
-		Task<AssetResult<AssetDto>> CreateAsync(int companyId, AssetCreateDto request, CancellationToken cancellationToken);
+		Task<AssetResult<AssetDto>> CreateAsync(int companyId, int userId, AssetCreateDto request, CancellationToken cancellationToken);
 
 		/// <summary>Changes the fields that are set. NotFound for an unknown id or another company's asset; the link rules apply to a new or changed device, branch or driver only.</summary>
-		Task<AssetResult<AssetDto>> PatchAsync(int companyId, int assetId, AssetPatchDto request, CancellationToken cancellationToken);
+		Task<AssetResult<AssetDto>> PatchAsync(int companyId, int userId, int assetId, AssetPatchDto request, CancellationToken cancellationToken);
 
 		/// <summary>Adds the good rows of a CSV file in one transaction and names the others. Changed when another user took one of the codes meanwhile: nothing is saved then.</summary>
-		Task<AssetResult<AssetImportResultDto>> ImportAsync(int companyId, AssetImportDto request, CancellationToken cancellationToken);
+		Task<AssetResult<AssetImportResultDto>> ImportAsync(int companyId, int userId, AssetImportDto request, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -80,19 +81,24 @@ namespace api_server.Assets
 		private readonly IAssetWarrantiesService mWarranties;
 
 		private readonly IFleetGroupsService mGroups;
+		private readonly IOrgAccessService mAccess;
 
-		public AssetsService(IRepository repository, IOrgAssetsService orgAssets, IAssetWarrantiesService warranties, IFleetGroupsService groups)
+		private const string OutsideUnit = "Choose a branch or department of your level.";
+
+		public AssetsService(IRepository repository, IOrgAssetsService orgAssets, IAssetWarrantiesService warranties, IFleetGroupsService groups, IOrgAccessService access)
 		{
+			mAccess = access;
 			mGroups = groups;
 			mRepository = repository;
 			mOrgAssets = orgAssets;
 			mWarranties = warranties;
 		}
 
-		public async Task<List<AssetListDto>> ListAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<List<AssetListDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
 			// One statement: the asset left-joined to its branch, device, driver and the driver's membership (unique per user and company).
-			var rows = await (from a in mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId).AsNoTracking()
+			var rows = await (from a in mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId)).AsNoTracking()
 				join u in mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId).AsNoTracking() on a.OrgUnitId equals (int?)u.Id into units
 				from u in units.DefaultIfEmpty()
 				join g in mRepository.GetQueryable<GpsDevice>(g => g.CompanyId == companyId).AsNoTracking() on a.GpsDeviceId equals (int?)g.Id into devices
@@ -133,13 +139,17 @@ namespace api_server.Assets
 			}).ToList();
 		}
 
-		public Task<Dictionary<short, int>> StatusCountsAsync(int companyId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold).AsNoTracking()
-				.GroupBy(a => a.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
-
-		public async Task<AssetDto?> GetAsync(int companyId, int assetId, CancellationToken cancellationToken)
+		public async Task<Dictionary<short, int>> StatusCountsAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var row = await (from a in mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId).AsNoTracking()
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.StatusId != AssetStatus.Sold)).AsNoTracking()
+				.GroupBy(a => a.StatusId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+		}
+
+		public async Task<AssetDto?> GetAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var row = await (from a in mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId)).AsNoTracking()
 				join u in mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId).AsNoTracking() on a.OrgUnitId equals (int?)u.Id into units
 				from u in units.DefaultIfEmpty()
 				join g in mRepository.GetQueryable<GpsDevice>(g => g.CompanyId == companyId).AsNoTracking() on a.GpsDeviceId equals (int?)g.Id into devices
@@ -177,19 +187,23 @@ namespace api_server.Assets
 			return dto;
 		}
 
-		public async Task<AssetResult<AssetDto>> CreateAsync(int companyId, AssetCreateDto request, CancellationToken cancellationToken)
+		public async Task<AssetResult<AssetDto>> CreateAsync(int companyId, int userId, AssetCreateDto request, CancellationToken cancellationToken)
 		{
 			var code = AssetRules.NormalizeCode(request.AssetCode);
 			var outcome = AssetOutcome.Done;
 			var newId = 0;
 			string? badField = null;
+			string? message = null;
 			// With a group the asset and its link are two writes, so they need the lock's transaction too.
 			var result = await WriteAsync(companyId, request.OrgUnitId != null || request.FleetGroupId != null, async () =>
 			{
+				var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
 				// 400s in form order (device, branch, driver), then the 409s.
 				if (request.GpsDeviceId is { } deviceId && !await DeviceUsableAsync(companyId, deviceId, cancellationToken)) { outcome = AssetOutcome.GpsDeviceNotFound; return false; }
+				// A limited person cannot place an asset outside their level, and one without a unit is outside it.
+				if (!reach.IsAll && !reach.SeesUnit(request.OrgUnitId)) { outcome = AssetOutcome.OrgUnitNotFound; message = request.OrgUnitId == null ? OutsideUnit : null; return false; }
 				if (request.OrgUnitId is { } unitId && BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, unitId, true, cancellationToken)) is { } branchProblem) { outcome = branchProblem; return false; }
-				if (request.DriverUserId is { } userId && !await IsActiveMemberAsync(companyId, userId, cancellationToken)) { outcome = AssetOutcome.UserNotMember; return false; }
+				if (request.DriverUserId is { } driverId && !(await IsActiveMemberAsync(companyId, driverId, cancellationToken) && await mAccess.SeesPersonAsync(reach, driverId, cancellationToken))) { outcome = AssetOutcome.UserNotMember; return false; }
 				if (request.FleetGroupId is { } groupId && !await GroupExistsAsync(companyId, groupId, cancellationToken)) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
 				// A new asset has no warranty rows: any id is unknown.
 				if (request.Warranties is { } wanted && await mWarranties.CheckAsync(null, wanted, true, cancellationToken) is { } badIndex) { outcome = AssetOutcome.WarrantyNotFound; badField = $"Warranties[{badIndex}].Id"; return false; }
@@ -206,20 +220,22 @@ namespace api_server.Assets
 				return true;
 			}, cancellationToken);
 			if (result != null) return AssetResult<AssetDto>.Fail(result.Value);
-			if (outcome != AssetOutcome.Done) return AssetResult<AssetDto>.Fail(outcome, null, badField);
-			var dto = await GetAsync(companyId, newId, cancellationToken);
+			if (outcome != AssetOutcome.Done) return AssetResult<AssetDto>.Fail(outcome, message, badField);
+			var dto = await GetAsync(companyId, userId, newId, cancellationToken);
 			return dto == null ? AssetResult<AssetDto>.Fail(AssetOutcome.Changed) : AssetResult<AssetDto>.Ok(dto);
 		}
 
-		public async Task<AssetResult<AssetDto>> PatchAsync(int companyId, int assetId, AssetPatchDto request, CancellationToken cancellationToken)
+		public async Task<AssetResult<AssetDto>> PatchAsync(int companyId, int userId, int assetId, AssetPatchDto request, CancellationToken cancellationToken)
 		{
 			var outcome = AssetOutcome.Done;
 			string? badField = null;
+			string? message = null;
 			// Locked whenever a branch is sent, null included (conservative: also when it equals the stored one): a branch change is refused during a loan (step 7), and a lend of the same asset must be serialised with it.
 			var needsLock = request.OrgUnitId.IsSet || request.FleetGroupId.IsSet;
 			var result = await WriteAsync(companyId, needsLock, async () =>
 			{
-				var asset = await mRepository.GetQueryable<CompanyAsset>(a => a.Id == assetId && a.CompanyId == companyId).Include(a => a.Accessories).FirstOrDefaultAsync(cancellationToken);
+				var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+				var asset = await mAccess.Vehicles(reach, mRepository.GetQueryable<CompanyAsset>(a => a.Id == assetId && a.CompanyId == companyId)).Include(a => a.Accessories).FirstOrDefaultAsync(cancellationToken);
 				if (asset == null) { outcome = AssetOutcome.NotFound; return false; }
 
 				var newDevice = request.GpsDeviceId.IsSet ? request.GpsDeviceId.Value : asset.GpsDeviceId;
@@ -229,8 +245,9 @@ namespace api_server.Assets
 
 				// The rules apply to a new or changed value; an unchanged one may stay as it is (a device that was archived since, an inactive branch, a driver who left).
 				if (newDevice != null && newDevice != asset.GpsDeviceId && !await DeviceUsableAsync(companyId, newDevice.Value, cancellationToken)) { outcome = AssetOutcome.GpsDeviceNotFound; return false; }
+				if (!reach.IsAll && newUnit != asset.OrgUnitId && !reach.SeesUnit(newUnit)) { outcome = AssetOutcome.OrgUnitNotFound; message = newUnit == null ? OutsideUnit : null; return false; }
 				if (newUnit != null && newUnit != asset.OrgUnitId && BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, newUnit.Value, true, cancellationToken)) is { } branchProblem) { outcome = branchProblem; return false; }
-				if (newDriver != null && newDriver != asset.DriverUserId && !await IsActiveMemberAsync(companyId, newDriver.Value, cancellationToken)) { outcome = AssetOutcome.UserNotMember; return false; }
+				if (newDriver != null && newDriver != asset.DriverUserId && !(await IsActiveMemberAsync(companyId, newDriver.Value, cancellationToken) && await mAccess.SeesPersonAsync(reach, newDriver.Value, cancellationToken))) { outcome = AssetOutcome.UserNotMember; return false; }
 				if (request.FleetGroupId.IsSet && request.FleetGroupId.Value is { } groupId && !await GroupExistsAsync(companyId, groupId, cancellationToken)) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
 				// 400: a warranty id that is not one of this asset's rows (loads the stored rows; nothing is changed yet).
 				if (request.Warranties.IsSet && request.Warranties.Value is { } wantedWarranties && await mWarranties.CheckAsync(asset, wantedWarranties, false, cancellationToken) is { } badIndex) { outcome = AssetOutcome.WarrantyNotFound; badField = $"Warranties[{badIndex}].Id"; return false; }
@@ -258,8 +275,8 @@ namespace api_server.Assets
 				return true;
 			}, cancellationToken);
 			if (result != null) return AssetResult<AssetDto>.Fail(result.Value);
-			if (outcome != AssetOutcome.Done) return AssetResult<AssetDto>.Fail(outcome, null, badField);
-			var dto = await GetAsync(companyId, assetId, cancellationToken);
+			if (outcome != AssetOutcome.Done) return AssetResult<AssetDto>.Fail(outcome, message, badField);
+			var dto = await GetAsync(companyId, userId, assetId, cancellationToken);
 			return dto == null ? AssetResult<AssetDto>.Fail(AssetOutcome.NotFound) : AssetResult<AssetDto>.Ok(dto);
 		}
 

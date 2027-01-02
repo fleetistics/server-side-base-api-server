@@ -28,7 +28,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> SetAssetPhoto([FromRoute] int assetId, CancellationToken cancellationToken)
 		{
-			var result = await mPhotos.SetAsync(CompanyId, assetId, Request.Body, Request.ContentLength, cancellationToken);
+			var result = await mPhotos.SetAsync(CompanyId, UserId, assetId, Request.Body, Request.ContentLength, cancellationToken);
 			return result.Outcome == AssetPhotoOutcome.Done ? NoContent() : PhotoFailure(result.Outcome);
 		}
 
@@ -38,7 +38,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetAssetPhoto([FromRoute] int assetId, CancellationToken cancellationToken)
 		{
-			var result = await mPhotos.OpenAsync(CompanyId, assetId, cancellationToken);
+			var result = await mPhotos.OpenAsync(CompanyId, UserId, assetId, cancellationToken);
 			if (result.Outcome != AssetPhotoOutcome.Done) return PhotoFailure(result.Outcome);
 			Response.Headers.CacheControl = "private, no-store";
 			Response.Headers.XContentTypeOptions = "nosniff";
@@ -50,7 +50,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> RemoveAssetPhoto([FromRoute] int assetId, CancellationToken cancellationToken)
 		{
-			var result = await mPhotos.RemoveAsync(CompanyId, assetId, cancellationToken);
+			var result = await mPhotos.RemoveAsync(CompanyId, UserId, assetId, cancellationToken);
 			return result.Outcome == AssetPhotoOutcome.Done ? NoContent() : PhotoFailure(result.Outcome);
 		}
 
@@ -72,7 +72,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(List<AssetListDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetAssets(CancellationToken cancellationToken)
 		{
-			return Ok(await mAssets.ListAsync(CompanyId, cancellationToken));
+			return Ok(await mAssets.ListAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		/// <summary>The full record with its accessories. 404 <c>AssetNotFound</c> for an unknown id or another company's asset.</summary>
@@ -81,7 +81,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetAsset([FromRoute] int assetId, CancellationToken cancellationToken)
 		{
-			var dto = await mAssets.GetAsync(CompanyId, assetId, cancellationToken);
+			var dto = await mAssets.GetAsync(CompanyId, UserId, assetId, cancellationToken);
 			return dto == null ? Failure(AssetOutcome.NotFound, null) : Ok(dto);
 		}
 
@@ -92,7 +92,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> CreateAsset([FromBody] AssetCreateDto body, CancellationToken cancellationToken)
 		{
-			var result = await mAssets.CreateAsync(CompanyId, body, cancellationToken);
+			var result = await mAssets.CreateAsync(CompanyId, UserId, body, cancellationToken);
 			return result.Outcome == AssetOutcome.Done ? Created($"/api/assets/{result.Value!.Id}", result.Value) : Failure(result.Outcome, result.Message, result.Field);
 		}
 
@@ -104,7 +104,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchAsset([FromRoute] int assetId, [FromBody] AssetPatchDto body, CancellationToken cancellationToken)
 		{
-			var result = await mAssets.PatchAsync(CompanyId, assetId, body, cancellationToken);
+			var result = await mAssets.PatchAsync(CompanyId, UserId, assetId, body, cancellationToken);
 			return result.Outcome == AssetOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Message, result.Field);
 		}
 
@@ -117,7 +117,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> ImportAssets([FromBody] AssetImportDto body, CancellationToken cancellationToken)
 		{
-			var result = await mAssets.ImportAsync(CompanyId, body, cancellationToken);
+			var result = await mAssets.ImportAsync(CompanyId, UserId, body, cancellationToken);
 			return result.Outcome == AssetOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Message, result.Field);
 		}
 

@@ -1,5 +1,6 @@
 using api_server.FleetManagement;
 using api_server.Inventory;
+using api_server.OrgAccess;
 using db_model.Assets;
 using db_model.FleetManagement;
 using exs.Database.Commons.Interfaces;
@@ -34,17 +35,18 @@ namespace api_server.Assets
 	/// </summary>
 	public interface IAssetPhotosService
 	{
-		Task<AssetPhotoResult> SetAsync(int companyId, int assetId, Stream body, long? length, CancellationToken cancellationToken);
-		Task<AssetPhotoResult> OpenAsync(int companyId, int assetId, CancellationToken cancellationToken);
-		Task<AssetPhotoResult> RemoveAsync(int companyId, int assetId, CancellationToken cancellationToken);
+		Task<AssetPhotoResult> SetAsync(int companyId, int userId, int assetId, Stream body, long? length, CancellationToken cancellationToken);
+		Task<AssetPhotoResult> OpenAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken);
+		Task<AssetPhotoResult> RemoveAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken);
 	}
 
-	public sealed class AssetPhotosService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, ILogger<AssetPhotosService> logger) : IAssetPhotosService
+	public sealed class AssetPhotosService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, ILogger<AssetPhotosService> logger, IOrgAccessService access) : IAssetPhotosService
 	{
-		public async Task<AssetPhotoResult> SetAsync(int companyId, int assetId, Stream body, long? length, CancellationToken cancellationToken)
+		public async Task<AssetPhotoResult> SetAsync(int companyId, int userId, int assetId, Stream body, long? length, CancellationToken cancellationToken)
 		{
 			if (!store.Available) return new(AssetPhotoOutcome.FileStorageUnavailable);
-			if (!await Asset(companyId, assetId).AsNoTracking().AnyAsync(cancellationToken)) return new(AssetPhotoOutcome.AssetNotFound);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			if (!await access.Vehicles(reach, Asset(companyId, assetId)).AsNoTracking().AnyAsync(cancellationToken)) return new(AssetPhotoOutcome.AssetNotFound);
 			if (length is <= 0 or > IncidentLimits.PictureOrPdfBytes) return new(AssetPhotoOutcome.FileRejected);
 			var picture = await ReadAsync(body, IncidentLimits.PictureOrPdfBytes, cancellationToken);
 			var processed = picture == null ? null : await processor.ProcessAsync(picture, cancellationToken);
@@ -59,18 +61,21 @@ namespace api_server.Assets
 			return new(outcome);
 		}
 
-		public async Task<AssetPhotoResult> OpenAsync(int companyId, int assetId, CancellationToken cancellationToken)
+		public async Task<AssetPhotoResult> OpenAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken)
 		{
 			if (!store.Available) return new(AssetPhotoOutcome.FileStorageUnavailable);
-			var row = await Asset(companyId, assetId).AsNoTracking().Select(a => new { a.PhotoFileName }).FirstOrDefaultAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var row = await access.Vehicles(reach, Asset(companyId, assetId)).AsNoTracking().Select(a => new { a.PhotoFileName }).FirstOrDefaultAsync(cancellationToken);
 			if (row == null) return new(AssetPhotoOutcome.AssetNotFound);
 			var stream = row.PhotoFileName == null ? null : store.OpenRead(row.PhotoFileName);
 			return stream == null ? new(AssetPhotoOutcome.PhotoNotFound) : new(AssetPhotoOutcome.Done, stream);
 		}
 
-		public async Task<AssetPhotoResult> RemoveAsync(int companyId, int assetId, CancellationToken cancellationToken)
+		public async Task<AssetPhotoResult> RemoveAsync(int companyId, int userId, int assetId, CancellationToken cancellationToken)
 		{
 			if (!store.Available) return new(AssetPhotoOutcome.FileStorageUnavailable);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			if (!await access.SeesVehicleAsync(reach, assetId, cancellationToken)) return new(AssetPhotoOutcome.AssetNotFound);
 			var (outcome, old) = await ReplaceAsync(companyId, assetId, null, cancellationToken);
 			if (old != null) TryDelete(old);
 			return new(outcome);

@@ -23,7 +23,7 @@ namespace api_server.Assets
 		[ProducesResponseType(typeof(AssetWarrantyReportDto), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetReport(CancellationToken cancellationToken)
 		{
-			return Ok(await mWarranties.ReportAsync(CompanyId, cancellationToken));
+			return Ok(await mWarranties.ReportAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		private readonly IAssetWarrantiesService mWarranties;
