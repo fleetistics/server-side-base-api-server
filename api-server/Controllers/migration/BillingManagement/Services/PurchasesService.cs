@@ -94,18 +94,8 @@ namespace api_server.BillingManagement
 		/// <summary>The person of the supplier who sent the quote; of an older quote who wrote it, unless the buyer asked for it (then the writer is the buyer).</summary>
 		private static int? SupplierContactId(int? sentByUserId, int createdByUserId, bool isCustomerRequest) => sentByUserId ?? (isCustomerRequest ? null : createdByUserId);
 
-		private async Task<Dictionary<int, string>> NamesAsync(IEnumerable<int?> userIds, CancellationToken cancellationToken)
-		{
-			var ids = userIds.Where(i => i != null).Select(i => i!.Value).Distinct().ToList();
-			if (ids.Count == 0) return [];
-			return (await (from u in mRepository.GetQueryable<User>(u => ids.Contains(u.Id)).AsNoTracking()
-						   join i0 in mRepository.GetQueryable<UserInfo>().AsNoTracking() on u.Id equals i0.UserId into infos
-						   from i in infos.DefaultIfEmpty()
-						   select new { u.Id, u.DisplayName, u.FirstName, u.LastName, InfoFirst = i == null ? null : i.FirstName, InfoLast = i == null ? null : i.LastName }).ToListAsync(cancellationToken))
-				// No sign-in name and no email address: these go to another company, so a person without a name has none here.
-				.DistinctBy(u => u.Id).Select(u => new { u.Id, Name = QuoteRules.PersonName(u.InfoFirst, u.InfoLast, u.DisplayName, u.FirstName, u.LastName, null) })
-				.Where(u => u.Name.Length > 0 && !u.Name.Contains('@')).ToDictionary(u => u.Id, u => u.Name);
-		}
+		private Task<Dictionary<int, string>> NamesAsync(IEnumerable<int?> userIds, CancellationToken cancellationToken) =>
+			PersonNames.ReadAsync(mRepository, userIds.Where(i => i != null).Select(i => i!.Value).Distinct().ToList(), cancellationToken);
 
 		public async Task<PurchaseQuoteListDto> ListQuotesAsync(int companyId, int? sellerCompanyId, CancellationToken cancellationToken)
 		{

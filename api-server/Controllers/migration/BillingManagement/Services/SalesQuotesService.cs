@@ -243,7 +243,7 @@ namespace api_server.BillingManagement
 				await WriteLinesAsync(doc.Id, p, cancellationToken);
 				await LinkAsync(doc.Id, p.NamedCode?.Id, request.TermsVersionId, cancellationToken);
 				if (request.RequestId is { } requestId && !await QuoteRequests.LinkAsync(mRepository, companyId, requestId, request.BuyerCompanyId, doc.Id, cancellationToken))
-					return (SalesResult<int>.Fail(SalesOutcome.Invalid, errors: new Dictionary<string, string[]> { ["RequestId"] = ["That quote request is closed or already has a quote."] }), false);
+					return (SalesResult<int>.Fail(SalesOutcome.Invalid, errors: new Dictionary<string, string[]> { ["RequestId"] = ["This quote request is from another customer, is closed, or already has a quote."] }), false);
 				await mRepository.SaveAsync(cancellationToken);
 				return (SalesResult<int>.Ok(doc.Id), true);
 			}, cancellationToken);
