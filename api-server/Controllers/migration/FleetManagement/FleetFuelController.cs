@@ -21,7 +21,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> GetFuel([FromQuery, BindRequired] long from, [FromQuery, BindRequired] long to, [FromQuery, BindRequired] int bucketDays, [FromQuery] string? branch, CancellationToken cancellationToken)
 		{
-			var result = await mFleetFuel.GetAsync(CompanyId, from, to, bucketDays, branch, cancellationToken);
+			var result = await mFleetFuel.GetAsync(CompanyId, UserId, from, to, bucketDays, branch, cancellationToken);
 			return result.Outcome == FleetFuelOutcome.Done ? Ok(result.Value) : Failure(result.Outcome, result.Message);
 		}
 

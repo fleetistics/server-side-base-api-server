@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using db_model.Assets;
+using db_model.FleetManagement;
 using db_model.OrgStructure;
 using exs.Database.Commons.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,12 @@ namespace api_server.OrgAccess
 
 		/// <summary>The ids of the assets the reach sees, as a subquery.</summary>
 		IQueryable<int> VehicleIds(OrgReach reach);
+
+		/// <summary>The GPS devices held by an asset the reach sees, as a subquery. A device without an asset is not among them.</summary>
+		IQueryable<int> DeviceIds(OrgReach reach);
+
+		/// <summary>The asset groups the reach sees: with an asset it sees, or with no asset at all.</summary>
+		IQueryable<FleetGroup> Groups(OrgReach reach, IQueryable<FleetGroup> groups);
 
 		/// <summary>The ids of the users whose main unit the reach has, as a subquery. The caller is not in it unless their main unit is.</summary>
 		IQueryable<int> PersonIds(OrgReach reach);
@@ -88,6 +95,20 @@ namespace api_server.OrgAccess
 		{
 			var companyId = reach.CompanyId;
 			return Vehicles(reach, repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId).AsNoTracking()).Select(a => a.Id);
+		}
+
+		public IQueryable<int> DeviceIds(OrgReach reach)
+		{
+			var companyId = reach.CompanyId;
+			return Vehicles(reach, repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.GpsDeviceId != null).AsNoTracking()).Select(a => a.GpsDeviceId!.Value);
+		}
+
+		public IQueryable<FleetGroup> Groups(OrgReach reach, IQueryable<FleetGroup> groups)
+		{
+			if (reach.IsAll) return groups;
+			var vehicles = VehicleIds(reach);
+			var links = repository.GetQueryable<FleetGroup2CompanyAsset>(l => l.CompanyAssetId > 0).AsNoTracking();
+			return groups.Where(g => !links.Any(l => l.FleetGroupId == g.Id) || links.Any(l => l.FleetGroupId == g.Id && vehicles.Contains(l.CompanyAssetId)));
 		}
 
 		public IQueryable<int> PersonIds(OrgReach reach)

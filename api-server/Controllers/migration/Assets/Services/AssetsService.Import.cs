@@ -24,7 +24,7 @@ namespace api_server.Assets
 			var ownerships = (await mRepository.GetQueryable<AssetOwnership>().AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken)).ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
 			var branches = (await mAccess.OnUnits(reach, mRepository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId && (u.OrgUnitLevelId == OrgUnitLevel.Branch || u.OrgUnitLevelId == OrgUnitLevel.Department)), u => (int?)u.Id).AsNoTracking().Select(u => new { u.Id, u.Name }).ToListAsync(cancellationToken))
 				.ToLookup(u => u.Name.Trim(), u => u.Id, StringComparer.OrdinalIgnoreCase);
-			var groups = (await mRepository.GetQueryable<FleetGroup>(g => g.CompanyId == companyId).AsNoTracking().Select(g => new { g.Id, g.Name }).ToListAsync(cancellationToken))
+			var groups = (await mAccess.Groups(reach, mRepository.GetQueryable<FleetGroup>(g => g.CompanyId == companyId)).AsNoTracking().Select(g => new { g.Id, g.Name }).ToListAsync(cancellationToken))
 				.ToLookup(g => g.Name.Trim(), g => g.Id, StringComparer.OrdinalIgnoreCase);
 			var members = rows.Any(r => T(r.Operator) != null)
 				? await (from m in mAccess.People(reach, mRepository.GetQueryable<User2Company>(m => m.CompanyId == companyId && (m.StatusId == User2CompanyStatus.Active || m.StatusId == User2CompanyStatus.WithOtherCompany)), m => (int?)m.UserId).AsNoTracking()

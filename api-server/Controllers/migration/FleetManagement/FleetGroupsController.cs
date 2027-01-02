@@ -20,7 +20,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(List<FleetGroupDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetGroups(CancellationToken cancellationToken)
 		{
-			return Ok(await mGroups.ListAsync(CompanyId, cancellationToken));
+			return Ok(await mGroups.ListAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		/// <summary>Adds a group. Needs an Idempotency-Key.</summary>
@@ -42,7 +42,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> PatchGroup([FromRoute] int groupId, [FromBody] FleetGroupPatchDto body, CancellationToken cancellationToken)
 		{
-			var result = await mGroups.PatchAsync(CompanyId, groupId, body, cancellationToken);
+			var result = await mGroups.PatchAsync(CompanyId, UserId, groupId, body, cancellationToken);
 			return result.Outcome == FleetGroupOutcome.Done ? Ok(result.Value) : Failure(result.Outcome);
 		}
 
@@ -52,7 +52,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> DeleteGroup([FromRoute] int groupId, CancellationToken cancellationToken)
 		{
-			return Answer(await mGroups.DeleteAsync(CompanyId, groupId, cancellationToken));
+			return Answer(await mGroups.DeleteAsync(CompanyId, UserId, groupId, cancellationToken));
 		}
 
 		/// <summary>Puts the asset in the group, out of any other. 204 also when it is already there.</summary>
@@ -61,7 +61,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> AssignAsset([FromRoute] int groupId, [FromRoute] int assetId, CancellationToken cancellationToken)
 		{
-			return Answer(await mGroups.AssignAsync(CompanyId, groupId, assetId, cancellationToken));
+			return Answer(await mGroups.AssignAsync(CompanyId, UserId, groupId, assetId, cancellationToken));
 		}
 
 		/// <summary>Takes the asset out of its group. 204 also when it is in none.</summary>
@@ -70,7 +70,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> UnassignAsset([FromRoute] int assetId, CancellationToken cancellationToken)
 		{
-			return Answer(await mGroups.UnassignAsync(CompanyId, assetId, cancellationToken));
+			return Answer(await mGroups.UnassignAsync(CompanyId, UserId, assetId, cancellationToken));
 		}
 
 		private IActionResult Answer(FleetGroupOutcome outcome) => outcome == FleetGroupOutcome.Done ? NoContent() : Failure(outcome);

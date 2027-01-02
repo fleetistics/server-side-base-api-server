@@ -9,10 +9,10 @@ namespace api_server.FleetManagement
 	public interface IFleetDevicesService
 	{
 		/// <summary>The company's Active and MobileLogOutInactive devices, last communication first (devices without one last), then by name.</summary>
-		Task<List<FleetDeviceDto>> ListAsync(int companyId, CancellationToken cancellationToken);
+		Task<List<FleetDeviceDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken);
 
 		/// <summary>Null when the device does not exist, belongs to another company or is not Active / MobileLogOutInactive.</summary>
-		Task<FleetDeviceDto?> GetAsync(int companyId, int deviceId, CancellationToken cancellationToken);
+		Task<FleetDeviceDto?> GetAsync(int companyId, int userId, int deviceId, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -23,16 +23,19 @@ namespace api_server.FleetManagement
 	{
 		private readonly IRepository mRepository;
 		private readonly IFleetAssetsService mFleetAssets;
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
 
-		public FleetDevicesService(IRepository repository, IFleetAssetsService fleetAssets)
+		public FleetDevicesService(IRepository repository, IFleetAssetsService fleetAssets, api_server.OrgAccess.IOrgAccessService access)
 		{
+			mAccess = access;
 			mRepository = repository;
 			mFleetAssets = fleetAssets;
 		}
 
-		public async Task<List<FleetDeviceDto>> ListAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<List<FleetDeviceDto>> ListAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var rows = await QueryRows(companyId, null).ToListAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var rows = await QueryRows(reach, null).ToListAsync(cancellationToken);
 			return rows.Select(ToDto)
 				.OrderByDescending(d => d.LastCommunicationDate.HasValue)
 				.ThenByDescending(d => d.LastCommunicationDate)
@@ -40,20 +43,27 @@ namespace api_server.FleetManagement
 				.ToList();
 		}
 
-		public async Task<FleetDeviceDto?> GetAsync(int companyId, int deviceId, CancellationToken cancellationToken)
+		public async Task<FleetDeviceDto?> GetAsync(int companyId, int userId, int deviceId, CancellationToken cancellationToken)
 		{
-			var row = await QueryRows(companyId, deviceId).FirstOrDefaultAsync(cancellationToken);
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			var row = await QueryRows(reach, deviceId).FirstOrDefaultAsync(cancellationToken);
 			return row == null ? null : ToDto(row);
 		}
 
 		// Company and status are filtered in the database; the joins to the lookups and the two state tables are left joins because
 		// any of those rows may be missing (a device that never reported, a type or provider that is not in its table).
-		private IQueryable<Row> QueryRows(int companyId, int? deviceId)
+		private IQueryable<Row> QueryRows(api_server.OrgAccess.OrgReach reach, int? deviceId)
 		{
+			var companyId = reach.CompanyId;
 			var devices = mRepository.GetQueryable<GpsDevice>(d => d.CompanyId == companyId
 					&& (d.StatusId == GpsDeviceStatus.Active || d.StatusId == GpsDeviceStatus.MobileLogOutInactive)
 					&& (deviceId == null || d.Id == deviceId))
 				.AsNoTracking();
+			if (!reach.IsAll)
+			{
+				var visible = mAccess.DeviceIds(reach);
+				devices = devices.Where(d => visible.Contains(d.Id));
+			}
 
 			return from d in devices
 				join p in mRepository.GetQueryable<GpsDeviceProvider>().AsNoTracking() on d.ProviderId equals (int)p.Id into providers

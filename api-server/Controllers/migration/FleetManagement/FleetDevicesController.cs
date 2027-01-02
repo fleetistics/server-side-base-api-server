@@ -19,7 +19,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(List<FleetDeviceDto>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> ListDevices(CancellationToken cancellationToken)
 		{
-			return Ok(await mFleetDevices.ListAsync(CompanyId, cancellationToken));
+			return Ok(await mFleetDevices.ListAsync(CompanyId, UserId, cancellationToken));
 		}
 
 		/// <summary>One device of the company. 404 <c>FleetDeviceNotFound</c> for an unknown id, a device of another company or one that is not listed.</summary>
@@ -28,7 +28,7 @@ namespace api_server.FleetManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		public async Task<IActionResult> GetDevice([FromRoute] int deviceId, CancellationToken cancellationToken)
 		{
-			var dto = await mFleetDevices.GetAsync(CompanyId, deviceId, cancellationToken);
+			var dto = await mFleetDevices.GetAsync(CompanyId, UserId, deviceId, cancellationToken);
 			return dto == null ? Fail(StatusCodes.Status404NotFound, "FleetDeviceNotFound", "This device was not found.") : Ok(dto);
 		}
 

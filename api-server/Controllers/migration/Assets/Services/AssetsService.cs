@@ -216,7 +216,7 @@ namespace api_server.Assets
 				mRepository.Create(asset);
 				await mRepository.SaveAsync(cancellationToken);
 				newId = asset.Id;
-				if (request.FleetGroupId is { } group && await mGroups.AssignAsync(companyId, group, newId, cancellationToken) != FleetGroupOutcome.Done) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
+				if (request.FleetGroupId is { } group && await mGroups.AssignAsync(companyId, userId, group, newId, cancellationToken) != FleetGroupOutcome.Done) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
 				return true;
 			}, cancellationToken);
 			if (result != null) return AssetResult<AssetDto>.Fail(result.Value);
@@ -269,7 +269,7 @@ namespace api_server.Assets
 				await mRepository.SaveAsync(cancellationToken);
 				if (request.FleetGroupId.IsSet)
 				{
-					var moved = request.FleetGroupId.Value is { } group ? await mGroups.AssignAsync(companyId, group, assetId, cancellationToken) : await mGroups.UnassignAsync(companyId, assetId, cancellationToken);
+					var moved = request.FleetGroupId.Value is { } group ? await mGroups.AssignAsync(companyId, userId, group, assetId, cancellationToken) : await mGroups.UnassignAsync(companyId, userId, assetId, cancellationToken);
 					if (moved != FleetGroupOutcome.Done) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
 				}
 				return true;
