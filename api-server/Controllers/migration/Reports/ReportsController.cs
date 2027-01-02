@@ -42,6 +42,7 @@ namespace api_server.Reports
 			ReportOutcome.Done => done(result.Value!),
 			ReportOutcome.Invalid => FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the marked fields.", result.Errors!),
 			ReportOutcome.TooManyRows => Fail(StatusCodes.Status400BadRequest, "TooManyRows", result.Message!),
+			ReportOutcome.CorporateOnly => Fail(StatusCodes.Status403Forbidden, "ReportCorporateOnly", "This report covers the whole company. Only people who see the whole company can open it."),
 			ReportOutcome.ReportNotFound => Fail(StatusCodes.Status404NotFound, "ReportNotFound", "This report does not exist."),
 			_ => throw new InvalidOperationException($"Unhandled outcome {result.Outcome}"),
 		};

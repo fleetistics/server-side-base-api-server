@@ -9,7 +9,7 @@ using exs.Database.Commons.Interfaces;
 
 namespace api_server.Reports
 {
-	public enum ReportOutcome { Done, Invalid, ReportNotFound, TooManyRows }
+	public enum ReportOutcome { Done, Invalid, ReportNotFound, TooManyRows, CorporateOnly }
 
 	public sealed record ReportResult<T>(ReportOutcome Outcome, T? Value = default, Dictionary<string, string[]>? Errors = null, string? Message = null);
 
@@ -28,7 +28,7 @@ namespace api_server.Reports
 	/// Days and months are the company's; a period includes its last day.
 	/// </summary>
 	public sealed partial class ReportsService(IRepository repository, ICompanySettingsService settings, IWorkOrdersService workOrders, IMaintenanceService maintenance, IStockService stock,
-		IKioskRecordsService kiosk, TimeProvider time, IOptions<FuelEconomyOptions> fuelOptions) : IReportsService
+		IKioskRecordsService kiosk, api_server.OrgAccess.IOrgAccessService access, TimeProvider time, IOptions<FuelEconomyOptions> fuelOptions) : IReportsService
 	{
 		public const int PageSize = 50;
 		private const int PrintMaxRows = 2_000;
@@ -38,7 +38,7 @@ namespace api_server.Reports
 		private enum Period { None, Month, Year }
 
 		/// <summary>What a report is built for: the company, its zone and today, and the days of the period.</summary>
-		private sealed record Frame(int CompanyId, int UserId, TimeZoneInfo Zone, DateOnly Today, DateOnly From, DateOnly To)
+		private sealed record Frame(int CompanyId, int UserId, api_server.OrgAccess.OrgReach Reach, TimeZoneInfo Zone, DateOnly Today, DateOnly From, DateOnly To)
 		{
 			public DateTime Start => AuditLogRules.StartOfDayUtc(From, Zone);
 			public DateTime Before => AuditLogRules.StartOfDayUtc(To.AddDays(1), Zone);
@@ -57,11 +57,17 @@ namespace api_server.Reports
 			["time-card"] = (Period.Month, TimeCardAsync),
 		};
 
+		/// <summary>Company totals that no vehicle or person splits: only for those who see the whole company.</summary>
+		private static readonly string[] CorporateReports = ["ar-aging", "current-inventory", "inventory-reorder"];
+
 		private sealed record Built(Frame Frame, Period Period, ReportTable Table);
 
 		private async Task<ReportResult<Built>> BuildAsync(int companyId, int userId, string report, ReportQuery query, CancellationToken cancellationToken)
 		{
 			if (!Reports.TryGetValue(report, out var definition)) return new(ReportOutcome.ReportNotFound);
+			var corporate = CorporateReports.Contains(report);
+			if (corporate && !(await access.ReachAsync(companyId, userId, cancellationToken)).IsAll) return new(ReportOutcome.CorporateOnly);
+			if (query.OrgUnitId is { } unit && (corporate || !await access.NarrowAsync(companyId, userId, unit, cancellationToken))) return Invalid<Built>("OrgUnitId", "Choose a level you have access to.");
 			var framed = await FrameAsync(companyId, userId, definition.Period, query.Search, query.From, query.To, cancellationToken);
 			if (framed.Outcome != ReportOutcome.Done) return new(framed.Outcome, Errors: framed.Errors);
 			return new(ReportOutcome.Done, new Built(framed.Value!, definition.Period, await definition.Build(framed.Value!, cancellationToken)));
@@ -87,7 +93,7 @@ namespace api_server.Reports
 				if (from > to) return Invalid<Frame>("From", "The first day is after the last.");
 				if (to >= from.AddMonths(12)) return Invalid<Frame>("To", "Choose at most 12 months.");
 			}
-			return new(ReportOutcome.Done, new Frame(companyId, userId, zone, today, from, to));
+			return new(ReportOutcome.Done, new Frame(companyId, userId, await access.ReachAsync(companyId, userId, cancellationToken), zone, today, from, to));
 		}
 
 		private static ReportResult<T> Invalid<T>(string field, string message) => new(ReportOutcome.Invalid, Errors: new() { [field] = [message] });

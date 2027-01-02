@@ -21,8 +21,10 @@ namespace api_server.Assets
 		/// </summary>
 		[HttpGet("/api/assets/warranty-report")]
 		[ProducesResponseType(typeof(AssetWarrantyReportDto), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetReport(CancellationToken cancellationToken)
+		public async Task<IActionResult> GetReport([FromQuery] int? orgUnitId, [FromServices] api_server.OrgAccess.IOrgAccessService access, CancellationToken cancellationToken)
 		{
+			if (orgUnitId is { } unit && !await access.NarrowAsync(CompanyId, UserId, unit, cancellationToken))
+				return FailFields(StatusCodes.Status400BadRequest, "ValidationFailed", "Check the marked fields.", new Dictionary<string, string[]> { ["OrgUnitId"] = ["Choose a level you have access to."] });
 			return Ok(await mWarranties.ReportAsync(CompanyId, UserId, cancellationToken));
 		}
 

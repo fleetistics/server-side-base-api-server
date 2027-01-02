@@ -17,6 +17,12 @@ namespace api_server.OrgAccess
 		/// <summary>The reach of a person in a company, read once per request.</summary>
 		Task<OrgReach> ReachAsync(int companyId, int userId, CancellationToken cancellationToken);
 
+		/// <summary>
+		/// For the rest of the request the caller sees only this unit and everything below it, also not their own records elsewhere: the level picker of a report.
+		/// False for a unit the caller does not reach.
+		/// </summary>
+		Task<bool> NarrowAsync(int companyId, int userId, int unitId, CancellationToken cancellationToken);
+
 		/// <summary>The assets the reach sees: on one of its units, or on loan now to one of them.</summary>
 		IQueryable<CompanyAsset> Vehicles(OrgReach reach, IQueryable<CompanyAsset> assets);
 
@@ -61,6 +67,27 @@ namespace api_server.OrgAccess
 		{
 			if (mReach.TryGetValue((companyId, userId), out var known)) return known;
 			return mReach[(companyId, userId)] = await ReadAsync(companyId, userId, cancellationToken);
+		}
+
+		public async Task<bool> NarrowAsync(int companyId, int userId, int unitId, CancellationToken cancellationToken)
+		{
+			var reach = await ReachAsync(companyId, userId, cancellationToken);
+			var units = await repository.GetQueryable<OrgUnit>(u => u.CompanyId == companyId).AsNoTracking().Select(u => new { u.Id, u.ParentId, u.OrgUnitLevelId }).ToListAsync(cancellationToken);
+			var unit = units.FirstOrDefault(u => u.Id == unitId);
+			if (unit == null || !reach.SeesUnit(unitId)) return false;
+			// Corporate is everything the caller has already.
+			if (unit.OrgUnitLevelId == OrgUnitLevel.Corporate) return true;
+			var byParent = units.Where(u => u.ParentId != null).ToLookup(u => u.ParentId!.Value, u => u.Id);
+			var reached = new HashSet<int>();
+			var queue = new Queue<int>([unitId]);
+			while (queue.Count > 0)
+			{
+				var id = queue.Dequeue();
+				if (!reached.Add(id)) continue;
+				foreach (var child in byParent[id]) queue.Enqueue(child);
+			}
+			mReach[(companyId, userId)] = OrgReach.Units(companyId, 0, reached);
+			return true;
 		}
 
 		private async Task<OrgReach> ReadAsync(int companyId, int userId, CancellationToken cancellationToken)
