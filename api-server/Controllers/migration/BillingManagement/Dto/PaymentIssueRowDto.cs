@@ -20,5 +20,9 @@ namespace api_server.BillingManagement
 		public int? OrderId { get; set; }
 		/// <summary>The due date of a watch row's invoice, else the oldest one.</summary>
 		public DateOnly? DueDate { get; set; }
+		/// <summary>Every invoice the row stands for is marked as resolved.</summary>
+		public bool IsResolved { get; set; }
+		public DateTime? ResolvedAt { get; set; }
+		public string? ResolvedByName { get; set; }
 	}
 }

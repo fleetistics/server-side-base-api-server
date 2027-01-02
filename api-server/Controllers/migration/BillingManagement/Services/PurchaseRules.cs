@@ -22,7 +22,7 @@ namespace api_server.BillingManagement
 		public static readonly string[] InvoiceSorts = ["date", "due", "amount", "seller"];
 		public static readonly string[] ChargeStatuses = [FilterAll, "active", "stopped"];
 		public static readonly string[] ChargeSorts = ["account", "service", "amount", "since"];
-		public static readonly string[] Stages = [FilterAll, StagePastDue, StageSerious, StageCritical, StageSuspended, StageWatch];
+		public static readonly string[] Stages = [FilterAll, StagePastDue, StageSerious, StageCritical, StageSuspended, StageWatch, StageResolved];
 		public static readonly int[] Ranges = [3, 6, 12];
 
 		public const string StagePastDue = "past-due";
@@ -30,6 +30,8 @@ namespace api_server.BillingManagement
 		public const string StageCritical = "critical";
 		public const string StageSuspended = "suspended";
 		public const string StageWatch = "watch";
+		/// <summary>Payment issues marked as resolved.</summary>
+		public const string StageResolved = "resolved";
 
 		public const string QuoteRequested = "requested";
 		public const string QuoteSent = "sent";
@@ -77,7 +79,7 @@ namespace api_server.BillingManagement
 		public static IEnumerable<ValidationResult> Check(PaymentIssuesQuery q)
 		{
 			if (q.Search != null && q.Search.Trim().Length > InvoiceLimits.Search) yield return new ValidationResult($"Search must be at most {InvoiceLimits.Search} characters.", ["Search"]);
-			if (q.Stage != null && !Stages.Contains(q.Stage)) yield return new ValidationResult("Stage must be all, past-due, serious, critical, suspended or watch.", ["Stage"]);
+			if (q.Stage != null && !Stages.Contains(q.Stage)) yield return new ValidationResult("Stage must be all, past-due, serious, critical, suspended, watch or resolved.", ["Stage"]);
 		}
 
 		public static IEnumerable<ValidationResult> Check(BillingDashboardQuery q)

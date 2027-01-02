@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace api_server.BillingManagement
 {
 	/// <summary>
-	/// The seller's billing analytics for the Portal Admin accounting pages: the dashboard, the recurring charges table with its CSV, and Payment Issues. Read only. Any member may read; every query is scoped to the
+	/// The seller's billing analytics for the Portal Admin accounting pages: the dashboard, the recurring charges table with its CSV, and Payment Issues. Reads, and resolving a payment issue. Any member may read and resolve; every query is scoped to the
 	/// CompanyId of the token as the seller. A company that sells nothing, and the public company, get zeros and empty lists, never an error.
 	/// Errors: 400 <c>ValidationFailed</c> (Range, Status, Sort, Page, PageSize, Stage).
 	/// </summary>
@@ -44,12 +44,27 @@ namespace api_server.BillingManagement
 			return File(content, "text/csv; charset=utf-8", fileName);
 		}
 
-		/// <summary>The accounts with past due invoices. <c>stage</c>: all (default), past-due, serious, critical, suspended; <c>search</c>: account name or number. Both only narrow the items, never the summary.</summary>
+		/// <summary>The accounts with past due invoices. <c>stage</c>: all (default), past-due, serious, critical, suspended, watch, resolved; <c>search</c>: account name or number. Both only narrow the items, never the summary.</summary>
 		[HttpGet("/api/billing/analytics/payment-issues")]
 		[ProducesResponseType(typeof(PaymentIssuesDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
 		public async Task<IActionResult> GetPaymentIssues([FromQuery] PaymentIssuesQuery query, CancellationToken cancellationToken) =>
 			Ok(await mIssues.GetAsync(CompanyId, query, cancellationToken));
+
+		/// <summary>Marks a row as resolved. No invoice, balance or account status changes.</summary>
+		[HttpPost("/api/billing/analytics/payment-issues/resolve")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> ResolvePaymentIssue([FromBody] PaymentIssueMarkDto body, CancellationToken cancellationToken) =>
+			Marked(await mIssues.MarkAsync(CompanyId, UserId, body, true, cancellationToken));
+
+		[HttpPost("/api/billing/analytics/payment-issues/reopen")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> ReopenPaymentIssue([FromBody] PaymentIssueMarkDto body, CancellationToken cancellationToken) =>
+			Marked(await mIssues.MarkAsync(CompanyId, UserId, body, false, cancellationToken));
+
+		private IActionResult Marked(bool done) => done ? NoContent() : Fail(StatusCodes.Status409Conflict, "IssueChanged", "This issue changed in the meantime. Read it again.");
 
 		private readonly IBillingDashboardService mDashboard;
 		private readonly IPaymentIssuesService mIssues;
