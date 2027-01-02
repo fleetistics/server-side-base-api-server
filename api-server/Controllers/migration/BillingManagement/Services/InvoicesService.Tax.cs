@@ -61,7 +61,10 @@ namespace api_server.BillingManagement
 				var isNew = request.Action == SalesTaxAction.Settings;
 				// Without a row there is nothing to change: the draft keeps the one rate, or the tax its customer signed.
 				if (config == null || (isNew ? row != null || !await CanUseTaxSettingsAsync(doc, cancellationToken) : row == null)) { failure = InvoiceOutcome.InvoiceChanged; return; }
-				row ??= InvoiceTaxes.NewRow();
+				// A customer signed an order that did not mention sales tax: the draft says so.
+				var silent = isNew && doc.SourceOrderId is { } orderId
+					&& !await mRepository.GetQueryable<BillingDocument>(o => o.Id == orderId && o.SellerCompanyId == companyId && o.TaxLater).AnyAsync(cancellationToken);
+				row ??= InvoiceTaxes.NewRow(silent);
 
 				switch (request.Action)
 				{

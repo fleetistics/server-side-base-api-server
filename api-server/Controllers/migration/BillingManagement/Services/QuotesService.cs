@@ -55,7 +55,7 @@ namespace api_server.BillingManagement
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var started = await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken);
 			if (started) rate = 0m;
-			return new QuoteSettingsDto { TaxLater = started, TaxRate = rate, TaxRateIsSet = isSet, Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone };
+			return new QuoteSettingsDto { TaxLater = started, TaxRate = rate, TaxRateIsSet = isSet || started, Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone };
 		}
 
 		public async Task<List<QuoteListItemDto>> ListAsync(int companyId, CancellationToken cancellationToken)

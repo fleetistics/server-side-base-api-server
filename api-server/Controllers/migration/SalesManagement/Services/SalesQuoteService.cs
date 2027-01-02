@@ -216,11 +216,15 @@ namespace api_server.SalesManagement
 			if (started) rate = 0m;
 			var dto = new SalesQuoteSettingsDto
 			{
-				TaxLater = started, Today = await TodayAsync(companyId, cancellationToken), TaxRate = rate, IsTaxRateSet = isSet, Contacts = [], Owners = [], Opportunities = [],
+				TaxLater = started, Today = await TodayAsync(companyId, cancellationToken), TaxRate = rate, IsTaxRateSet = isSet || started, Contacts = [], Owners = [], Opportunities = [],
 			};
 			if (SalesAccess.IsClosed(companyId) || customerId is not int customer || !await SeesCustomerAsync(companyId, userId, customer, cancellationToken)) return dto;
 			dto.IsExempt = await IsExemptAsync(companyId, customer, cancellationToken);
-			if (dto.IsExempt) dto.TaxRate = 0m;
+			if (dto.IsExempt)
+			{
+				dto.TaxRate = 0m;
+				dto.TaxLater = false;
+			}
 			var contacts = await ContactIds(companyId, userId, customer).Distinct().ToListAsync(cancellationToken);
 			var owners = await OwnerIdsAsync(companyId, customer, cancellationToken);
 			var names = await JobContacts.NamesAsync(repository, contacts.Concat(owners), cancellationToken);

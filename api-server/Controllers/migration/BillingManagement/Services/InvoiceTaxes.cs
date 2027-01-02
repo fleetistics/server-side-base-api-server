@@ -155,7 +155,7 @@ namespace api_server.BillingManagement
 			BillingTaxLocalRate? Hit(string? text) => SalesTaxRules.PlaceKey(text) is { Length: > 0 } key ? places.FirstOrDefault(p => p.PlaceKey == key) : null;
 			if (SalesTaxRules.PlaceKey(row.ChosenPlace) == SalesTaxRules.NoPlace) return;
 			// A chosen place wins, then the ZIP code, then the city. An address read for another state says nothing about places of the chosen one.
-			var sameState = row.ChosenState == null || address.State == row.ChosenState;
+			var sameState = row.ChosenState == null || address.State == null || address.State == row.ChosenState;
 			var found = row.ChosenPlace != null ? Hit(row.ChosenPlace) : sameState ? Hit(address.Zip is { Length: >= 5 } zip ? zip[..5] : address.Zip) ?? Hit(address.City) : null;
 			if (found == null) { row.IsLocalMissing = true; return; }
 			row.Place = found.Place;

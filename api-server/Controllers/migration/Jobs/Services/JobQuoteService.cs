@@ -187,7 +187,7 @@ namespace api_server.Jobs
 				&& (await JobContacts.FindAsync(repository, companyId, userId, contact, cancellationToken))?.CompanyId is int buyer
 				&& await IsExemptAsync(companyId, buyer, cancellationToken);
 			var started = await InvoiceTaxes.StartedAsync(repository, companyId, cancellationToken);
-			return new JobQuoteSettingsDto { TaxLater = started && !exempt, TaxRate = exempt || started ? 0m : rate, IsTaxRateSet = isSet, IsExempt = exempt, Today = await TodayAsync(companyId, cancellationToken) };
+			return new JobQuoteSettingsDto { TaxLater = started && !exempt, TaxRate = exempt || started ? 0m : rate, IsTaxRateSet = isSet || started, IsExempt = exempt, Today = await TodayAsync(companyId, cancellationToken) };
 		}
 
 		public async Task<List<JobQuoteJobDto>> JobsAsync(int companyId, int userId, int contactUserId, CancellationToken cancellationToken)
