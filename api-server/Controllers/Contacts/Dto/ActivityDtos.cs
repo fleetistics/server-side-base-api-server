@@ -81,6 +81,8 @@ namespace api_server.Controllers.Contacts.Dto
 		public int DurationMinutes { get; set; } = 30;
 		/// <summary>Create only. True: it already happened, so it is saved as Completed. False: it is Scheduled.</summary>
 		public bool Log { get; set; }
+		/// <summary>Create with <see cref="Log"/> only, Unix seconds: when it was done. Not sent: at <see cref="StartAt"/>. With it, <see cref="StartAt"/> is when it was due.</summary>
+		public DateTime? CompletedAt { get; set; }
 		/// <summary>Create only, Scheduled only: makes the series of occurrences. Not sent on an edit (the rule cannot change).</summary>
 		public ActivityRecurrenceDto? Recurrence { get; set; }
 		/// <summary>Create only: only the caller sees it. It is also private when its company or contact is.</summary>
