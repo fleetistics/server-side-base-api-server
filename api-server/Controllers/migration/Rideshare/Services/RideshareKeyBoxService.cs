@@ -4,6 +4,7 @@ using api_server.Controllers.Menu.Services;
 using api_server.FleetManagement;
 using api_server.Jobs;
 using api_server.RoleGuards;
+using db_model.Assets;
 using db_model.Companies;
 using db_model.Rideshare;
 using db_model.UserManagement;
@@ -110,8 +111,6 @@ namespace api_server.Rideshare
 			{
 				if (!await CanManageAsync(companyId, userId, cancellationToken)) return Forbidden<bool>();
 				var target = request.CompanyAssetId;
-				if (target != null && !await RideshareCommon.Assets(repository, companyId).AnyAsync(a => a.Id == target, cancellationToken))
-					return new(Status: StatusCodes.Status404NotFound, Code: "AssetNotFound", Detail: "There is no such asset.");
 				RideshareKeyBox? box = null;
 				if (id != null)
 				{
@@ -119,6 +118,10 @@ namespace api_server.Rideshare
 					if (box == null) return NotFound<bool>();
 					if (WorkOrderRules.Version(box.LatestUpdate) != request.Version) return Changed<bool>("Someone else changed this key box.");
 				}
+				// A box does not newly go onto a sold asset; one that is already there can still be edited.
+				var stays = box != null && box.CompanyAssetId == target;
+				if (target != null && !await RideshareCommon.Assets(repository, companyId).AnyAsync(a => a.Id == target && (stays || a.StatusId != AssetStatus.Sold), cancellationToken))
+					return new(Status: StatusCodes.Status404NotFound, Code: "AssetNotFound", Detail: "There is no such asset.");
 				var key = serial.ToUpperInvariant();
 				if (await Boxes(companyId).AnyAsync(b => b.SerialKey == key && b.Id != (id ?? 0), cancellationToken))
 					return new(Status: StatusCodes.Status409Conflict, Code: "SerialTaken", Detail: "A key box with this serial number exists already.");
