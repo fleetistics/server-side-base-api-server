@@ -15,16 +15,19 @@ namespace api_server.Roadside
 	public interface IRoadsideFilesService
 	{
 		Task<RoadsideFileResult> AddAsync(int companyId, int userId, int eventId, Stream body, long? length, string? name, CancellationToken cancellationToken);
-		Task<RoadsideFileResult> OpenAsync(int companyId, int eventId, int fileId, CancellationToken cancellationToken);
+		Task<RoadsideFileResult> OpenAsync(int companyId, int userId, int eventId, int fileId, CancellationToken cancellationToken);
 	}
 
 	public sealed class RoadsideFilesService : IRoadsideFilesService
 	{
-		public RoadsideFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, ILogger<RoadsideFilesService> logger)
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
+
+		public RoadsideFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, api_server.OrgAccess.IOrgAccessService access, TimeProvider time, ILogger<RoadsideFilesService> logger)
 		{
 			mRepository = repository;
 			mStore = store;
 			mProcessor = processor;
+			mAccess = access;
 			mTime = time;
 			mLogger = logger;
 		}
@@ -32,7 +35,7 @@ namespace api_server.Roadside
 		public async Task<RoadsideFileResult> AddAsync(int companyId, int userId, int eventId, Stream body, long? length, string? name, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(IncidentFileOutcome.FileStorageUnavailable);
-			if (!await EventExistsAsync(companyId, eventId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
+			if (!await EventExistsAsync(companyId, userId, eventId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
 			// Asked here before anything is read, and again under the lock, which decides.
 			if (await CountAsync(eventId, cancellationToken) >= IncidentLimits.Files) return new(IncidentFileOutcome.TooManyFiles);
 			if (length is <= 0 or > IncidentLimits.VideoBytes) return new(IncidentFileOutcome.FileRejected);
@@ -141,10 +144,10 @@ namespace api_server.Roadside
 			}
 		}
 
-		public async Task<RoadsideFileResult> OpenAsync(int companyId, int eventId, int fileId, CancellationToken cancellationToken)
+		public async Task<RoadsideFileResult> OpenAsync(int companyId, int userId, int eventId, int fileId, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(IncidentFileOutcome.FileStorageUnavailable);
-			if (!await EventExistsAsync(companyId, eventId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
+			if (!await EventExistsAsync(companyId, userId, eventId, cancellationToken)) return new(IncidentFileOutcome.IncidentNotFound);
 			var file = await mRepository.GetQueryable<RoadsideEventFile>(f => f.Id == fileId && f.EventId == eventId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (file == null) return new(IncidentFileOutcome.FileNotFound);
 			var stream = mStore.OpenRead(file.FileName);
@@ -179,8 +182,13 @@ namespace api_server.Roadside
 			}
 		}
 
-		private Task<bool> EventExistsAsync(int companyId, int eventId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<RoadsideEvent>(i => i.Id == eventId && i.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+		/// <summary>False also for an event outside the caller's level (the caller's own as driver stay).</summary>
+		private async Task<bool> EventExistsAsync(int companyId, int userId, int eventId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await mAccess.Records(reach, mRepository.GetQueryable<RoadsideEvent>(i => i.Id == eventId && i.CompanyId == companyId), e => (int?)e.CompanyAssetId, ownerId: e => e.DriverUserId)
+				.AsNoTracking().AnyAsync(cancellationToken);
+		}
 
 		private Task<int> CountAsync(int eventId, CancellationToken cancellationToken) =>
 			mRepository.GetQueryable<RoadsideEventFile>(f => f.EventId == eventId).AsNoTracking().CountAsync(cancellationToken);

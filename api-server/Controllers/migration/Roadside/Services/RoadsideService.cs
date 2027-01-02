@@ -25,8 +25,8 @@ namespace api_server.Roadside
 
 	public interface IRoadsideService
 	{
-		Task<RoadsideBoardDto> BoardAsync(int companyId, CancellationToken cancellationToken);
-		Task<RoadsideResult> GetAsync(int companyId, int id, CancellationToken cancellationToken);
+		Task<RoadsideBoardDto> BoardAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<RoadsideResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 		Task<RoadsideResult> CreateAsync(int companyId, int userId, RoadsideEventCreateDto request, CancellationToken cancellationToken);
 		Task<RoadsideResult> AcknowledgeAsync(int companyId, int userId, int id, RoadsideStepDto request, CancellationToken cancellationToken);
 		Task<RoadsideResult> DispatchAsync(int companyId, int userId, int id, RoadsideDispatchDto request, CancellationToken cancellationToken);
@@ -36,7 +36,7 @@ namespace api_server.Roadside
 		Task<RoadsidePositionDto?> PositionAsync(int userId, int companyId, int assetId, CancellationToken cancellationToken);
 	}
 
-	public sealed class RoadsideService(IRepository repository, ICompanySettingsService settings, IWorkOrdersService workOrders, TimeProvider time) : IRoadsideService
+	public sealed class RoadsideService(IRepository repository, ICompanySettingsService settings, IWorkOrdersService workOrders, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IRoadsideService
 	{
 		/// <summary>First key of pg_advisory_xact_lock(key1, key2): the numbering of roadside events. The second key is the company id.</summary>
 		private const int LockClass = 0x52445349; // "RDSI"
@@ -50,14 +50,19 @@ namespace api_server.Roadside
 
 		private IQueryable<RoadsideEvent> Events(int companyId) => repository.GetQueryable<RoadsideEvent>(e => e.CompanyId == companyId).AsNoTracking();
 
-		public async Task<RoadsideBoardDto> BoardAsync(int companyId, CancellationToken cancellationToken)
+		/// <summary>The events of the vehicles the caller sees, and those where the caller is the driver.</summary>
+		private IQueryable<RoadsideEvent> Seen(api_server.OrgAccess.OrgReach reach) =>
+			access.Records(reach, Events(reach.CompanyId), e => (int?)e.CompanyAssetId, ownerId: e => e.DriverUserId);
+
+		public async Task<RoadsideBoardDto> BoardAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
-			var open = await Events(companyId).Where(e => e.StatusId <= RoadsideStatus.Dispatched).OrderByDescending(e => e.CreationDate).ThenByDescending(e => e.Id)
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var open = await Seen(reach).Where(e => e.StatusId <= RoadsideStatus.Dispatched).OrderByDescending(e => e.CreationDate).ThenByDescending(e => e.Id)
 				.ToListAsync(cancellationToken);
 			var zone = await ZoneAsync(companyId, cancellationToken);
 			var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
 			var from = today.AddDays(-29);
-			var recent = await Events(companyId).Started(from, today, zone).Counted()
+			var recent = await Seen(reach).Started(from, today, zone).Counted()
 				.Select(e => new { e.CreationDate, e.AcknowledgedDate }).ToListAsync(cancellationToken);
 			var responses = recent.Where(e => e.AcknowledgedDate != null).Select(e => (e.AcknowledgedDate!.Value - e.CreationDate).TotalMinutes).ToList();
 			return new RoadsideBoardDto
@@ -105,9 +110,10 @@ namespace api_server.Roadside
 			}).ToList();
 		}
 
-		public async Task<RoadsideResult> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<RoadsideResult> GetAsync(int companyId, int userId, int id, CancellationToken cancellationToken)
 		{
-			var row = await Events(companyId).Where(e => e.Id == id).ToListAsync(cancellationToken);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var row = await Seen(reach).Where(e => e.Id == id).ToListAsync(cancellationToken);
 			if (row.Count == 0) return new(RoadsideOutcome.EventNotFound);
 			var dto = (await DtosAsync(companyId, row, cancellationToken))[0];
 			dto.Files = await repository.GetQueryable<RoadsideEventFile>(f => f.EventId == id).AsNoTracking().OrderBy(f => f.Id)
@@ -130,7 +136,7 @@ namespace api_server.Roadside
 			var errors = new Dictionary<string, string[]>();
 			var location = Text(request.Location);
 			if (request.AssetId is not int assetId) errors["AssetId"] = ["Choose an asset."];
-			else if (!await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId && a.StatusId != AssetStatus.Sold).AnyAsync(cancellationToken))
+			else if (!await access.Vehicles(await access.ReachAsync(companyId, userId, cancellationToken), repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId && a.StatusId != AssetStatus.Sold)).AnyAsync(cancellationToken))
 				errors["AssetId"] = ["That asset is not available."];
 			if (request.TypeId is not short type || !RoadsideType.IsKnown(type)) errors["TypeId"] = ["Choose a type."];
 			if (location == null) errors["Location"] = ["Enter the location."];
@@ -141,7 +147,8 @@ namespace api_server.Roadside
 			Length(errors, "MileMarker", request.MileMarker, RoadsideLimits.MileMarker);
 			Length(errors, "CustomerJob", request.CustomerJob, RoadsideLimits.CustomerJob);
 			Length(errors, "Notes", request.Notes, RoadsideLimits.Notes);
-			if (request.DriverUserId is int driver && !(await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).Any(m => m.UserId == driver))
+			if (request.DriverUserId is int driver && (!(await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).Any(m => m.UserId == driver)
+				|| !await access.SeesPersonAsync(await access.ReachAsync(companyId, userId, cancellationToken), driver, cancellationToken)))
 				errors["DriverUserId"] = ["Choose a member of your company."];
 			if (errors.Count > 0) return new(RoadsideOutcome.Invalid, Errors: errors);
 
@@ -177,14 +184,14 @@ namespace api_server.Roadside
 				var open = await OpenOfAsync(companyId, request.AssetId!.Value, cancellationToken);
 				return new(RoadsideOutcome.OpenEventExists, OpenId: open?.Id, OpenNumber: open?.Number);
 			}
-			return result.Outcome == RoadsideOutcome.Done ? await GetAsync(companyId, result.Event!.Id, cancellationToken) : result;
+			return result.Outcome == RoadsideOutcome.Done ? await GetAsync(companyId, userId, result.Event!.Id, cancellationToken) : result;
 		}
 
 		/// <summary>
 		/// One step of an event: the row is locked, then status and version are checked and <paramref name="apply"/> changes it. Nothing is saved unless
 		/// the step is Done.
 		/// </summary>
-		private async Task<RoadsideResult> StepAsync(int companyId, int id, string? version, Func<short, bool> from, Func<RoadsideEvent, Task<RoadsideResult?>> apply,
+		private async Task<RoadsideResult> StepAsync(int companyId, int userId, int id, string? version, Func<short, bool> from, Func<RoadsideEvent, Task<RoadsideResult?>> apply,
 			CancellationToken cancellationToken)
 		{
 			RoadsideResult result;
@@ -195,7 +202,8 @@ namespace api_server.Roadside
 					var locked = await repository.DbContext.Database.SqlQuery<int>($"""
 						SELECT "Id" AS "Value" FROM roadside_event WHERE "Id" = {id} AND "CompanyId" = {companyId} FOR UPDATE
 						""").ToListAsync(cancellationToken);
-					if (locked.Count == 0) return (new(RoadsideOutcome.EventNotFound), false);
+					var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+					if (locked.Count == 0 || !await Seen(reach).AnyAsync(e => e.Id == id, cancellationToken)) return (new(RoadsideOutcome.EventNotFound), false);
 					var row = await repository.GetQueryable<RoadsideEvent>(e => e.Id == id && e.CompanyId == companyId).AsTracking().SingleAsync(cancellationToken);
 					if (!from(row.StatusId) || WorkOrderRules.Version(row.LatestUpdate) != version?.Trim()) return (new(RoadsideOutcome.EventChanged), false);
 					if (await apply(row) is { } refused) return (refused, false);
@@ -208,11 +216,11 @@ namespace api_server.Roadside
 				result = new(RoadsideOutcome.EventChanged);
 			}
 			repository.DbContext.ChangeTracker.Clear();
-			return result.Outcome == RoadsideOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : result;
+			return result.Outcome == RoadsideOutcome.Done ? await GetAsync(companyId, userId, id, cancellationToken) : result;
 		}
 
 		public Task<RoadsideResult> AcknowledgeAsync(int companyId, int userId, int id, RoadsideStepDto request, CancellationToken cancellationToken) =>
-			StepAsync(companyId, id, request.Version, status => status == RoadsideStatus.Active, row =>
+			StepAsync(companyId, userId, id, request.Version, status => status == RoadsideStatus.Active, row =>
 			{
 				row.StatusId = RoadsideStatus.Acknowledged;
 				row.AcknowledgedDate = Now();
@@ -238,14 +246,14 @@ namespace api_server.Roadside
 					// A time the clocks skip is read as the one an hour later.
 					if (zone.IsInvalidTime(local)) local = local.AddHours(1);
 					expected = TimeZoneInfo.ConvertTimeToUtc(local, zone);
-					var started = await Events(companyId).Where(e => e.Id == id).Select(e => (DateTime?)e.CreationDate).SingleOrDefaultAsync(cancellationToken);
+					var started = await Seen(await access.ReachAsync(companyId, userId, cancellationToken)).Where(e => e.Id == id).Select(e => (DateTime?)e.CreationDate).SingleOrDefaultAsync(cancellationToken);
 					// To the minute, as it is typed.
 					if (started is { } start && expected < start.AddTicks(-(start.Ticks % TimeSpan.TicksPerMinute))) errors["ExpectedDate"] = ["The arrival cannot be before the start."];
 				}
 			}
 			if (errors.Count > 0) return new(RoadsideOutcome.Invalid, Errors: errors);
 
-			return await StepAsync(companyId, id, request.Version, status => status is RoadsideStatus.Active or RoadsideStatus.Acknowledged, async row =>
+			return await StepAsync(companyId, userId, id, request.Version, status => status is RoadsideStatus.Active or RoadsideStatus.Acknowledged, async row =>
 			{
 				if (request.CreateWorkOrder)
 				{
@@ -278,7 +286,7 @@ namespace api_server.Roadside
 			Length(errors, "Outcome", request.Outcome, RoadsideLimits.Outcome);
 			if (errors.Count > 0) return new(RoadsideOutcome.Invalid, Errors: errors);
 
-			return await StepAsync(companyId, id, request.Version, RoadsideStatus.IsOpen, row =>
+			return await StepAsync(companyId, userId, id, request.Version, RoadsideStatus.IsOpen, row =>
 			{
 				row.StatusId = RoadsideStatus.Resolved;
 				row.Cost = request.Cost;
@@ -298,7 +306,7 @@ namespace api_server.Roadside
 			Length(errors, "Reason", request.Reason, RoadsideLimits.Reason);
 			if (errors.Count > 0) return new(RoadsideOutcome.Invalid, Errors: errors);
 
-			return await StepAsync(companyId, id, request.Version, RoadsideStatus.IsOpen, row =>
+			return await StepAsync(companyId, userId, id, request.Version, RoadsideStatus.IsOpen, row =>
 			{
 				// A linked maintenance order stays as it is.
 				row.StatusId = RoadsideStatus.Cancelled;
@@ -312,7 +320,7 @@ namespace api_server.Roadside
 		public async Task<RoadsidePositionDto?> PositionAsync(int userId, int companyId, int assetId, CancellationToken cancellationToken)
 		{
 			if (await CompanyMapDeviceSetReader.CheckAccessAsync(repository, userId, companyId, cancellationToken) != CompanyMapAccess.Allowed) return null;
-			var device = await repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId).AsNoTracking().Select(a => a.GpsDeviceId).SingleOrDefaultAsync(cancellationToken);
+			var device = await access.Vehicles(await access.ReachAsync(companyId, userId, cancellationToken), repository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.Id == assetId)).AsNoTracking().Select(a => a.GpsDeviceId).SingleOrDefaultAsync(cancellationToken);
 			if (device is not int deviceId) return null;
 			var members = await CompanyMapDeviceSetReader.ReadMemberIdsAsync(repository, companyId, cancellationToken);
 			var set = await CompanyMapDeviceSetReader.ReadAsync(repository, companyId, members, cancellationToken);
