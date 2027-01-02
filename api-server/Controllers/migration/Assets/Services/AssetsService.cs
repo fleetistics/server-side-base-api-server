@@ -199,12 +199,12 @@ namespace api_server.Assets
 			{
 				var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
 				// 400s in form order (device, branch, driver), then the 409s.
-				if (request.GpsDeviceId is { } deviceId && !await DeviceUsableAsync(companyId, deviceId, cancellationToken)) { outcome = AssetOutcome.GpsDeviceNotFound; return false; }
+				if (request.GpsDeviceId is { } deviceId && !await DeviceUsableAsync(reach, deviceId, cancellationToken)) { outcome = AssetOutcome.GpsDeviceNotFound; return false; }
 				// A limited person cannot place an asset outside their level, and one without a unit is outside it.
 				if (!reach.IsAll && !reach.SeesUnit(request.OrgUnitId)) { outcome = AssetOutcome.OrgUnitNotFound; message = request.OrgUnitId == null ? OutsideUnit : null; return false; }
 				if (request.OrgUnitId is { } unitId && BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, unitId, true, cancellationToken)) is { } branchProblem) { outcome = branchProblem; return false; }
 				if (request.DriverUserId is { } driverId && !(await IsActiveMemberAsync(companyId, driverId, cancellationToken) && await mAccess.SeesPersonAsync(reach, driverId, cancellationToken))) { outcome = AssetOutcome.UserNotMember; return false; }
-				if (request.FleetGroupId is { } groupId && !await GroupExistsAsync(companyId, groupId, cancellationToken)) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
+				if (request.FleetGroupId is { } groupId && !await GroupExistsAsync(reach, groupId, cancellationToken)) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
 				// A new asset has no warranty rows: any id is unknown.
 				if (request.Warranties is { } wanted && await mWarranties.CheckAsync(null, wanted, true, cancellationToken) is { } badIndex) { outcome = AssetOutcome.WarrantyNotFound; badField = $"Warranties[{badIndex}].Id"; return false; }
 				if (await mRepository.GetQueryable<CompanyAsset>(a => a.CompanyId == companyId && a.AssetCode == code).AsNoTracking().AnyAsync(cancellationToken)) { outcome = AssetOutcome.CodeTaken; return false; }
@@ -244,11 +244,11 @@ namespace api_server.Assets
 				var newCode = request.AssetCode.IsSet ? AssetRules.NormalizeCode(request.AssetCode.Value) : asset.AssetCode;
 
 				// The rules apply to a new or changed value; an unchanged one may stay as it is (a device that was archived since, an inactive branch, a driver who left).
-				if (newDevice != null && newDevice != asset.GpsDeviceId && !await DeviceUsableAsync(companyId, newDevice.Value, cancellationToken)) { outcome = AssetOutcome.GpsDeviceNotFound; return false; }
+				if (newDevice != null && newDevice != asset.GpsDeviceId && !await DeviceUsableAsync(reach, newDevice.Value, cancellationToken)) { outcome = AssetOutcome.GpsDeviceNotFound; return false; }
 				if (!reach.IsAll && newUnit != asset.OrgUnitId && !reach.SeesUnit(newUnit)) { outcome = AssetOutcome.OrgUnitNotFound; message = newUnit == null ? OutsideUnit : null; return false; }
 				if (newUnit != null && newUnit != asset.OrgUnitId && BranchOutcome(await mOrgAssets.CheckBranchAsync(companyId, newUnit.Value, true, cancellationToken)) is { } branchProblem) { outcome = branchProblem; return false; }
 				if (newDriver != null && newDriver != asset.DriverUserId && !(await IsActiveMemberAsync(companyId, newDriver.Value, cancellationToken) && await mAccess.SeesPersonAsync(reach, newDriver.Value, cancellationToken))) { outcome = AssetOutcome.UserNotMember; return false; }
-				if (request.FleetGroupId.IsSet && request.FleetGroupId.Value is { } groupId && !await GroupExistsAsync(companyId, groupId, cancellationToken)) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
+				if (request.FleetGroupId.IsSet && request.FleetGroupId.Value is { } groupId && !await GroupExistsAsync(reach, groupId, cancellationToken)) { outcome = AssetOutcome.FleetGroupNotFound; return false; }
 				// 400: a warranty id that is not one of this asset's rows (loads the stored rows; nothing is changed yet).
 				if (request.Warranties.IsSet && request.Warranties.Value is { } wantedWarranties && await mWarranties.CheckAsync(asset, wantedWarranties, false, cancellationToken) is { } badIndex) { outcome = AssetOutcome.WarrantyNotFound; badField = $"Warranties[{badIndex}].Id"; return false; }
 				// 409s: an asset on loan keeps its branch until the loan is returned (clearing the branch is a change too).
@@ -292,8 +292,8 @@ namespace api_server.Assets
 			return asset;
 		}
 
-		private Task<bool> GroupExistsAsync(int companyId, int groupId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<FleetGroup>(g => g.Id == groupId && g.CompanyId == companyId).AsNoTracking().AnyAsync(cancellationToken);
+		private Task<bool> GroupExistsAsync(OrgReach reach, int groupId, CancellationToken cancellationToken) =>
+			mAccess.Groups(reach, mRepository.GetQueryable<FleetGroup>(g => g.Id == groupId && g.CompanyId == reach.CompanyId)).AsNoTracking().AnyAsync(cancellationToken);
 
 		/// <summary>An existing row whose name matches (case-insensitively) is kept as it is, so a case-only change is a no-op; the others are removed or added.</summary>
 		private void ReplaceAccessories(CompanyAsset asset, List<string> wanted)
@@ -346,10 +346,17 @@ namespace api_server.Assets
 			_ => throw new InvalidOperationException($"Unhandled branch check {check}"),
 		};
 
-		/// <summary>A device of the company in the set the fleet list shows (Active, MobileLogOutInactive), so the picker never offers one the server refuses.</summary>
-		private Task<bool> DeviceUsableAsync(int companyId, int deviceId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<GpsDevice>(d => d.Id == deviceId && d.CompanyId == companyId && (d.StatusId == GpsDeviceStatus.Active || d.StatusId == GpsDeviceStatus.MobileLogOutInactive))
-				.AsNoTracking().AnyAsync(cancellationToken);
+		/// <summary>A device of the company in the set the fleet list shows (Active, MobileLogOutInactive), so the picker never offers one the server refuses; for a limited person only one a vehicle of their level holds.</summary>
+		private Task<bool> DeviceUsableAsync(OrgReach reach, int deviceId, CancellationToken cancellationToken)
+		{
+			var devices = mRepository.GetQueryable<GpsDevice>(d => d.Id == deviceId && d.CompanyId == reach.CompanyId && (d.StatusId == GpsDeviceStatus.Active || d.StatusId == GpsDeviceStatus.MobileLogOutInactive));
+			if (!reach.IsAll)
+			{
+				var seen = mAccess.DeviceIds(reach);
+				devices = devices.Where(d => seen.Contains(d.Id));
+			}
+			return devices.AsNoTracking().AnyAsync(cancellationToken);
+		}
 
 		/// <summary>The step 6 member rule (OrgAssignmentsService.Members): User2Company of this company Active or WithOtherCompany, and the user Active. Written out because it must run in SQL.</summary>
 		private Task<bool> IsActiveMemberAsync(int companyId, int userId, CancellationToken cancellationToken) =>
