@@ -46,6 +46,9 @@ namespace api_server.CompanySettings
 						? CompanySettingCheck.Valid(owner.ToString(CultureInfo.InvariantCulture))
 						: CompanySettingCheck.Invalid("Choose a member of your company."),
 					CompanySettingNames.ServiceArea => ServiceArea(root),
+					CompanySettingNames.DefaultVisitMinutes => root.ValueKind == JsonValueKind.Number && root.TryGetInt32(out var minutes) && minutes is 30 or 60 or 120
+						? CompanySettingCheck.Valid(minutes.ToString(CultureInfo.InvariantCulture))
+						: CompanySettingCheck.Invalid("Choose 30 minutes, 1 hour or 2 hours."),
 					_ => CompanySettingCheck.Invalid("That setting does not exist."),
 				};
 			}

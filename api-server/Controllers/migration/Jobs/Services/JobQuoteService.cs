@@ -629,11 +629,12 @@ namespace api_server.Jobs
 				Title = info.Title, ContactUserId = contactId, ContactName = JobText.Cut(name, JobLimits.Name)!, ContactCompanyId = doc.BuyerCompanyId, CompanyName = JobText.Cut(company, JobLimits.Name),
 				SiteLabel = JobText.Cut(site?.Label, JobLimits.SiteLabel), Street = JobText.Cut(site?.Street, JobLimits.Street), City = JobText.Cut(site?.City, JobLimits.City),
 				State = JobText.Cut(site?.State, JobLimits.State), Zip = JobText.Cut(site?.Zip, JobLimits.Zip), Item = info.Item, Scope = doc.CustomerNote,
-				DurationMinutes = JobLimits.DefaultMinutes, Total = total, RequestId = linkRequest ? request!.Id : null, CreatedByUserId = userId, CreationDate = Now,
+				DurationMinutes = await JobDefaults.VisitMinutesAsync(repository, companyId, cancellationToken), Total = total, RequestId = linkRequest ? request!.Id : null, CreatedByUserId = userId, CreationDate = Now,
 			};
 			repository.Create(job);
 			await repository.SaveAsync(cancellationToken);
 			AddJobLines(job.Id, lines);
+			await JobChecklists.AddEveryVisitAsync(repository, companyId, job.Id, userId, Now, cancellationToken);
 			repository.Create(new JobEvent { JobId = job.Id, TypeId = JobEventType.Created, ToStepId = job.StepId, UserId = userId, Date = Now, Note = $"From quote {doc.Number}" });
 			return job;
 		}

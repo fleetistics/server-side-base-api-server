@@ -370,10 +370,11 @@ namespace api_server.Jobs
 					SiteLabel = record.SiteLabel, Street = record.Street, City = record.City, State = record.State, Zip = record.Zip, Item = record.Item,
 					Scope = JobText.Cut(JobText.Clean(scope), JobLimits.Scope), AssigneeUserId = assignee,
 					PlannedDate = kind == JobKind.CompanyTask ? request.PlannedDate : null, PlannedTime = kind == JobKind.CompanyTask ? request.PlannedTime : null,
-					DurationMinutes = JobLimits.DefaultMinutes, RequestId = id, CreatedByUserId = userId, CreationDate = now,
+					DurationMinutes = await JobDefaults.VisitMinutesAsync(repository, companyId, cancellationToken), RequestId = id, CreatedByUserId = userId, CreationDate = now,
 				};
 				repository.Create(job);
 				await repository.SaveAsync(cancellationToken);
+				if (kind == JobKind.Customer) await JobChecklists.AddEveryVisitAsync(repository, companyId, job.Id, userId, now, cancellationToken);
 				repository.Create(new JobEvent { JobId = job.Id, TypeId = JobEventType.Created, ToStepId = job.StepId, UserId = userId, Date = now, Note = $"From request RQ-{record.Number}" });
 				record.Version++;
 				Record(id, JobRequestEventType.Converted, userId, $"JOB-{job.Number}");

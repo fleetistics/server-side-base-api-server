@@ -26,7 +26,10 @@ namespace api_server.CompanySettings
 		/// <summary>{ Base, Radius }: where the company works from and how many miles around; printed on quotes.</summary>
 		public const string ServiceArea = "serviceArea";
 
-		public static readonly IReadOnlyList<string> All = [Units, TimeZone, DateFormat, BusinessHours, TaxRate, ExpenseApprovalRequired, ExpenseMileageRate, SupportEmail, AccountOwner, ServiceArea];
+		/// <summary>Minutes a new customer job is planned for: 30, 60 or 120.</summary>
+		public const string DefaultVisitMinutes = "defaultVisitMinutes";
+
+		public static readonly IReadOnlyList<string> All = [Units, TimeZone, DateFormat, BusinessHours, TaxRate, ExpenseApprovalRequired, ExpenseMileageRate, SupportEmail, AccountOwner, ServiceArea, DefaultVisitMinutes];
 
 		public static bool IsKnown(string name) => All.Contains(name, StringComparer.Ordinal);
 	}
