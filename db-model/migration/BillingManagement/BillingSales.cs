@@ -112,6 +112,8 @@ namespace db_model.BillingManagement
 		public DateOnly? BillingStartDate { get; set; }
 		/// <summary>False while days between the start and the first billed month are not billed.</summary>
 		public bool FirstDaysBilled { get; set; }
+		/// <summary>Units of a plan line taken off by returns before its charge was billed.</summary>
+		public int ReturnedUnits { get; set; }
 		public int UpdatedByUserId { get; set; }
 		public DateTime LatestUpdate { get; set; }
 	}

@@ -185,6 +185,7 @@ namespace api_server.core
 				.AddScoped<api_server.BillingManagement.IOrderSiteService, api_server.BillingManagement.OrderSiteService>()
 				.AddScoped<api_server.BillingManagement.IQuoteRequestService, api_server.BillingManagement.QuoteRequestService>()
 				.AddScoped<api_server.BillingManagement.IShipmentPhotoService, api_server.BillingManagement.ShipmentPhotoService>()
+				.AddScoped<api_server.BillingManagement.IReturnService, api_server.BillingManagement.ReturnService>()
 				.AddScoped<api_server.BillingManagement.ISalesFulfilmentService, api_server.BillingManagement.SalesFulfilmentService>()
 				.AddScoped<api_server.BillingManagement.IQuotesService, api_server.BillingManagement.QuotesService>()
 				.AddScoped<api_server.BillingManagement.IDocumentNumberService, api_server.BillingManagement.DocumentNumberService>()

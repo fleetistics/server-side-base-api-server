@@ -206,8 +206,8 @@ namespace api_server.BillingManagement
 			select new PurchaseAccountPaymentDto
 			{
 				Id = p.Id, Number = p.Number, PaymentDate = p.PaymentDate, Amount = p.Amount, MethodName = m.Name, InvoiceId = d.Id, InvoiceNumber = d.Number, IsVoid = p.IsVoid,
-				IsCredit = p.MethodId == BillingPaymentMethod.AccountCredit, Status = p.IsVoid ? "Void" : p.MethodId == BillingPaymentMethod.AccountCredit ? "Credit" : "Received",
-				HasReceipt = !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit,
+				IsCredit = p.MethodId == BillingPaymentMethod.AccountCredit || p.MethodId == BillingPaymentMethod.Return, Status = p.IsVoid ? "Void" : p.MethodId == BillingPaymentMethod.AccountCredit ? "Credit" : p.MethodId == BillingPaymentMethod.Return ? "Return" : "Received",
+				HasReceipt = !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.MethodId != BillingPaymentMethod.Return,
 			};
 
 		public async Task<PurchaseResult<PurchasePaymentListDto>> GetPaymentsAsync(int companyId, PurchasePaymentsQuery query, CancellationToken cancellationToken)

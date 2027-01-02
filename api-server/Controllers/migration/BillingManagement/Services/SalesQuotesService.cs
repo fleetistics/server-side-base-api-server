@@ -24,6 +24,8 @@ namespace api_server.BillingManagement
 		Task<SalesResult<SalesSentDto>> SendAsync(int companyId, int userId, int id, SalesSendDto request, string? portalUrl, CancellationToken cancellationToken);
 		Task<SalesResult<SalesSentDto>> ReviseAsync(int companyId, int userId, int id, SalesReviseDto request, string? portalUrl, CancellationToken cancellationToken);
 		Task<SalesResult<SalesDetailDto>> WithdrawAsync(int companyId, int userId, int id, SalesReasonDto request, CancellationToken cancellationToken);
+		/// <summary>One more email about a sent quote that is still open, at most one a day.</summary>
+		Task<SalesResult<SalesReminderDto>> RemindAsync(int companyId, int userId, int id, string? portalUrl, CancellationToken cancellationToken);
 	}
 
 	/// <summary>
@@ -71,6 +73,9 @@ namespace api_server.BillingManagement
 							  }).ToListAsync(cancellationToken);
 			var names = await NamesAsync(rows.SelectMany(r => new[] { r.BuyerContactUserId, r.CreatedByUserId }), cancellationToken);
 			var terms = await mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking().OrderBy(t => t.Id).Select(t => new SalesPaymentTermDto { Id = t.Id, Name = t.Name }).ToListAsync(cancellationToken);
+			var quoteIds = rows.Select(r => r.Id).ToList();
+			var reminded = await mRepository.GetQueryable<BillingQuoteReminder>(m => m.SellerCompanyId == companyId && quoteIds.Contains(m.QuoteId)).AsNoTracking()
+				.GroupBy(m => m.QuoteId).Select(g => new { QuoteId = g.Key, At = g.Max(m => m.SentAt) }).ToDictionaryAsync(g => g.QuoteId, g => g.At, cancellationToken);
 			var items = rows.Select(r => new SalesRowDto
 			{
 				Id = r.Id, Number = r.Number, IsSalesQuote = r.IsSales, State = SalesStates.Of(r.StatusId, r.Withdrawn, r.OrderStatus), IsExpired = DocumentRules.IsExpired(r.StatusId, r.ExpiryDate, today),
@@ -78,6 +83,7 @@ namespace api_server.BillingManagement
 				ContactName = names.GetValueOrDefault(r.BuyerContactUserId ?? 0) ?? "", ContactEmail = r.Email, IssueDate = r.IssueDate, ExpiryDate = r.ExpiryDate ?? r.IssueDate,
 				Due = r.Total - r.Credit, RecurringMonthly = r.RecurringMonthly, PaymentTerm = terms.FirstOrDefault(t => t.Id == (r.TermId ?? r.OrderTerm))?.Name,
 				CreatedByName = names.GetValueOrDefault(r.CreatedByUserId) ?? "", OrderId = r.OrderId, OrderNumber = r.OrderNumber,
+				RemindedAt = reminded.TryGetValue(r.Id, out var at) ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
 			}).ToList();
 			var (rate, rateIsSet) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			var sent = items.Where(i => i.State == SalesStates.Sent).ToList();
@@ -379,6 +385,47 @@ namespace api_server.BillingManagement
 			await mRepository.SaveAsync(cancellationToken);
 			return emailed;
 		}
+
+		public async Task<SalesResult<SalesReminderDto>> RemindAsync(int companyId, int userId, int id, string? portalUrl, CancellationToken cancellationToken) =>
+			await RunAsync<SalesReminderDto>(async () =>
+			{
+				// The quote row is locked, so two reminders cannot both find that none went today.
+				var (doc, sales) = await LockAsync(companyId, id, cancellationToken);
+				if (doc == null || sales == null) return SalesResult<SalesReminderDto>.Fail(SalesOutcome.QuoteNotFound);
+				var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
+				var today = CompanyToday.In(zone, mTime.GetUtcNow(), out _);
+				if (doc.StatusId != BillingDocumentStatus.Sent) return SalesResult<SalesReminderDto>.Fail(SalesOutcome.StatusChanged);
+				if (DocumentRules.IsExpired(doc.StatusId, doc.ExpiryDate, today)) return SalesResult<SalesReminderDto>.Fail(SalesOutcome.CannotSend, "The quote has expired.");
+				var last = await mRepository.GetQueryable<BillingQuoteReminder>(m => m.QuoteId == id).MaxAsync(m => (DateTime?)m.SentAt, cancellationToken);
+				if (last is { } sentAt && CompanyToday.DateOf(zone, DateTime.SpecifyKind(sentAt, DateTimeKind.Utc)) == today)
+					return SalesResult<SalesReminderDto>.Fail(SalesOutcome.CannotSend, "A reminder was already sent today.");
+				var contactId = doc.BuyerContactUserId;
+				var address = QuoteRules.Normalize(await mRepository.GetQueryable<User>(u => u.Id == contactId).AsNoTracking().Select(u => u.Email).FirstOrDefaultAsync(cancellationToken));
+				if (address == null) return SalesResult<SalesReminderDto>.Fail(SalesOutcome.CannotSend, "The contact of this quote has no email address.");
+				if (portalUrl == null) return SalesResult<SalesReminderDto>.Fail(SalesOutcome.CannotSend, "The portal address is not set up, so no reminder can be sent.");
+
+				var seller = await mRepository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => c.Name).FirstAsync(cancellationToken);
+				var lines = new List<string> { $"{seller} reminds you of quote {doc.Number}.", "", $"One-time total: {SalesRules.Money(doc.Total - sales.CreditAmount)}" };
+				if (doc.RecurringMonthly > 0) lines.Add($"Monthly: {SalesRules.Money(doc.RecurringMonthly)}");
+				lines.Add($"Valid until: {SalesRules.Day(doc.ExpiryDate!.Value)}");
+				lines.Add("");
+				lines.Add($"Sign in to read and sign it: {portalUrl}/admin/billing/quotes?view=purchased&quote={doc.Id}");
+				var name = (await NamesAsync([contactId], cancellationToken)).GetValueOrDefault(contactId ?? 0);
+				try
+				{
+					mSender.CreateEmail(mRepository, new EmailMessage { To = address, ToName = name, Subject = $"Reminder: quote {doc.Number} from {seller}", Text = string.Join('\n', lines) + "\n" });
+				}
+				// Only the kind is logged: the message may hold the address. Nothing is stored.
+				catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException)
+				{
+					mLogger.LogWarning("No reminder email for quote {DocumentId}: {Error}", doc.Id, e.GetType().Name);
+					return SalesResult<SalesReminderDto>.Fail(SalesOutcome.CannotSend, "The reminder could not be sent.");
+				}
+				var now = mTime.GetUtcNow().UtcDateTime;
+				mRepository.Create(new BillingQuoteReminder { SellerCompanyId = companyId, QuoteId = doc.Id, SentByUserId = userId, SentAt = now, SentTo = address });
+				await mRepository.SaveAsync(cancellationToken);
+				return SalesResult<SalesReminderDto>.Ok(new SalesReminderDto { SentTo = address, SentAt = now });
+			}, cancellationToken);
 
 		private static string EmailText(SalesPricing p, string number, int revisionNo, DateOnly lastDay, string link)
 		{

@@ -1,6 +1,6 @@
 namespace api_server.BillingManagement
 {
-	/// <summary>Figures over all issues, never narrowed by the filters.</summary>
+	/// <summary>Figures over all open issues, never narrowed by the filters. Resolved issues are not counted.</summary>
 	public class PaymentIssuesSummaryDto
 	{
 		public required int OpenIssues { get; set; }

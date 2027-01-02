@@ -84,6 +84,15 @@ namespace api_server.BillingManagement
 		public async Task<IActionResult> WithdrawSalesQuote([FromRoute] int id, [FromBody] SalesReasonDto body, CancellationToken cancellationToken) =>
 			Answer(await quotes.WithdrawAsync(CompanyId, UserId, id, body, cancellationToken));
 
+		/// <summary>Emails the contact of a sent quote once more; at most one a day.</summary>
+		[HttpPost(Route + "/quotes/{id:int}/remind")]
+		[Idempotent]
+		[ProducesResponseType(typeof(SalesReminderDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> RemindSalesQuote([FromRoute] int id, CancellationToken cancellationToken) =>
+			Answer(await quotes.RemindAsync(CompanyId, UserId, id, PortalUrl(), cancellationToken));
+
 		[HttpPut(Route + "/orders/{id:int}/lines/{lineId:int}/ship")]
 		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]

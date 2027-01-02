@@ -95,7 +95,7 @@ namespace api_server.BillingManagement
 		{
 			var (rate, isSet) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
-			var methods = await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id != BillingPaymentMethod.AccountCredit).AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
+			var methods = await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id != BillingPaymentMethod.AccountCredit && m.Id != BillingPaymentMethod.Return).AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
 			var terms = await mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
 			return new InvoiceSettingsDto { Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone, TaxRate = rate, TaxRateIsSet = isSet, PaymentMethods = methods, PaymentTerms = terms };
 		}
@@ -249,7 +249,7 @@ namespace api_server.BillingManagement
 		{
 			var monthStart = DocumentRules.FirstOfMonth(today);
 			var monthEnd = monthStart.AddMonths(1);
-			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
+			var payments = mRepository.GetQueryable<BillingPayment>(p => p.SellerCompanyId == companyId && !p.IsVoid && p.MethodId != BillingPaymentMethod.AccountCredit && p.MethodId != BillingPaymentMethod.Return && p.PaymentDate >= monthStart && p.PaymentDate < monthEnd).AsNoTracking();
 			if (jobsOnly)
 			{
 				var jobInvoices = JobBilling.Invoices(mRepository, companyId).Select(d => d.Id);
