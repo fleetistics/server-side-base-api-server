@@ -109,6 +109,12 @@ namespace api_server.BillingManagement
 			Position = i + 1, ProductId = c.ProductId, Sku = c.Sku, Name = c.Name, Description = SalesBilling.Describe(c), Unit = "month", Quantity = 1m, UnitPrice = c.MonthlyAmount, LineAmount = c.MonthlyAmount, IsRecurring = false,
 		}).ToList();
 
+		private static List<FeeBase> OlderBases(List<BillingRecurringCharge> charges, DateOnly month) =>
+			OlderLines(charges).Select((line, i) => new FeeBase(line, charges[i].Name, charges[i].Quantity, month, false)).ToList();
+
+		private static List<FeeBase> SalesBases(IReadOnlyDictionary<int, BillingRecurringCharge> charges, List<SalesBilling.Line> lines) =>
+			lines.Select(l => new FeeBase(l.Document, charges[l.Item.ChargeId].Name, charges[l.Item.ChargeId].Quantity, l.Item.From, l.Item.IsFirstDays)).ToList();
+
 		private static DocumentRules.DocumentTotals TotalsOf(IEnumerable<BillingDocumentLine> lines, decimal taxRate) =>
 			DocumentRules.Totals(lines.Select(l => new DocumentRules.MoneyLine(l.LineAmount, false, l.Unit)).ToList(), 0m, 0m, taxRate);
 
@@ -205,30 +211,37 @@ namespace api_server.BillingManagement
 
 			var created = 0;
 			var billed = 0;
+			var fees = 0m;
 			// Older plans first.
 			foreach (var buyerId in batch.Where(older.Contains))
 			{
 				var taxRate = books.GetValueOrDefault(buyerId) is { TaxExempt: true } ? 0m : rate;
+				var fee = 0m;
 				var count = await InTransactionAsync(async () =>
 				{
 					// (1) The INV counter row: it serialises this seller's runs. (2) Then the buyer's due, unclaimed charges again: whatever a parallel run committed meanwhile is seen now.
 					var number = await mNumbers.NextAsync(companyId, BillingDocumentType.Invoice, today.Year, cancellationToken);
 					var charges = await OlderDue(companyId, month).Where(c => c.BuyerCompanyId == buyerId).AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
 					if (charges.Count == 0) return null;
-					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), charges, OlderLines(charges), taxRate, Term(buyerId), today, month, now);
+					// The account's fee setting is read here, so a change made before this counts.
+					var setting = (await AccessFeeLines.ReadAsync(mRepository, companyId, [buyerId], cancellationToken)).GetValueOrDefault(buyerId);
+					var withFees = AccessFeeLines.Add(OlderBases(charges, month), setting);
+					fee = withFees.Where(AccessFeeLines.IsFee).Sum(l => l.LineAmount);
+					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), charges, withFees, taxRate, Term(buyerId), today, month, now);
 					await SaveDraftAsync(doc, cancellationToken);
 					var ids = charges.Select(c => c.Id).ToArray();
 					if (!await ClaimAsync(ids, ids.Select(_ => month).ToArray(), doc.Id, cancellationToken)) return null;
 					await SaveCreatedAsync(doc.Id, userId, now, cancellationToken);
 					return ids.Length;
 				}, cancellationToken);
-				if (count is { } n) { created++; billed += n; }
+				if (count is { } n) { created++; billed += n; fees += fee; }
 			}
 
 			// Then sales plans, on an invoice of their own without tax: the signed quote shows none on monthly amounts.
 			var salesBuyers = sales.Select(d => d.BuyerCompanyId).ToHashSet();
 			foreach (var buyerId in batch.Where(salesBuyers.Contains))
 			{
+				var fee = 0m;
 				var count = await InTransactionAsync(async () =>
 				{
 					// (1) The INV counter row. (2) The buyer's charges, locked in Id order: a stop, a void or a fulfilment step waits or is seen. (3) What is due, read again.
@@ -241,7 +254,11 @@ namespace api_server.BillingManagement
 					if (due.Count == 0) return null;
 					var lines = SalesBilling.Lines(charges, due, month);
 					var billedCharges = due.Select(d => d.ChargeId).Distinct().Select(id => charges[id]).ToList();
-					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), billedCharges, lines.Select(l => l.Document).ToList(), 0m, Term(buyerId), today, month, now);
+					var setting = (await AccessFeeLines.ReadAsync(mRepository, companyId, [buyerId], cancellationToken)).GetValueOrDefault(buyerId);
+					// The claims below take the plan lines only.
+					var withFees = AccessFeeLines.Add(SalesBases(charges, lines), setting);
+					fee = withFees.Where(AccessFeeLines.IsFee).Sum(l => l.LineAmount);
+					var doc = Draft(companyId, userId, number, buyerId, withPerson.Contains(buyerId), billedCharges, withFees, 0m, Term(buyerId), today, month, now);
 					await SaveDraftAsync(doc, cancellationToken);
 					var months = lines.Where(l => !l.Item.IsFirstDays).ToList();
 					if (!await ClaimAsync(months.Select(l => l.Item.ChargeId).ToArray(), months.Select(l => l.Item.From).ToArray(), doc.Id, cancellationToken)) return null;
@@ -249,12 +266,12 @@ namespace api_server.BillingManagement
 					await SaveCreatedAsync(doc.Id, userId, now, cancellationToken);
 					return billedCharges.Count;
 				}, cancellationToken);
-				if (count is { } n) { created++; billed += n; }
+				if (count is { } n) { created++; billed += n; fees += fee; }
 			}
 
 			return InvoiceResult<RecurringRunResultDto>.Ok(new RecurringRunResultDto
 			{
-				Month = month, InvoicesCreated = created, ChargesBilled = billed, ChargesAlreadyBilled = alreadyBilled,
+				Month = month, InvoicesCreated = created, ChargesBilled = billed, ChargesAlreadyBilled = alreadyBilled, AccessFee = fees,
 				// A call that created nothing never says "more": the caller's loop cannot spin.
 				HasMore = hasMore && created > 0,
 			});
@@ -268,7 +285,7 @@ namespace api_server.BillingManagement
 			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
 			var (batch, older, sales, hasMore) = await BuyersAsync(companyId, month, cancellationToken);
 			var invoices = await BuildAsync(companyId, month, rate, batch, older, sales, cancellationToken);
-			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { Month = month, Invoices = invoices, HasMore = hasMore });
+			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { Month = month, Invoices = invoices, HasMore = hasMore, AccessFee = invoices.Sum(i => i.AccessFee) });
 		}
 
 		public async Task<RecurringNext?> NextAsync(int sellerCompanyId, int buyerCompanyId, CancellationToken cancellationToken)
@@ -302,8 +319,11 @@ namespace api_server.BillingManagement
 			var numbers = orderIds.Count == 0 ? [] : await mRepository.GetQueryable<BillingDocument>(d => orderIds.Contains(d.Id) && d.SellerCompanyId == companyId).AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Number, cancellationToken);
 			var names = batch.Count == 0 ? [] : await mRepository.GetQueryable<Company>(c => batch.Contains(c.Id)).AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
 
-			RecurringPreviewInvoiceDto Invoice(int buyerId, IEnumerable<BillingRecurringCharge> charges, List<RecurringPreviewLineDto> lines, DocumentRules.DocumentTotals totals) => new()
+			var fees = await AccessFeeLines.ReadAsync(mRepository, companyId, batch, cancellationToken);
+
+			RecurringPreviewInvoiceDto Invoice(int buyerId, IEnumerable<BillingRecurringCharge> charges, List<RecurringPreviewLineDto> lines, DocumentRules.DocumentTotals totals, decimal fee) => new()
 			{
+				AccessFee = fee, AccessFeeNote = fees.GetValueOrDefault(buyerId)?.Note,
 				BuyerCompanyId = buyerId, BuyerName = names.GetValueOrDefault(buyerId) ?? "", Lines = lines, Subtotal = totals.Subtotal, TaxAmount = totals.TaxAmount, Total = totals.Total,
 				OrderNumbers = charges.Select(c => c.OrderId).Distinct().Order().Select(id => numbers.GetValueOrDefault(id) ?? "").ToList(),
 			};
@@ -315,14 +335,24 @@ namespace api_server.BillingManagement
 				var mine = older.Contains(buyerId) ? olderCharges.Where(c => c.BuyerCompanyId == buyerId).ToList() : [];
 				if (mine.Count > 0)
 				{
-					var lines = OlderLines(mine);
-					invoices.Add(Invoice(buyerId, mine, lines.Select(l => LineOf(l, false, false)).ToList(), TotalsOf(lines, books.GetValueOrDefault(buyerId) is { TaxExempt: true } ? 0m : rate)));
+					var lines = AccessFeeLines.Add(OlderBases(mine, month), fees.GetValueOrDefault(buyerId));
+					invoices.Add(Invoice(buyerId, mine, lines.Select(l => LineOf(l, false, false)).ToList(), TotalsOf(lines, books.GetValueOrDefault(buyerId) is { TaxExempt: true } ? 0m : rate),
+						lines.Where(AccessFeeLines.IsFee).Sum(l => l.LineAmount)));
 				}
 				var due = salesDue.Where(d => d.BuyerCompanyId == buyerId).ToList();
 				if (due.Count > 0)
 				{
 					var lines = SalesBilling.Lines(salesCharges, due, month);
-					invoices.Add(Invoice(buyerId, due.Select(d => d.ChargeId).Distinct().Select(id => salesCharges[id]), lines.Select(l => LineOf(l.Document, l.IsLate, l.Item.IsFirstDays)).ToList(), TotalsOf(lines.Select(l => l.Document), 0m)));
+					var withFees = AccessFeeLines.Add(SalesBases(salesCharges, lines), fees.GetValueOrDefault(buyerId));
+					// A fee line is late or of the first days as the line above it is.
+					var above = lines[0];
+					var shown = new List<RecurringPreviewLineDto>(withFees.Count);
+					foreach (var line in withFees)
+					{
+						above = lines.FirstOrDefault(l => ReferenceEquals(l.Document, line)) ?? above;
+						shown.Add(LineOf(line, above.IsLate, above.Item.IsFirstDays));
+					}
+					invoices.Add(Invoice(buyerId, due.Select(d => d.ChargeId).Distinct().Select(id => salesCharges[id]), shown, TotalsOf(withFees, 0m), withFees.Where(AccessFeeLines.IsFee).Sum(l => l.LineAmount)));
 				}
 			}
 			return invoices;

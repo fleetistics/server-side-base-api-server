@@ -452,6 +452,8 @@ namespace api_server.BillingManagement
 					doc.InternalNote = InvoiceRules.Normalize(request.InternalNotes);
 					// A change of the lines alone must still update the document row, so its LatestUpdate (the trigger) moves.
 					db.Entry(doc).Property(d => d.Total).IsModified = true;
+					// An edited draft keeps its access fee lines recognisable: the body carries no SKU.
+					var hadFee = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id && l.ProductId == null && l.Sku == AccountFee.Sku).AnyAsync(cancellationToken);
 					// The position index is not deferrable, so the old lines go first (set-based), then the new ones are added.
 					await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).ExecuteDeleteAsync(cancellationToken);
 					for (var i = 0; i < body.Count; i++)
@@ -460,7 +462,7 @@ namespace api_server.BillingManagement
 						var product = l.ProductId is { } pid ? products[pid] : null;
 						mRepository.Create(new BillingDocumentLine
 						{
-							DocumentId = id, Position = i + 1, ProductId = l.ProductId, Sku = product?.Sku ?? "", Name = InvoiceRules.Normalize(l.Name) ?? product?.Name ?? "", Description = InvoiceRules.Normalize(l.Description),
+							DocumentId = id, Position = i + 1, ProductId = l.ProductId, Sku = product?.Sku ?? (hadFee && InvoiceRules.Normalize(l.Name) == AccountFee.Name ? AccountFee.Sku : ""), Name = InvoiceRules.Normalize(l.Name) ?? product?.Name ?? "", Description = InvoiceRules.Normalize(l.Description),
 							Unit = InvoiceRules.Normalize(l.Unit) ?? product?.Unit ?? "ea", Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = amounts[i], IsRecurring = false,
 						});
 					}

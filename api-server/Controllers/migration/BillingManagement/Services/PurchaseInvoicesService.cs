@@ -191,7 +191,7 @@ namespace api_server.BillingManagement
 				BilledMonth = d0.BilledMonth, IssueDate = d0.IssueDate, DueDate = d0.DueDate, Total = d0.Total, PaidAmount = d0.PaidAmount, WrittenOffAmount = d0.WrittenOffAmount,
 			};
 			var item = ToItem(row, today);
-			var parts = d0.BilledMonth is { } billed ? SalesBilling.Parts(lines.Select(l => l.LineAmount).ToList(), await ClaimsAsync(id, cancellationToken), billed) : null;
+			var parts = d0.BilledMonth is { } billed ? SalesBilling.Parts(lines, await ClaimsAsync(id, cancellationToken), billed) : null;
 			// The seller's remit-to, not the caller's.
 			var remitTo = await RemitToReader.ReadAsync(mRepository, d0.SellerCompanyId, cancellationToken);
 			return PurchaseResult<PurchaseInvoiceDto>.Ok(new PurchaseInvoiceDto

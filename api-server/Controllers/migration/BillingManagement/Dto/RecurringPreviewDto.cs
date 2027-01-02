@@ -6,6 +6,8 @@ namespace api_server.BillingManagement
 		public required DateOnly Month { get; set; }
 		public required List<RecurringPreviewInvoiceDto> Invoices { get; set; }
 		public required bool HasMore { get; set; }
+		/// <summary>The application access fee in these drafts.</summary>
+		public decimal AccessFee { get; set; }
 	}
 
 	/// <summary>One draft the run would make. A buyer with older plans and sales plans appears twice.</summary>
@@ -18,6 +20,10 @@ namespace api_server.BillingManagement
 		public required decimal Subtotal { get; set; }
 		public required decimal TaxAmount { get; set; }
 		public required decimal Total { get; set; }
+		/// <summary>The application access fee in this draft.</summary>
+		public decimal AccessFee { get; set; }
+		/// <summary>Why this buyer has no access fee, when staff should know; null otherwise.</summary>
+		public string? AccessFeeNote { get; set; }
 	}
 
 	public class RecurringPreviewLineDto
