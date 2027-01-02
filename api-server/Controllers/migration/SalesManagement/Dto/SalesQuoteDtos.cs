@@ -114,6 +114,10 @@ namespace api_server.SalesManagement
 		/// <summary>The invoice Accept made.</summary>
 		public int? InvoiceId { get; set; }
 		public string? InvoiceNumber { get; set; }
+		/// <summary>Why the invoice is still a draft; null when there is nothing to say.</summary>
+		public string? InvoiceDraftReason { get; set; }
+		/// <summary>The quote carries no tax and the seller charges by state: Accept works the tax out for the invoice.</summary>
+		public bool TaxAtAccept { get; set; }
 		public long Version { get; set; }
 	}
 

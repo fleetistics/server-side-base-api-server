@@ -244,7 +244,12 @@ namespace api_server.SalesManagement
 			var seller = await repository.GetQueryable<Company>(c => c.Id == companyId).AsNoTracking().Select(c => c.Name).SingleAsync(cancellationToken);
 			var invoice = await (from i in repository.GetQueryable<SalesDocumentInfo>(i => i.QuoteId == id).AsNoTracking()
 								 join x in SalesDocuments.Invoices(repository, companyId, userId).AsNoTracking() on i.DocumentId equals x.Id
-								 select new { x.Id, x.Number }).FirstOrDefaultAsync(cancellationToken);
+								 select new { x.Id, x.Number, x.StatusId }).FirstOrDefaultAsync(cancellationToken);
+			// Accept leaves the invoice a draft when its sales tax needs a person.
+			var draftTax = invoice?.StatusId != BillingDocumentStatus.Draft ? null : await InvoiceTaxes.RowAsync(repository, invoice.Id, cancellationToken);
+			var draftReason = draftTax == null ? null
+				: draftTax.ReasonId == BillingTaxReason.StateUnknown ? "The state for sales tax is not known."
+				: draftTax.IsQuoteSilent ? "The quote did not mention sales tax." : null;
 			return new(SalesQuoteOutcome.Done, new SalesQuoteDto
 			{
 				Id = d.Id, Number = d.Number, StatusId = d.StatusId, IsExpired = DocumentRules.IsExpired(d.StatusId, d.ExpiryDate, today), CompanyId = d.BuyerCompanyId, CompanyName = row.CompanyName,
@@ -254,7 +259,8 @@ namespace api_server.SalesManagement
 				CustomerNotes = d.CustomerNote, InternalNotes = d.InternalNote,
 				Lines = lines.Select(l => new JobQuoteLineDto { ProductId = l.ProductId, Sku = l.Sku, Text = l.Name, Description = l.Description, Quantity = l.Quantity, UnitPrice = l.UnitPrice, Amount = l.LineAmount }).ToList(),
 				History = events.Select(e => new JobHistoryDto { TypeId = e.TypeId, Date = e.Date, By = names.GetValueOrDefault(e.UserId), Note = e.Note }).ToList(),
-				InvoiceId = invoice?.Id, InvoiceNumber = invoice?.Number, Version = DocumentRules.VersionOf(d.LatestUpdate),
+				InvoiceId = invoice?.Id, InvoiceNumber = invoice?.Number, InvoiceDraftReason = draftReason,
+				TaxAtAccept = d.TaxAmount == 0m && await InvoiceTaxes.StartedAsync(repository, companyId, cancellationToken), Version = DocumentRules.VersionOf(d.LatestUpdate),
 			});
 		}
 

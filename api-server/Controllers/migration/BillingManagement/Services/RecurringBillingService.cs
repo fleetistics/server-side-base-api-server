@@ -185,6 +185,13 @@ namespace api_server.BillingManagement
 		{
 			mRepository.Create(doc);
 			await mRepository.SaveAsync(cancellationToken);
+			// Read inside the buyer's transaction: a state switched on meanwhile counts.
+			if (await InvoiceTaxes.ConfigAsync(mRepository, doc.SellerCompanyId, cancellationToken) is not { } config) return;
+			var row = InvoiceTaxes.NewRow();
+			await InvoiceTaxes.ApplyAsync(mRepository, config, doc, doc.Lines, row, true, cancellationToken);
+			row.DocumentId = doc.Id;
+			mRepository.Create(row);
+			await mRepository.SaveAsync(cancellationToken);
 		}
 
 		private async Task SaveCreatedAsync(int invoiceId, int userId, DateTime now, CancellationToken cancellationToken)
@@ -199,6 +206,8 @@ namespace api_server.BillingManagement
 			var month = DocumentRules.FirstOfMonth(request.Month);
 			if (IsAfterToday(month, today)) return MonthRefused<RecurringRunResultDto>();
 			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
+			// Under state rules the monthly invoices start without tax; each draft gets its tax row, so a person can apply it.
+			if (await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken)) rate = 0m;
 			var now = mTime.GetUtcNow().UtcDateTime;
 
 			// Reads without a lock. Who has something due, and the due charges that already have their claim.
@@ -285,6 +294,7 @@ namespace api_server.BillingManagement
 			var month = DocumentRules.FirstOfMonth(requested);
 			if (IsAfterToday(month, today)) return MonthRefused<RecurringPreviewDto>();
 			var (rate, _) = await BillingTaxReader.ReadAsync(mRepository, companyId, cancellationToken);
+			if (await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken)) rate = 0m;
 			var (batch, older, sales, hasMore) = await BuyersAsync(companyId, month, cancellationToken);
 			var invoices = await BuildAsync(companyId, month, rate, batch, older, sales, cancellationToken);
 			return InvoiceResult<RecurringPreviewDto>.Ok(new RecurringPreviewDto { Month = month, Invoices = invoices, HasMore = hasMore, AccessFee = invoices.Sum(i => i.AccessFee) });

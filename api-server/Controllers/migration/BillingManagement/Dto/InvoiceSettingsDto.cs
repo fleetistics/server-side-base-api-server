@@ -8,6 +8,8 @@ namespace api_server.BillingManagement
 		/// <summary>Percent (7.5 means 7.5 %).</summary>
 		public required decimal TaxRate { get; set; }
 		public required bool TaxRateIsSet { get; set; }
+		/// <summary>The company charges tax by state: its one rate is not used.</summary>
+		public bool UsesStateRules { get; set; }
 		public required List<OrderLookupItemDto> PaymentMethods { get; set; }
 		public required List<OrderLookupItemDto> PaymentTerms { get; set; }
 	}

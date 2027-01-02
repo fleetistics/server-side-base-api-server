@@ -51,6 +51,12 @@ namespace api_server.BillingManagement
 		/// <summary>A new draft with the lines and settings of any invoice of the seller.</summary>
 		Task<InvoiceResult<InvoiceDto>> DuplicateAsync(int companyId, int userId, int id, CancellationToken cancellationToken);
 
+		/// <summary>Removes, applies or re-addresses the sales tax of a draft under state rules. InvoiceNotFound, InvoiceStatusChanged, InvoiceChanged, Invalid or SalesTaxCannotApply on failure.</summary>
+		Task<InvoiceResult<InvoiceDto>> ChangeSalesTaxAsync(int companyId, int userId, int id, InvoiceTaxActionDto request, CancellationToken cancellationToken);
+
+		/// <summary>The figures a save of the draft would give. Saves nothing.</summary>
+		Task<InvoiceResult<InvoiceTaxPreviewResultDto>> PreviewSalesTaxAsync(int companyId, int id, InvoiceTaxPreviewDto request, CancellationToken cancellationToken);
+
 		/// <summary>A draft with the one-time lines of an Open or Completed order. One invoice per order.</summary>
 		Task<InvoiceResult<InvoiceDto>> CreateFromOrderAsync(int companyId, int userId, int orderId, CancellationToken cancellationToken);
 
@@ -75,7 +81,7 @@ namespace api_server.BillingManagement
 	/// (the row lock makes a parallel action wait and re-check), writes its activity entry in the same transaction, and answers 409 when the guard matches nothing.
 	/// Create from order takes <c>SELECT ... FOR UPDATE</c> on the order row (item 13's one lock style) and has the unique source-order index as the backstop. Nothing runs outside a request.
 	/// </summary>
-	public sealed class InvoicesService : IInvoicesService
+	public sealed partial class InvoicesService : IInvoicesService
 	{
 		public InvoicesService(IRepository repository, ICompanySettingsService settings, IDocumentNumberService numbers, TimeProvider time)
 		{
@@ -98,7 +104,7 @@ namespace api_server.BillingManagement
 			var zone = await mSettings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var methods = await mRepository.GetQueryable<BillingPaymentMethod>(m => m.Id != BillingPaymentMethod.AccountCredit && m.Id != BillingPaymentMethod.Return).AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
 			var terms = await mRepository.GetQueryable<BillingPaymentTerm>().AsNoTracking().OrderBy(m => m.Id).Select(m => new OrderLookupItemDto { Id = m.Id, Name = m.Name }).ToListAsync(cancellationToken);
-			return new InvoiceSettingsDto { Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone, TaxRate = rate, TaxRateIsSet = isSet, PaymentMethods = methods, PaymentTerms = terms };
+			return new InvoiceSettingsDto { Today = CompanyToday.In(zone, mTime.GetUtcNow(), out _), TimeZoneId = zone, TaxRate = rate, TaxRateIsSet = isSet, UsesStateRules = await InvoiceTaxes.StartedAsync(mRepository, companyId, cancellationToken), PaymentMethods = methods, PaymentTerms = terms };
 		}
 
 		private sealed class ListRow
@@ -357,6 +363,7 @@ namespace api_server.BillingManagement
 					[new BillingDocumentLine { Position = 1, Sku = "", Name = "", Unit = "ea", Quantity = 1m, UnitPrice = 0m, LineAmount = 0m, IsRecurring = false }]);
 				mRepository.Create(doc);
 				await mRepository.SaveAsync(cancellationToken);
+				await TaxNewDraftAsync(doc, cancellationToken);
 				mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
@@ -439,9 +446,14 @@ namespace api_server.BillingManagement
 					if (errors.Count > 0) { failure = InvoiceOutcome.InvalidProduct; failureErrors = errors; return; }
 
 					var amounts = body.Select(l => DocumentRules.LineAmount(l.Quantity, l.UnitPrice)).ToList();
+					// A draft under state rules has a tax row. A draft from before the company started gets one when a new buyer would read the rate again.
+					var taxConfig = await InvoiceTaxes.ConfigAsync(mRepository, companyId, cancellationToken);
+					var taxRow = await InvoiceTaxes.RowAsync(mRepository, id, cancellationToken);
+					var newTaxRow = taxRow == null && buyerChanged && taxConfig != null;
+					if (newTaxRow) taxRow = InvoiceTaxes.NewRow();
 					var totals = DocumentRules.Totals(amounts.Select(a => new DocumentRules.MoneyLine(a, false, "")).ToList(), request.DiscountPercent, request.ShippingCost, doc.TaxRate);
 					// A sales order taxes only its taxable products; its invoice keeps that.
-					if (doc.SourceOrderId is { } sourceOrder && await SalesMarks.UntaxedProductsAsync(mRepository, sourceOrder, cancellationToken) is { Count: > 0 } untaxed)
+					if (taxRow == null && doc.SourceOrderId is { } sourceOrder && await SalesMarks.UntaxedProductsAsync(mRepository, sourceOrder, cancellationToken) is { Count: > 0 } untaxed)
 						totals = SalesMarks.WithoutTaxOn(totals, amounts.Where((_, i) => body[i].ProductId is { } pid && untaxed.Contains(pid)).Sum(), request.DiscountPercent, request.ShippingCost, doc.TaxRate);
 					doc.PaymentTermId = request.PaymentTermId;
 					doc.DiscountPercent = request.DiscountPercent;
@@ -456,15 +468,31 @@ namespace api_server.BillingManagement
 					var hadFee = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id && l.ProductId == null && l.Sku == AccountFee.Sku).AnyAsync(cancellationToken);
 					// The position index is not deferrable, so the old lines go first (set-based), then the new ones are added.
 					await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).ExecuteDeleteAsync(cancellationToken);
-					for (var i = 0; i < body.Count; i++)
+					var newLines = body.Select((l, i) =>
 					{
-						var l = body[i];
 						var product = l.ProductId is { } pid ? products[pid] : null;
-						mRepository.Create(new BillingDocumentLine
+						return new BillingDocumentLine
 						{
 							DocumentId = id, Position = i + 1, ProductId = l.ProductId, Sku = product?.Sku ?? (hadFee && InvoiceRules.Normalize(l.Name) == AccountFee.Name ? AccountFee.Sku : ""), Name = InvoiceRules.Normalize(l.Name) ?? product?.Name ?? "", Description = InvoiceRules.Normalize(l.Description),
 							Unit = InvoiceRules.Normalize(l.Unit) ?? product?.Unit ?? "ea", Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = amounts[i], IsRecurring = false,
-						});
+						};
+					}).ToList();
+					foreach (var line in newLines) mRepository.Create(line);
+					if (taxRow != null && taxConfig != null)
+					{
+						if (buyerChanged)
+						{
+							taxRow.ChoiceId = BillingTaxChoice.Automatic;
+							taxRow.ChosenState = taxRow.ChosenPlace = null;
+							taxRow.IsQuoteSilent = false;
+						}
+						// Saving lines keeps the draft's rates; a new buyer reads state, place and rates again.
+						await InvoiceTaxes.ApplyAsync(mRepository, taxConfig, doc, newLines, taxRow, buyerChanged, cancellationToken);
+						if (newTaxRow)
+						{
+							taxRow.DocumentId = id;
+							mRepository.Create(taxRow);
+						}
 					}
 					await mRepository.SaveAsync(cancellationToken);
 					await transaction.CommitAsync(cancellationToken);
@@ -507,6 +535,7 @@ namespace api_server.BillingManagement
 				doc.SourceId = source.SourceId;
 				mRepository.Create(doc);
 				await mRepository.SaveAsync(cancellationToken);
+				await TaxNewDraftAsync(doc, cancellationToken);
 				// A copy of a Sales invoice keeps its owner and opportunity, not the quote: one invoice per accepted quote.
 				if (source.ContextId == BillingDocumentContext.Sales
 					&& await mRepository.GetQueryable<SalesDocumentInfo>(i => i.DocumentId == id).AsNoTracking().FirstOrDefaultAsync(cancellationToken) is { } sales)
@@ -569,6 +598,7 @@ namespace api_server.BillingManagement
 						failure = mapped;
 						return;
 					}
+					await TaxSignedAsync(doc, locked[0], cancellationToken);
 					mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 					await mRepository.SaveAsync(cancellationToken);
 					await transaction.CommitAsync(cancellationToken);
@@ -590,6 +620,7 @@ namespace api_server.BillingManagement
 			var doc = OrderDraft(order.SellerCompanyId, userId, now, today, number, order, oneTime, new DocumentRules.DocumentTotals(order.Subtotal, 0m, order.TaxAmount, order.Total, 0m));
 			mRepository.Create(doc);
 			await mRepository.SaveAsync(cancellationToken);
+			await TaxSignedAsync(doc, order, cancellationToken);
 			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 			await mRepository.SaveAsync(cancellationToken);
 		}
@@ -608,6 +639,23 @@ namespace api_server.BillingManagement
 					Position = l.Position, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false,
 				}).ToList(), customerNote: quote.CustomerNote, internalNote: quote.InternalNote);
 			doc.ContextId = BillingDocumentContext.Sales;
+			// A signed quote without tax, of a company on state rules: the tax is worked out before the invoice may be issued.
+			if (quote.TaxAmount == 0m && await InvoiceTaxes.ConfigAsync(mRepository, companyId, cancellationToken) is { } taxConfig)
+			{
+				mRepository.Create(doc);
+				await mRepository.SaveAsync(cancellationToken);
+				var row = InvoiceTaxes.NewRow(!quote.TaxLater);
+				await InvoiceTaxes.ApplyAsync(mRepository, taxConfig, doc, doc.Lines, row, true, cancellationToken);
+				row.DocumentId = doc.Id;
+				mRepository.Create(row);
+				// Nothing is issued without tax unnoticed: with no state, or a quote that did not mention tax, it stays a draft for a person.
+				if (row.ReasonId == BillingTaxReason.StateUnknown || (row.IsQuoteSilent && row.ReasonId != BillingTaxReason.Exempt))
+				{
+					mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
+					await mRepository.SaveAsync(cancellationToken);
+					return doc;
+				}
+			}
 			// Issued at once, with the buyer copy of Issue.
 			doc.StatusId = BillingDocumentStatus.Issued;
 			doc.DueDate = DocumentRules.DueDate(today, term);
@@ -616,7 +664,7 @@ namespace api_server.BillingManagement
 			var company = await mRepository.GetQueryable<Company>(c => c.Id == quote.BuyerCompanyId).AsNoTracking().Select(c => c.Name).FirstAsync(cancellationToken);
 			doc.BuyerName = InvoiceRules.Cut(company, InvoiceLimits.BuyerName) ?? company;
 			(doc.BuyerContactName, doc.BuyerContactEmail, doc.BuyerAddress) = await BuyerCopyAsync(quote.BuyerCompanyId, quote.BuyerContactUserId, cancellationToken);
-			mRepository.Create(doc);
+			if (doc.Id == 0) mRepository.Create(doc);
 			await mRepository.SaveAsync(cancellationToken);
 			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 			mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Issued, userId, now));
@@ -709,6 +757,7 @@ namespace api_server.BillingManagement
 				doc.SourceId = jobId;
 				mRepository.Create(doc);
 				await mRepository.SaveAsync(cancellationToken);
+				await TaxNewDraftAsync(doc, cancellationToken);
 				mRepository.Create(NewEvent(doc.Id, BillingDocumentEventType.Created, userId, now));
 				await mRepository.SaveAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
@@ -761,6 +810,9 @@ namespace api_server.BillingManagement
 			for (var i = 0; i < lines.Count; i++) if (string.IsNullOrWhiteSpace(lines[i])) errors[$"Lines[{i}].Name"] = ["Every line needs a name."];
 			if (doc.Total <= 0) errors["Total"] = ["The total must be above 0."];
 			if (errors.Count > 0) return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.Invalid, errors);
+			// A change of the tax moves the version the guarded update below checks.
+			if (await InvoiceTaxes.RowAsync(mRepository, id, cancellationToken) is { ReasonId: BillingTaxReason.StateUnknown, ChoiceId: BillingTaxChoice.Automatic })
+				return InvoiceResult<InvoiceDto>.Fail(InvoiceOutcome.SalesTaxStateUnknown);
 
 			// The snapshot (O-4): the buyer company's name and what BuyerCopyAsync gives, each cut to its column so Issue never fails on length.
 			var company = await mRepository.GetQueryable<Company>(c => c.Id == doc.BuyerCompanyId).AsNoTracking().Select(c => c.Name).FirstAsync(cancellationToken);
@@ -1007,8 +1059,11 @@ namespace api_server.BillingManagement
 			var isSnapshot = d0.IssuedAt != null;
 			var (contactName, contactEmail, address) = isSnapshot ? (d0.BuyerContactName, d0.BuyerContactEmail, d0.BuyerAddress) : await BuyerCopyAsync(d0.BuyerCompanyId, d0.BuyerContactUserId, cancellationToken);
 			var remitTo = await RemitToReader.ReadAsync(mRepository, companyId, cancellationToken);
+			var taxRow = await mRepository.GetQueryable<BillingInvoiceTax>(t => t.DocumentId == id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			return new InvoiceDto
 			{
+				SalesTax = taxRow == null ? null : InvoiceTaxes.ToDto(taxRow, d0.StatusId == BillingDocumentStatus.Draft),
+				CanUseSalesTaxSettings = taxRow == null && await CanUseTaxSettingsAsync(d0, cancellationToken),
 				RemitTo = remitTo,
 				Id = d0.Id, Number = d0.Number, StatusId = d0.StatusId, ShownStatus = DocumentRules.ShownStatus(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today),
 				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id, isSales), QuoteNumber = quoteNumber, SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,

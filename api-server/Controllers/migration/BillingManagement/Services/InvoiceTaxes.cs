@@ -64,6 +64,40 @@ namespace api_server.BillingManagement
 			document.Total = taxable + amounts.Tax;
 		}
 
+		/// <summary>The tax lines of an invoice, for its seller and its customer alike: amounts, state and place, no reasons of the seller.</summary>
+		public static List<InvoiceTaxLineDto> LinesOf(BillingInvoiceTax row)
+		{
+			var state = SalesTaxRules.Find(row.State)?.Name;
+			if (row.ReasonId != BillingTaxReason.None)
+				return [new InvoiceTaxLineDto { Label = row.ReasonId == BillingTaxReason.StateOff ? $"No sales tax in {state}" : "Sales tax", Amount = 0m }];
+			var lines = new List<InvoiceTaxLineDto> { new() { Label = $"{state} state tax ({SalesTaxRules.Percent(row.StateRate)})", Amount = row.StateAmount } };
+			if (row.Place != null) lines.Add(new InvoiceTaxLineDto { Label = $"{row.Place} local tax ({SalesTaxRules.Percent(row.LocalRate)})", Amount = row.LocalAmount });
+			return lines;
+		}
+
+		public static InvoiceTaxDto ToDto(BillingInvoiceTax row, bool isDraft)
+		{
+			var notes = new List<string>();
+			var state = SalesTaxRules.Find(row.State)?.Name;
+			const string Off = " Tax was left off.";
+			var reason = row.ReasonId switch
+			{
+				BillingTaxReason.Exempt => "Tax exempt account." + Off,
+				BillingTaxReason.ServicesOnly => "Only services or subscriptions, or a monthly invoice." + Off,
+				BillingTaxReason.Removed => "Removed by hand." + Off,
+				BillingTaxReason.StateUnknown => "No state could be read from the address, so no sales tax is charged.",
+				BillingTaxReason.StateOff => $"Sales tax is off for {state}.",
+				_ => row.IsLocalMissing ? "Only state tax is charged: no local rate was found for this address." : null,
+			};
+			if (reason != null) notes.Add(reason);
+			if (isDraft && row.IsQuoteSilent && row.ReasonId != BillingTaxReason.Exempt) notes.Add("The quote or order did not mention sales tax. Check before you issue.");
+			return new InvoiceTaxDto
+			{
+				Lines = LinesOf(row), IsApplied = row.ReasonId == BillingTaxReason.None, NeedsState = row.ReasonId == BillingTaxReason.StateUnknown && row.ChoiceId == BillingTaxChoice.Automatic,
+				State = row.State, ChosenState = row.ChosenState, ChosenPlace = row.ChosenPlace, Notes = notes,
+			};
+		}
+
 		private static async Task ReadRatesAsync(IRepository repository, Config config, BillingDocument document, BillingInvoiceTax row, CancellationToken cancellationToken)
 		{
 			var address = await AddressAsync(repository, document, cancellationToken);
