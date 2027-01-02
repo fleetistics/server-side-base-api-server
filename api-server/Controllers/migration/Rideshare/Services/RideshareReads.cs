@@ -15,18 +15,18 @@ namespace api_server.Rideshare
 {
 	public interface IRideshareReads
 	{
-		Task<RideshareFiguresDto> FiguresAsync(int companyId, CancellationToken cancellationToken);
-		Task<RideshareDashboardDto> DashboardAsync(int companyId, CancellationToken cancellationToken);
-		Task<RideshareBoardDto> BoardAsync(int companyId, DateOnly? from, bool showExcluded, CancellationToken cancellationToken);
-		Task<RideshareReservationPageDto> ListAsync(int companyId, RideshareReservationQuery query, CancellationToken cancellationToken);
+		Task<RideshareFiguresDto> FiguresAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<RideshareDashboardDto> DashboardAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<RideshareBoardDto> BoardAsync(int companyId, int userId, DateOnly? from, bool showExcluded, CancellationToken cancellationToken);
+		Task<RideshareReservationPageDto> ListAsync(int companyId, int userId, RideshareReservationQuery query, CancellationToken cancellationToken);
 		/// <summary>The assets that are not sold, or one of them.</summary>
-		Task<RideshareAssetListDto> AssetsAsync(int companyId, int? assetId, CancellationToken cancellationToken);
-		Task<RideshareOptionsDto> OptionsAsync(int companyId, CancellationToken cancellationToken);
-		Task<RideshareReportsDto> ReportsAsync(int companyId, CancellationToken cancellationToken);
-		Task<byte[]> ExportAsync(int companyId, CancellationToken cancellationToken);
+		Task<RideshareAssetListDto> AssetsAsync(int companyId, int userId, int? assetId, CancellationToken cancellationToken);
+		Task<RideshareOptionsDto> OptionsAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<RideshareReportsDto> ReportsAsync(int companyId, int userId, CancellationToken cancellationToken);
+		Task<byte[]> ExportAsync(int companyId, int userId, CancellationToken cancellationToken);
 	}
 
-	public sealed class RideshareReads(IRepository repository, ICompanySettingsService settings, TimeProvider time) : IRideshareReads
+	public sealed class RideshareReads(IRepository repository, ICompanySettingsService settings, api_server.OrgAccess.IOrgAccessService access, TimeProvider time) : IRideshareReads
 	{
 		private const int PageSize = 25;
 		private const int BoardDays = 14;
@@ -46,41 +46,46 @@ namespace api_server.Rideshare
 			rows.Where(r => r.StatusId == RideshareStatus.CheckedOut && r.EndDate < now);
 
 		private DateTime Now() => time.GetUtcNow().UtcDateTime;
-		private IQueryable<RideshareReservation> Reservations(int companyId) => RideshareCommon.Reservations(repository, companyId);
+		/// <summary>The reservations of the vehicles the caller sees, and always those the caller drives.</summary>
+		private IQueryable<RideshareReservation> Reservations(api_server.OrgAccess.OrgReach reach) =>
+			access.Records(reach, RideshareCommon.Reservations(repository, reach.CompanyId), r => (int?)r.CompanyAssetId, ownerId: r => (int?)r.DriverUserId);
+		private IQueryable<CompanyAsset> Assets(api_server.OrgAccess.OrgReach reach) => access.Vehicles(reach, RideshareCommon.Assets(repository, reach.CompanyId));
 		private IQueryable<RideshareAsset> Shared(int companyId) => repository.GetQueryable<RideshareAsset>(a => a.CompanyId == companyId).AsNoTracking();
 
-		private IQueryable<RideshareIssue> Issues(int companyId)
+		private IQueryable<RideshareIssue> Issues(api_server.OrgAccess.OrgReach reach)
 		{
-			var reservations = Reservations(companyId);
+			var reservations = Reservations(reach);
 			return repository.GetQueryable<RideshareIssue>(i => reservations.Any(r => r.Id == i.ReservationId)).AsNoTracking();
 		}
 
-		public async Task<RideshareFiguresDto> FiguresAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<RideshareFiguresDto> FiguresAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var now = Now();
-			var assets = RideshareCommon.Assets(repository, companyId).Where(a => a.StatusId != AssetStatus.Sold);
+			var assets = Assets(reach).Where(a => a.StatusId != AssetStatus.Sold);
 			var shared = await Shared(companyId).Where(s => s.ModeId != RideshareMode.Exclude && assets.Any(a => a.Id == s.CompanyAssetId))
 				.Select(s => new { s.CompanyAssetId, s.ModeId }).ToListAsync(cancellationToken);
 			var down = await RideshareCommon.OutOfServiceAsync(repository, companyId, cancellationToken);
 			return new RideshareFiguresDto
 			{
-				OutNow = await Reservations(companyId).CountAsync(r => r.StatusId == RideshareStatus.CheckedOut, cancellationToken),
-				Overdue = await Overdue(Reservations(companyId), now).CountAsync(cancellationToken),
-				ReservedWeek = await ReservedWeek(Reservations(companyId), now).CountAsync(cancellationToken),
+				OutNow = await Reservations(reach).CountAsync(r => r.StatusId == RideshareStatus.CheckedOut, cancellationToken),
+				Overdue = await Overdue(Reservations(reach), now).CountAsync(cancellationToken),
+				ReservedWeek = await ReservedWeek(Reservations(reach), now).CountAsync(cancellationToken),
 				SharedAssets = shared.Count(s => s.ModeId == RideshareMode.Include),
 				OutOfService = shared.Count(s => s.ModeId == RideshareMode.OutOfService || down.Contains(s.CompanyAssetId)),
 				TimeZoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken),
 			};
 		}
 
-		public async Task<RideshareDashboardDto> DashboardAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<RideshareDashboardDto> DashboardAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var now = Now();
 			var soon = now.AddDays(2);
-			var pickups = await Reservations(companyId).Where(r => r.StatusId == RideshareStatus.Reserved && r.StartDate < soon && r.EndDate > now)
+			var pickups = await Reservations(reach).Where(r => r.StatusId == RideshareStatus.Reserved && r.StartDate < soon && r.EndDate > now)
 				.OrderBy(r => r.StartDate).ThenBy(r => r.Id).ToListAsync(cancellationToken);
-			var taken = await Reservations(companyId).Where(r => r.StatusId == RideshareStatus.CheckedOut).OrderBy(r => r.EndDate).ThenBy(r => r.Id).ToListAsync(cancellationToken);
-			var issues = await Issues(companyId).OrderByDescending(i => i.Date).ThenByDescending(i => i.Id).Take(5).ToListAsync(cancellationToken);
+			var taken = await Reservations(reach).Where(r => r.StatusId == RideshareStatus.CheckedOut).OrderBy(r => r.EndDate).ThenBy(r => r.Id).ToListAsync(cancellationToken);
+			var issues = await Issues(reach).OrderByDescending(i => i.Date).ThenByDescending(i => i.Id).Take(5).ToListAsync(cancellationToken);
 			return new RideshareDashboardDto
 			{
 				Pickups = await RideshareCommon.RowsAsync(repository, companyId, pickups, now, cancellationToken),
@@ -90,8 +95,9 @@ namespace api_server.Rideshare
 			};
 		}
 
-		public async Task<RideshareBoardDto> BoardAsync(int companyId, DateOnly? from, bool showExcluded, CancellationToken cancellationToken)
+		public async Task<RideshareBoardDto> BoardAsync(int companyId, int userId, DateOnly? from, bool showExcluded, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var now = Now();
 			var zoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var zone = AuditLogRules.ZoneOf(zoneId);
@@ -102,7 +108,7 @@ namespace api_server.Rideshare
 			var end = AuditLogRules.StartOfDayUtc(first.AddDays(BoardDays), zone);
 
 			// A returned one ends with its return, one that is out runs at least to now.
-			var rows = await Reservations(companyId).Where(r => r.BusyFrom < end
+			var rows = await Reservations(reach).Where(r => r.BusyFrom < end
 					&& ((r.StatusId == RideshareStatus.Reserved && r.EndDate > start)
 						|| (r.StatusId == RideshareStatus.CheckedOut && (r.EndDate > start || now > start))
 						|| (r.StatusId == RideshareStatus.Returned && r.ReturnedDate > start)))
@@ -111,7 +117,14 @@ namespace api_server.Rideshare
 			var settingsOf = await Shared(companyId).ToDictionaryAsync(s => s.CompanyAssetId, cancellationToken);
 			var down = await RideshareCommon.OutOfServiceAsync(repository, companyId, cancellationToken);
 			var used = rows.Select(r => r.CompanyAssetId).ToHashSet();
-			var assets = await RideshareCommon.Assets(repository, companyId).OrderBy(a => a.AssetCode).ThenBy(a => a.Id)
+			var listed = RideshareCommon.Assets(repository, companyId);
+			if (!reach.IsAll)
+			{
+				var seen = access.VehicleIds(reach);
+				var own = used.ToList();
+				listed = listed.Where(a => seen.Contains(a.Id) || own.Contains(a.Id));
+			}
+			var assets = await listed.OrderBy(a => a.AssetCode).ThenBy(a => a.Id)
 				.Select(a => new { a.Id, a.AssetCode, a.Year, a.Make, a.Model, a.StatusId }).ToListAsync(cancellationToken);
 
 			return new RideshareBoardDto
@@ -133,9 +146,10 @@ namespace api_server.Rideshare
 
 		private static string Date(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-		public async Task<RideshareReservationPageDto> ListAsync(int companyId, RideshareReservationQuery query, CancellationToken cancellationToken)
+		public async Task<RideshareReservationPageDto> ListAsync(int companyId, int userId, RideshareReservationQuery query, CancellationToken cancellationToken)
 		{
-			var all = Reservations(companyId);
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
+			var all = Reservations(reach);
 			all = query.Filter switch
 			{
 				1 => all.Where(r => r.StatusId == RideshareStatus.Reserved),
@@ -158,11 +172,12 @@ namespace api_server.Rideshare
 			};
 		}
 
-		public async Task<RideshareAssetListDto> AssetsAsync(int companyId, int? assetId, CancellationToken cancellationToken)
+		public async Task<RideshareAssetListDto> AssetsAsync(int companyId, int userId, int? assetId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var now = Now();
-			var assets = RideshareCommon.Assets(repository, companyId).Where(a => a.StatusId != AssetStatus.Sold);
-			var reservations = Reservations(companyId);
+			var assets = Assets(reach).Where(a => a.StatusId != AssetStatus.Sold);
+			var reservations = Reservations(reach);
 			var shared = Shared(companyId);
 			if (assetId is { } one)
 			{
@@ -200,12 +215,18 @@ namespace api_server.Rideshare
 			};
 		}
 
-		public async Task<RideshareOptionsDto> OptionsAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<RideshareOptionsDto> OptionsAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var included = Shared(companyId).Where(s => s.ModeId == RideshareMode.Include);
-			var assets = await RideshareCommon.Assets(repository, companyId).Where(a => a.StatusId != AssetStatus.Sold && included.Any(s => s.CompanyAssetId == a.Id))
+			var assets = await Assets(reach).Where(a => a.StatusId != AssetStatus.Sold && included.Any(s => s.CompanyAssetId == a.Id))
 				.OrderBy(a => a.AssetCode).ThenBy(a => a.Id).Select(a => new { a.Id, a.AssetCode, a.Year, a.Make, a.Model }).ToListAsync(cancellationToken);
 			var members = await TrainingMembers.ListAsync(repository, companyId, cancellationToken);
+			if (!reach.IsAll)
+			{
+				var persons = (await access.PersonIds(reach).ToListAsync(cancellationToken)).ToHashSet();
+				members = members.Where(m => m.UserId == reach.UserId || persons.Contains(m.UserId)).ToList();
+			}
 			return new RideshareOptionsDto
 			{
 				TimeZoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken),
@@ -218,8 +239,9 @@ namespace api_server.Rideshare
 			};
 		}
 
-		public async Task<RideshareReportsDto> ReportsAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<RideshareReportsDto> ReportsAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var now = Now();
 			var zoneId = await settings.GetTimeZoneIdAsync(companyId, cancellationToken);
 			var zone = AuditLogRules.ZoneOf(zoneId);
@@ -228,7 +250,7 @@ namespace api_server.Rideshare
 			// Utilization: per asset and company day of the last 30, today included, the hours checked out, at most 10.
 			var edges = Enumerable.Range(0, UtilizationDays + 1).Select(i => AuditLogRules.StartOfDayUtc(today.AddDays(i - UtilizationDays + 1), zone)).ToList();
 			var since = edges[0];
-			var trips = await Reservations(companyId).Where(r => r.OutDate != null && r.OutDate < now && (r.ReturnedDate == null || r.ReturnedDate > since))
+			var trips = await Reservations(reach).Where(r => r.OutDate != null && r.OutDate < now && (r.ReturnedDate == null || r.ReturnedDate > since))
 				.Select(r => new { r.CompanyAssetId, r.OutDate, r.ReturnedDate }).ToListAsync(cancellationToken);
 			var hours = trips.GroupBy(t => t.CompanyAssetId).ToDictionary(g => g.Key, g => Enumerable.Range(0, UtilizationDays).Sum(day => Math.Min(DayHours, g.Sum(t =>
 			{
@@ -238,18 +260,25 @@ namespace api_server.Rideshare
 				return to > from ? (to - from).TotalHours : 0;
 			}))));
 			var included = (await Shared(companyId).Where(s => s.ModeId == RideshareMode.Include).Select(s => s.CompanyAssetId).ToListAsync(cancellationToken)).ToHashSet();
-			var assets = await RideshareCommon.Assets(repository, companyId).OrderBy(a => a.AssetCode).ThenBy(a => a.Id)
+			var listed = RideshareCommon.Assets(repository, companyId);
+			if (!reach.IsAll)
+			{
+				var seen = access.VehicleIds(reach);
+				var own = hours.Keys.ToList();
+				listed = listed.Where(a => seen.Contains(a.Id) || own.Contains(a.Id));
+			}
+			var assets = await listed.OrderBy(a => a.AssetCode).ThenBy(a => a.Id)
 				.Select(a => new { a.Id, a.AssetCode, a.Year, a.Make, a.Model, a.StatusId }).ToListAsync(cancellationToken);
 
 			var firstMonth = new DateOnly(today.Year, today.Month, 1).AddMonths(-5);
 			var monthEdges = Enumerable.Range(0, 7).Select(i => AuditLogRules.StartOfDayUtc(firstMonth.AddMonths(i), zone)).ToList();
 			var (firstEdge, lastEdge) = (monthEdges[0], monthEdges[^1]);
-			var pickups = await Reservations(companyId).Where(r => r.StatusId != RideshareStatus.Canceled && r.StartDate >= firstEdge && r.StartDate < lastEdge)
+			var pickups = await Reservations(reach).Where(r => r.StatusId != RideshareStatus.Canceled && r.StartDate >= firstEdge && r.StartDate < lastEdge)
 				.Select(r => r.StartDate).ToListAsync(cancellationToken);
 
-			var late = Reservations(companyId).Where(r => r.StatusId == RideshareStatus.Returned && r.IsLate);
+			var late = Reservations(reach).Where(r => r.StatusId == RideshareStatus.Returned && r.IsLate);
 			var lateRows = await late.OrderByDescending(r => r.ReturnedDate).ThenByDescending(r => r.Id).Take(ReportRows).ToListAsync(cancellationToken);
-			var issues = await Issues(companyId).OrderByDescending(i => i.Date).ThenByDescending(i => i.Id).Take(ReportRows).ToListAsync(cancellationToken);
+			var issues = await Issues(reach).OrderByDescending(i => i.Date).ThenByDescending(i => i.Id).Take(ReportRows).ToListAsync(cancellationToken);
 
 			return new RideshareReportsDto
 			{
@@ -268,17 +297,18 @@ namespace api_server.Rideshare
 				}).ToList(),
 				LateTotal = await late.CountAsync(cancellationToken),
 				Late = await RideshareCommon.RowsAsync(repository, companyId, lateRows, now, cancellationToken),
-				IssueTotal = await Issues(companyId).CountAsync(cancellationToken),
+				IssueTotal = await Issues(reach).CountAsync(cancellationToken),
 				Issues = await RideshareCommon.IssuesAsync(repository, companyId, issues, now, cancellationToken),
 			};
 		}
 
-		public async Task<byte[]> ExportAsync(int companyId, CancellationToken cancellationToken)
+		public async Task<byte[]> ExportAsync(int companyId, int userId, CancellationToken cancellationToken)
 		{
+			var reach = await access.ReachAsync(companyId, userId, cancellationToken);
 			var zone = await RideshareCommon.ZoneAsync(settings, companyId, cancellationToken);
-			var rows = await Reservations(companyId).OrderByDescending(r => r.StartDate).ThenByDescending(r => r.Id).ToListAsync(cancellationToken);
+			var rows = await Reservations(reach).OrderByDescending(r => r.StartDate).ThenByDescending(r => r.Id).ToListAsync(cancellationToken);
 			var lines = (await RideshareCommon.RowsAsync(repository, companyId, rows, Now(), cancellationToken)).ToDictionary(r => r.Id);
-			var issues = (await Issues(companyId).OrderBy(i => i.Id).Select(i => new { i.ReservationId, i.KindId, i.Text }).ToListAsync(cancellationToken))
+			var issues = (await Issues(reach).OrderBy(i => i.Id).Select(i => new { i.ReservationId, i.KindId, i.Text }).ToListAsync(cancellationToken))
 				.ToLookup(i => i.ReservationId);
 
 			string[] statuses = ["Reserved", "Checked out", "Returned", "Cancelled"];

@@ -18,17 +18,20 @@ namespace api_server.Rideshare
 	public interface IRideshareFilesService
 	{
 		Task<RideshareFileResult> AddAsync(int companyId, int userId, int reservationId, short stage, Stream body, long? length, string? name, CancellationToken cancellationToken);
-		Task<RideshareFileResult> OpenAsync(int companyId, int reservationId, int fileId, CancellationToken cancellationToken);
-		Task<RideshareFileResult> RemoveAsync(int companyId, int reservationId, int fileId, CancellationToken cancellationToken);
+		Task<RideshareFileResult> OpenAsync(int companyId, int userId, int reservationId, int fileId, CancellationToken cancellationToken);
+		Task<RideshareFileResult> RemoveAsync(int companyId, int userId, int reservationId, int fileId, CancellationToken cancellationToken);
 	}
 
 	public sealed class RideshareFilesService : IRideshareFilesService
 	{
-		public RideshareFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, TimeProvider time, ILogger<RideshareFilesService> logger)
+		private readonly api_server.OrgAccess.IOrgAccessService mAccess;
+
+		public RideshareFilesService(IRepository repository, IIncidentFileStore store, IWorkOrderPhotoProcessor processor, api_server.OrgAccess.IOrgAccessService access, TimeProvider time, ILogger<RideshareFilesService> logger)
 		{
 			mRepository = repository;
 			mStore = store;
 			mProcessor = processor;
+			mAccess = access;
 			mTime = time;
 			mLogger = logger;
 		}
@@ -37,7 +40,7 @@ namespace api_server.Rideshare
 		{
 			if (!mStore.Available) return new(IncidentFileOutcome.FileStorageUnavailable);
 			if (stage is not (RideshareStage.Out or RideshareStage.In)) return new(IncidentFileOutcome.FileRejected);
-			var status = await StatusAsync(companyId, reservationId, cancellationToken);
+			var status = await StatusAsync(companyId, userId, reservationId, cancellationToken);
 			if (status == null) return new(IncidentFileOutcome.IncidentNotFound);
 			if (!Open(status.Value, stage)) return new(IncidentFileOutcome.Done, StageClosed: true);
 			// Asked here before anything is read, and again under the lock, which decides.
@@ -82,7 +85,7 @@ namespace api_server.Rideshare
 					await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 					// The reservation is locked until the end, so parallel uploads are counted one after the other and the stage cannot be finished meanwhile.
 					// It is not written, so its Version stays.
-					var locked = await LockAsync(companyId, row.ReservationId, cancellationToken);
+					var locked = await LockAsync(companyId, row.UploadedByUserId, row.ReservationId, cancellationToken);
 					// A run after a commit whose answer was lost must find its own row, not add a second one.
 					if (commitStarted && await IdOfAsync(row.FileName, cancellationToken) is var earlier && earlier != 0)
 					{
@@ -139,23 +142,23 @@ namespace api_server.Rideshare
 			}
 		}
 
-		public async Task<RideshareFileResult> OpenAsync(int companyId, int reservationId, int fileId, CancellationToken cancellationToken)
+		public async Task<RideshareFileResult> OpenAsync(int companyId, int userId, int reservationId, int fileId, CancellationToken cancellationToken)
 		{
 			if (!mStore.Available) return new(IncidentFileOutcome.FileStorageUnavailable);
-			if (await StatusAsync(companyId, reservationId, cancellationToken) == null) return new(IncidentFileOutcome.IncidentNotFound);
+			if (await StatusAsync(companyId, userId, reservationId, cancellationToken) == null) return new(IncidentFileOutcome.IncidentNotFound);
 			var file = await mRepository.GetQueryable<RideshareFile>(f => f.Id == fileId && f.ReservationId == reservationId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 			if (file == null) return new(IncidentFileOutcome.FileNotFound);
 			var stream = mStore.OpenRead(file.FileName);
 			return stream == null ? new(IncidentFileOutcome.FileMissing) : new(IncidentFileOutcome.Done, Dto(file), stream);
 		}
 
-		public async Task<RideshareFileResult> RemoveAsync(int companyId, int reservationId, int fileId, CancellationToken cancellationToken)
+		public async Task<RideshareFileResult> RemoveAsync(int companyId, int userId, int reservationId, int fileId, CancellationToken cancellationToken)
 		{
 			string? removed = null;
 			var result = await StockTransactions.RunAsync(mRepository, async () =>
 			{
 				removed = null;
-				var status = await LockAsync(companyId, reservationId, cancellationToken);
+				var status = await LockAsync(companyId, userId, reservationId, cancellationToken);
 				if (status == null) return (new RideshareFileResult(IncidentFileOutcome.IncidentNotFound), false);
 				var file = await mRepository.GetQueryable<RideshareFile>(f => f.Id == fileId && f.ReservationId == reservationId).AsTracking().SingleOrDefaultAsync(cancellationToken);
 				if (file == null) return (new RideshareFileResult(IncidentFileOutcome.FileNotFound), false);
@@ -174,17 +177,21 @@ namespace api_server.Rideshare
 
 		private static RideshareFileDto Dto(RideshareFile f) => new() { Id = f.Id, StageId = f.StageId, Name = f.OriginalName, ContentType = f.ContentType, SizeBytes = f.SizeBytes };
 
-		private Task<short?> StatusAsync(int companyId, int reservationId, CancellationToken cancellationToken) =>
-			mRepository.GetQueryable<RideshareReservation>(r => r.Id == reservationId && r.CompanyId == companyId).AsNoTracking().Select(r => (short?)r.StatusId)
-				.SingleOrDefaultAsync(cancellationToken);
+		/// <summary>The reservation's status; null also for one outside the caller's level (the caller's own stay).</summary>
+		private async Task<short?> StatusAsync(int companyId, int userId, int reservationId, CancellationToken cancellationToken)
+		{
+			var reach = await mAccess.ReachAsync(companyId, userId, cancellationToken);
+			return await mAccess.Records(reach, mRepository.GetQueryable<RideshareReservation>(r => r.Id == reservationId && r.CompanyId == companyId), r => (int?)r.CompanyAssetId, ownerId: r => (int?)r.DriverUserId)
+				.AsNoTracking().Select(r => (short?)r.StatusId).SingleOrDefaultAsync(cancellationToken);
+		}
 
 		/// <summary>The reservation's status, with the row locked until the transaction ends.</summary>
-		private async Task<short?> LockAsync(int companyId, int reservationId, CancellationToken cancellationToken)
+		private async Task<short?> LockAsync(int companyId, int userId, int reservationId, CancellationToken cancellationToken)
 		{
 			await mRepository.DbContext.Database.SqlQuery<int>($"""
 				SELECT "Id" AS "Value" FROM rideshare_reservation WHERE "Id" = {reservationId} AND "CompanyId" = {companyId} FOR UPDATE
 				""").ToListAsync(cancellationToken);
-			return await StatusAsync(companyId, reservationId, cancellationToken);
+			return await StatusAsync(companyId, userId, reservationId, cancellationToken);
 		}
 
 		/// <summary>A picture in memory, or null when it is larger than the limit.</summary>
