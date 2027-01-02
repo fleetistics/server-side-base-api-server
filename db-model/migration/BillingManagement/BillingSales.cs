@@ -84,6 +84,10 @@ namespace db_model.BillingManagement
 		public string SignerName { get; set; } = default!;
 		public DateTime SignedAt { get; set; }
 		public string? IpAddress { get; set; }
+		/// <summary>The signer's title, when given.</summary>
+		public string? SignerTitle { get; set; }
+		/// <summary>The browser the signature came from; null for signatures made before it was recorded.</summary>
+		public string? UserAgent { get; set; }
 		public int TermsVersionId { get; set; }
 		/// <summary>What was on the screen, canonical JSON; <see cref="Sha256"/> is over this text.</summary>
 		public string Content { get; set; } = default!;
