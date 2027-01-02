@@ -3,6 +3,10 @@ namespace api_server.BillingManagement
 	/// <summary>One order as the print view shows it.</summary>
 	public class PurchaseOrderDto : PurchaseOrderListItemDto
 	{
+		/// <summary>Null when none were entered.</summary>
+		public SalesSiteDto? Site { get; set; }
+		/// <summary>"required", "optional" or "none"; null for an order that is not a sales order.</summary>
+		public string? SiteMode { get; set; }
 		public string? BuyerContactName { get; set; }
 		public string? BuyerContactEmail { get; set; }
 		public required decimal TaxRate { get; set; }

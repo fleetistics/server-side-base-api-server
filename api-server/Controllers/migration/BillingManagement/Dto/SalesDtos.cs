@@ -268,6 +268,10 @@ namespace api_server.BillingManagement
 
 	public class SalesOrderDto
 	{
+		/// <summary>Null when none were entered.</summary>
+		public SalesSiteDto? Site { get; set; }
+		/// <summary>"required", "optional" or "none".</summary>
+		public string? SiteMode { get; set; }
 		public required int Id { get; set; }
 		public required string Number { get; set; }
 		public required short StatusId { get; set; }
@@ -342,6 +346,15 @@ namespace api_server.BillingManagement
 		public required SalesSnapshot Quote { get; set; }
 		/// <summary>The quote has devices: plans start after their delivery, not after signing. Not part of the signed content.</summary>
 		public required bool HasHardware { get; set; }
+		/// <summary>The consent to sign electronically the signer has to tick.</summary>
+		public required string ConsentText { get; set; }
+		/// <summary>"required", "optional" or "none": whether delivery details are asked.</summary>
+		public required string SiteMode { get; set; }
+		public required bool AsksInstallDate { get; set; }
+		/// <summary>The seller's calendar day.</summary>
+		public required DateOnly Today { get; set; }
+		/// <summary>The caller's own saved delivery locations, the default first.</summary>
+		public required List<SavedLocationDto> SavedLocations { get; set; }
 		/// <summary>sent, expired, accepted, declined or withdrawn.</summary>
 		public required string State { get; set; }
 		/// <summary>The token sign sends back.</summary>
@@ -361,6 +374,15 @@ namespace api_server.BillingManagement
 		public bool Agreed { get; set; }
 		/// <summary>The signer's name as typed.</summary>
 		public string? Name { get; set; }
+		/// <summary>The consent to sign electronically is ticked.</summary>
+		public bool Consented { get; set; }
+		public string? Title { get; set; }
+		/// <summary>As the browser names it.</summary>
+		public string? TimeZone { get; set; }
+		public string? Screen { get; set; }
+		public List<SalesSignStep>? Steps { get; set; }
+		public SalesSiteDto? Site { get; set; }
+		public bool SaveSiteAsDefault { get; set; }
 	}
 
 	public class SalesDeclineDto

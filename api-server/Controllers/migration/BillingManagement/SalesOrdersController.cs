@@ -12,7 +12,7 @@ namespace api_server.BillingManagement
 	/// Errors: 400 <c>ValidationFailed</c>; 404 <c>QuoteNotFound</c>, <c>LineNotFound</c>; 409 <c>QuoteStatusChanged</c>, <c>QuoteChanged</c>, <c>PricesChanged</c>, <c>QuantitiesDiffer</c>,
 	/// <c>CannotSend</c>, <c>NoChange</c>, <c>OrderStatusChanged</c>, <c>OrderInvoiced</c>, <c>OrderShipped</c>, <c>ContentChanged</c>.
 	/// </summary>
-	public class SalesOrdersController(ISalesQuotesService quotes, ISalesFulfilmentService fulfilment, IOptions<JoinOptions> portal, IConfiguration configuration) : AuthAPIController
+	public class SalesOrdersController(ISalesQuotesService quotes, ISalesFulfilmentService fulfilment, IOrderSiteService sites, IOptions<JoinOptions> portal, IConfiguration configuration) : AuthAPIController
 	{
 		private const string Route = "/api/billing/sales";
 
@@ -113,6 +113,15 @@ namespace api_server.BillingManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> EnableSalesLineBilling([FromRoute] int id, [FromRoute] int lineId, [FromBody] SalesStepDto body, CancellationToken cancellationToken) =>
 			Answer(await fulfilment.EnableBillingAsync(CompanyId, UserId, id, lineId, body, cancellationToken));
+
+		/// <summary>Where the order is delivered and who is met there. The signed copy keeps what was entered at signing.</summary>
+		[HttpPut(Route + "/orders/{id:int}/site")]
+		[ProducesResponseType(typeof(SalesDetailDto), StatusCodes.Status200OK)]
+		[ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+		public async Task<IActionResult> SaveSalesOrderSite([FromRoute] int id, [FromBody] SalesSitePutDto body, CancellationToken cancellationToken) =>
+			Answer(await sites.SaveAsync(CompanyId, UserId, id, body, cancellationToken));
 
 		[HttpPost(Route + "/orders/{id:int}/cancel")]
 		[Idempotent]

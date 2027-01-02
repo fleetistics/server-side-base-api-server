@@ -8,8 +8,9 @@ namespace api_server.BillingManagement
 {
 	public interface IPurchaseSigningService
 	{
-		Task<SalesResult<SalesSigningDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken);
-		Task<SalesResult<SalesSigningDto>> SignAsync(int companyId, int userId, int id, SalesSignDto request, string? ipAddress, CancellationToken cancellationToken);
+		/// <summary><paramref name="userId"/>: whose saved delivery locations to answer with.</summary>
+		Task<SalesResult<SalesSigningDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken, int userId = 0);
+		Task<SalesResult<SalesSigningDto>> SignAsync(int companyId, int userId, int id, SalesSignDto request, string? ipAddress, CancellationToken cancellationToken, string? userAgent = null);
 		Task<SalesResult<SalesSigningDto>> DeclineAsync(int companyId, int userId, int id, SalesDeclineDto request, CancellationToken cancellationToken);
 	}
 
@@ -19,6 +20,10 @@ namespace api_server.BillingManagement
 	/// </summary>
 	public sealed class PurchaseSigningService : IPurchaseSigningService
 	{
+		public const string ConsentText = "I agree to do this transaction electronically: to sign with an electronic signature and to receive the signed agreement as a PDF that I can download, save and print.";
+
+		private static readonly string[] StepIds = ["quote-opened", "terms-opened", "consent", "agreed", "check-opened"];
+
 		public PurchaseSigningService(IRepository repository, IOrdersService orders, IDiscountRuleService discounts, TimeProvider time, IInvoicesService invoices)
 		{
 			mInvoices = invoices;
@@ -28,7 +33,7 @@ namespace api_server.BillingManagement
 			mTime = time;
 		}
 
-		public async Task<SalesResult<SalesSigningDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken)
+		public async Task<SalesResult<SalesSigningDto>> GetAsync(int companyId, int id, CancellationToken cancellationToken, int userId = 0)
 		{
 			var doc = await Visible(companyId, id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			var sales = doc == null ? null : await mRepository.GetQueryable<BillingSalesQuote>(s => s.DocumentId == id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
@@ -57,8 +62,11 @@ namespace api_server.BillingManagement
 			var signedCopy = signature == null ? null : SalesContent.Read<SalesSignedCopy>(signature.Content);
 			var lineIds = mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == doc.Id && !l.IsRecurring).Select(l => l.Id);
 			var hasHardware = await mRepository.GetQueryable<BillingSalesLine>(s => lineIds.Contains(s.LineId) && s.CategoryId == ProductCategory.Hardware).AsNoTracking().AnyAsync(cancellationToken);
+			var (siteMode, asksInstallDate) = await OrderSites.ModeAsync(mRepository, id, cancellationToken);
 			return SalesResult<SalesSigningDto>.Ok(new SalesSigningDto
 			{
+				ConsentText = ConsentText, SiteMode = siteMode, AsksInstallDate = asksInstallDate, Today = today,
+				SavedLocations = userId > 0 && siteMode != OrderSites.None ? await OrderSites.SavedAsync(mRepository, userId, companyId, cancellationToken) : [],
 				// After signing the screen shows what was signed, from the stored copy only.
 				Quote = signedCopy?.Quote ?? SalesContent.Read<SalesSnapshot>(revision.Content),
 				HasHardware = hasHardware, State = state, Version = DocumentRules.VersionOf(doc.LatestUpdate), CanSign = whyNot == null, WhyNot = whyNot,
@@ -70,13 +78,27 @@ namespace api_server.BillingManagement
 			});
 		}
 
-		public async Task<SalesResult<SalesSigningDto>> SignAsync(int companyId, int userId, int id, SalesSignDto request, string? ipAddress, CancellationToken cancellationToken)
+		public async Task<SalesResult<SalesSigningDto>> SignAsync(int companyId, int userId, int id, SalesSignDto request, string? ipAddress, CancellationToken cancellationToken, string? userAgent = null)
 		{
 			var name = QuoteRules.Normalize(request.Name);
 			var errors = new Dictionary<string, string[]>();
 			if (!request.Agreed) errors["Agreed"] = ["Tick I agree."];
 			if (name == null || name.Length < SalesQuoteLimits.SignerNameMin || name.Length > SalesQuoteLimits.SignerName) errors["Name"] = [$"Type your full name ({SalesQuoteLimits.SignerNameMin} to {SalesQuoteLimits.SignerName} characters)."];
+			if (!request.Consented) errors["Consented"] = ["Tick the box to agree to sign electronically."];
+			var title = QuoteRules.Normalize(request.Title);
+			if (title?.Length > OrderCareLimits.SignerTitle) errors["Title"] = [$"At most {OrderCareLimits.SignerTitle} characters."];
+			// The delivery details depend on the lines; the revision and version checked under the lock make sure they are the ones signed.
+			SalesSiteDto? site = null;
+			var visible = await Visible(companyId, id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+			if (visible != null)
+			{
+				var (mode, asksInstallDate) = await OrderSites.ModeAsync(mRepository, id, cancellationToken);
+				site = OrderSites.Check(request.Site, mode, asksInstallDate, await mDiscounts.TodayAsync(visible.SellerCompanyId, cancellationToken), null, errors);
+			}
 			if (errors.Count > 0) return SalesResult<SalesSigningDto>.Fail(SalesOutcome.Invalid, errors: errors);
+			var browser = Cut(QuoteRules.Normalize(userAgent), OrderCareLimits.UserAgent);
+			var timeZone = Cut(QuoteRules.Normalize(request.TimeZone), 64);
+			var screen = Cut(QuoteRules.Normalize(request.Screen), 20);
 			var ip = ipAddress is { Length: > SalesQuoteLimits.IpAddress } ? ipAddress[..SalesQuoteLimits.IpAddress] : ipAddress;
 			var userName = await UserNameAsync(userId, cancellationToken);
 
@@ -111,21 +133,38 @@ namespace api_server.BillingManagement
 				var quote = SalesContent.Read<SalesSnapshot>(revision.Content);
 				var now = mTime.GetUtcNow().UtcDateTime;
 				var agreement = $"I agree to {quote.TermsTitle}, version {quote.TermsVersion}, and accept quote {quote.Number}, revision {quote.RevisionNo}, from {quote.SellerName}.";
-				var content = SalesContent.Write(new SalesSignedCopy(quote, agreement, name!, userId, userName, now, ip));
+				var content = SalesContent.Write(new SalesSignedCopy(quote, agreement, name!, userId, userName, now, ip, ConsentText, title, browser, timeZone, screen, Steps(request.Steps, now), site));
 				mRepository.Create(new BillingQuoteSignature
 				{
-					DocumentId = id, RevisionNo = quote.RevisionNo, UserId = userId, SignerName = name!, SignedAt = now, IpAddress = ip, TermsVersionId = quote.TermsVersionId, Content = content, Sha256 = TermsRules.Sha256(content),
+					DocumentId = id, RevisionNo = quote.RevisionNo, UserId = userId, SignerName = name!, SignedAt = now, IpAddress = ip, SignerTitle = title, UserAgent = browser, TermsVersionId = quote.TermsVersionId, Content = content, Sha256 = TermsRules.Sha256(content),
 				});
 				doc.StatusId = BillingDocumentStatus.Accepted;
 				await mRepository.SaveAsync(cancellationToken);
 
 				var order = await mOrders.CreateFromSignedQuoteAsync(doc, sales, userId, today, now, cancellationToken);
+				if (site != null)
+				{
+					var row = new BillingOrderSite { OrderId = order.Id };
+					OrderSites.Set(row, site, userId);
+					mRepository.Create(row);
+					// The order is delivered where the customer said; the seller's address stays on the quote.
+					if (OrderSites.Address(site) is { } address) order.ShipToAddress = address;
+					if (request.SaveSiteAsDefault) await OrderSites.RememberAsync(mRepository, userId, companyId, site, cancellationToken);
+					await mRepository.SaveAsync(cancellationToken);
+				}
 				await SalesProgress.ApplyAsync(mRepository, order, await SalesProgress.ItemsAsync(mRepository, order.Id, cancellationToken), userId, now, cancellationToken);
 				// Last: the invoice number's counter row is the last lock a signing takes.
 				await mInvoices.AddSignedOrderDraftAsync(userId, order, today, now, cancellationToken);
 				return SalesOutcome.Done;
-			}, cancellationToken);
+			}, cancellationToken, userId);
 		}
+
+		/// <summary>The known steps of the customer's device, without times in the future or older than 30 days, then "signed" at the server's time.</summary>
+		private static List<SalesSignStep> Steps(List<SalesSignStep>? given, DateTime now) =>
+			(given ?? []).Where(s => s != null && StepIds.Contains(s.Id)).Select(s => s with { At = s.At.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(s.At, DateTimeKind.Utc) : s.At.ToUniversalTime() })
+				.Where(s => s.At <= now && s.At >= now.AddDays(-30)).Take(20).Append(new SalesSignStep("signed", DateTime.SpecifyKind(now, DateTimeKind.Utc))).ToList();
+
+		private static string? Cut(string? value, int max) => value?.Length > max ? value[..max] : value;
 
 		public async Task<SalesResult<SalesSigningDto>> DeclineAsync(int companyId, int userId, int id, SalesDeclineDto request, CancellationToken cancellationToken)
 		{
@@ -150,11 +189,11 @@ namespace api_server.BillingManagement
 					.ExecuteUpdateAsync(s => s.SetProperty(e => e.ReleasedAt, (DateTime?)now), cancellationToken);
 				await mRepository.SaveAsync(cancellationToken);
 				return SalesOutcome.Done;
-			}, cancellationToken);
+			}, cancellationToken, userId);
 		}
 
 		/// <summary>One transaction, committed only on success; a refusal writes nothing. Answers the quote as it now is.</summary>
-		private async Task<SalesResult<SalesSigningDto>> RunAsync(int companyId, int id, Func<Task<SalesOutcome>> work, CancellationToken cancellationToken)
+		private async Task<SalesResult<SalesSigningDto>> RunAsync(int companyId, int id, Func<Task<SalesOutcome>> work, CancellationToken cancellationToken, int userId)
 		{
 			SalesOutcome outcome;
 			try
@@ -167,7 +206,7 @@ namespace api_server.BillingManagement
 			}
 			catch (DbUpdateConcurrencyException) { outcome = SalesOutcome.Revised; }
 			finally { mRepository.DbContext.ChangeTracker.Clear(); }
-			return outcome == SalesOutcome.Done ? await GetAsync(companyId, id, cancellationToken) : SalesResult<SalesSigningDto>.Fail(outcome);
+			return outcome == SalesOutcome.Done ? await GetAsync(companyId, id, cancellationToken, userId) : SalesResult<SalesSigningDto>.Fail(outcome);
 		}
 
 		private IQueryable<BillingDocument> Visible(int companyId, int id) =>

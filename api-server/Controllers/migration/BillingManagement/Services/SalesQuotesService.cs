@@ -112,6 +112,12 @@ namespace api_server.BillingManagement
 			var signature = await mRepository.GetQueryable<BillingQuoteSignature>(s => s.DocumentId == id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 			if (signature != null && TermsRules.Sha256(signature.Content) != signature.Sha256) return SalesResult<SalesDetailDto>.Fail(SalesOutcome.ContentChanged);
 			var order = await OrderAsync(companyId, id, cancellationToken);
+			if (order != null)
+			{
+				var orderId = await mRepository.GetQueryable<BillingDocument>(o => o.SellerCompanyId == companyId && o.DocumentTypeId == BillingDocumentType.Order && o.SourceQuoteId == id).AsNoTracking().Select(o => o.Id).FirstAsync(cancellationToken);
+				order.Site = await OrderSites.ReadAsync(mRepository, orderId, cancellationToken);
+				order.SiteMode = (await OrderSites.ModeAsync(mRepository, orderId, cancellationToken)).Mode;
+			}
 			var names = await NamesAsync(revisions.Select(r => (int?)r.SentByUserId).Append(d.BuyerContactUserId).Append(d.CreatedByUserId).Append(signature?.UserId), cancellationToken);
 
 			return SalesResult<SalesDetailDto>.Ok(new SalesDetailDto

@@ -302,8 +302,11 @@ namespace api_server.BillingManagement
 			}).ToList();
 			var history = await mInvoices.ForOrderAsync(companyId, d0.Id, cancellationToken);
 			var stageOf = orderLines.Where(l => l.Kind == "hardware").ToList();
+			var site = isSales ? await OrderSites.ReadAsync(mRepository, d0.Id, cancellationToken) : null;
+			string? siteMode = isSales ? (await OrderSites.ModeAsync(mRepository, d0.Id, cancellationToken)).Mode : null;
 			return PurchaseResult<PurchaseOrderDto>.Ok(new PurchaseOrderDto
 			{
+				Site = site, SiteMode = siteMode,
 				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.OrderShown(d0.StatusId), IssueDate = d0.IssueDate,
 				SourceQuoteId = d0.SourceQuoteId!.Value, SourceQuoteNumber = h.QuoteNumber, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, InvoiceId = h.InvoiceId, InvoiceNumber = h.InvoiceNumber,
 				BuyerContactName = h.HasContact ? QuoteRules.PersonName(h.InfoFirst, h.InfoLast, h.Display, h.First, h.Last, h.UserName) : null, BuyerContactEmail = h.Email,

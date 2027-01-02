@@ -16,7 +16,7 @@ namespace api_server.BillingManagement
 		[ProducesResponseType(typeof(SalesSigningDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-		public async Task<IActionResult> GetQuoteSigning([FromRoute] int id, CancellationToken cancellationToken) => Answer(await signing.GetAsync(CompanyId, id, cancellationToken));
+		public async Task<IActionResult> GetQuoteSigning([FromRoute] int id, CancellationToken cancellationToken) => Answer(await signing.GetAsync(CompanyId, id, cancellationToken, UserId));
 
 		[HttpPost(Route + "/sign")]
 		[Idempotent]
@@ -25,7 +25,7 @@ namespace api_server.BillingManagement
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
 		public async Task<IActionResult> SignQuote([FromRoute] int id, [FromBody] SalesSignDto body, CancellationToken cancellationToken) =>
-			Answer(await signing.SignAsync(CompanyId, UserId, id, body, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
+			Answer(await signing.SignAsync(CompanyId, UserId, id, body, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken, Request.Headers.UserAgent.ToString()));
 
 		[HttpPost(Route + "/decline")]
 		[Idempotent]
