@@ -31,7 +31,7 @@ namespace api_server.Training
 	/// Course assignments of a company. A person counts with the latest assignment that is not cancelled, per course, while they are a member; a course that
 	/// left the catalog counts nowhere. States come from <see cref="AssignmentRules"/> and the real attempts.
 	/// </summary>
-	public sealed class TrainingAssignmentService(IRepository repository, ITrainingAccess access, ICompanySettingsService settings, TimeProvider time) : ITrainingAssignmentService
+	public sealed class TrainingAssignmentService(IRepository repository, ITrainingAccess access, api_server.OrgAccess.IOrgAccessService orgAccess, ICompanySettingsService settings, TimeProvider time) : ITrainingAssignmentService
 	{
 		private const int LockClass = 124_001;
 		private const int PageSize = 20;
@@ -82,15 +82,21 @@ namespace api_server.Training
 			(await repository.GetQueryable<TrainingAttempt>(a => a.CompanyId == companyId && userIds.Contains(a.UserId) && courses.Contains(a.CourseId)).AsNoTracking().ToListAsync(cancellationToken))
 				.ToLookup(a => (a.UserId, a.CourseId));
 
-		private async Task<Dictionary<int, string>> MemberNamesAsync(int companyId, CancellationToken cancellationToken)
+		private async Task<Dictionary<int, string>> MemberNamesAsync(int userId, int companyId, CancellationToken cancellationToken)
 		{
 			var names = new Dictionary<int, string>();
-			foreach (var m in await TrainingMembers.ListAsync(repository, companyId, cancellationToken)) names[m.UserId] = m.Name;
+			foreach (var m in await TrainingMembers.SeenAsync(repository, orgAccess, userId, companyId, cancellationToken)) names[m.UserId] = m.Name;
 			return names;
 		}
 
 		private async Task<bool> IsAdminAsync(int userId, int companyId, CancellationToken cancellationToken) =>
 			(await access.GetCallerAsync(userId, companyId, cancellationToken)).IsAdmin;
+
+		/// <summary>A limited person sees the assignments that hold somebody of their level, and the ones they made.</summary>
+		private async Task<List<TrainingAssignment>> SeenAssignmentsAsync(int userId, int companyId, Book book, IReadOnlyDictionary<int, string> members, CancellationToken cancellationToken) =>
+			(await orgAccess.ReachAsync(companyId, userId, cancellationToken)).IsAll
+				? book.Assignments
+				: book.Assignments.Where(a => a.CreatedByUserId == userId || book.People[a.Id].Any(members.ContainsKey)).ToList();
 
 		private static int? Rate(int passed, int all) => all == 0 ? null : passed * 100 / all;
 
@@ -100,7 +106,7 @@ namespace api_server.Training
 		public async Task<AssignmentResult<AssignmentSummaryDto>> SummaryAsync(int userId, int companyId, CancellationToken cancellationToken)
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
-			var names = await MemberNamesAsync(companyId, cancellationToken);
+			var names = await MemberNamesAsync(userId, companyId, cancellationToken);
 			var counted = (await LoadAsync(companyId, cancellationToken)).CountedFor(names.Keys.ToHashSet());
 			var passed = counted.Count(c => c.Standing.StateId == AssignmentState.Passed);
 			return new(AssignmentOutcome.Done, new AssignmentSummaryDto
@@ -115,10 +121,10 @@ namespace api_server.Training
 		public async Task<AssignmentResult<List<AssignmentCourseRowDto>>> CoursesAsync(int userId, int companyId, CancellationToken cancellationToken)
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
-			var names = await MemberNamesAsync(companyId, cancellationToken);
+			var names = await MemberNamesAsync(userId, companyId, cancellationToken);
 			var book = await LoadAsync(companyId, cancellationToken);
 			var counted = book.CountedFor(names.Keys.ToHashSet()).ToLookup(c => c.Course.Id);
-			var rows = book.Assignments.GroupBy(a => a.CourseId).Select(g =>
+			var rows = (await SeenAssignmentsAsync(userId, companyId, book, names, cancellationToken)).GroupBy(a => a.CourseId).Select(g =>
 			{
 				var course = TrainingCourseCatalog.Find(g.Key);
 				var people = counted[g.Key].ToList();
@@ -136,21 +142,22 @@ namespace api_server.Training
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
 			var book = await LoadAsync(companyId, cancellationToken, courseId);
-			if (book.Assignments.Count == 0) return new(AssignmentOutcome.AssignmentNotFound);
-			var members = await MemberNamesAsync(companyId, cancellationToken);
-			var ids = book.Assignments.Select(a => a.Id).ToList();
+			var members = await MemberNamesAsync(userId, companyId, cancellationToken);
+			var shown = await SeenAssignmentsAsync(userId, companyId, book, members, cancellationToken);
+			if (shown.Count == 0) return new(AssignmentOutcome.AssignmentNotFound);
+			var ids = shown.Select(a => a.Id).ToList();
 			var changes = await repository.GetQueryable<TrainingAssignmentChange>(c => c.CompanyId == companyId && ids.Contains(c.AssignmentId)).AsNoTracking().ToListAsync(cancellationToken);
 			// The people who made and changed them may have left the company.
-			var actors = book.Assignments.Select(a => a.CreatedByUserId).Concat(changes.Select(c => c.UserId)).Distinct().ToList();
+			var actors = shown.Select(a => a.CreatedByUserId).Concat(changes.Select(c => c.UserId)).Distinct().ToList();
 			var actorNames = await repository.GetQueryable<User>(u => actors.Contains(u.Id)).AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.DisplayName, cancellationToken);
 			var course = TrainingCourseCatalog.Find(courseId);
 			var byAssignment = changes.ToLookup(c => c.AssignmentId);
 			return new(AssignmentOutcome.Done, new AssignmentCourseDto
 			{
 				CourseId = courseId,
-				Title = course?.Title ?? book.Assignments.OrderByDescending(a => a.Id).First().CourseTitle,
+				Title = course?.Title ?? shown.OrderByDescending(a => a.Id).First().CourseTitle,
 				Available = course != null,
-				Assignments = book.Assignments.OrderByDescending(a => a.Id).Select(a =>
+				Assignments = shown.OrderByDescending(a => a.Id).Select(a =>
 				{
 					var states = book.People[a.Id].Where(members.ContainsKey).Select(u => book.StandingOf(a, u).StateId).ToList();
 					return new AssignmentDto
@@ -171,7 +178,7 @@ namespace api_server.Training
 		public async Task<AssignmentResult<AssignmentPeoplePageDto>> PeopleAsync(int userId, int companyId, string? search, bool overdueOnly, int page, CancellationToken cancellationToken, bool openOnly = false)
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
-			var names = await MemberNamesAsync(companyId, cancellationToken);
+			var names = await MemberNamesAsync(userId, companyId, cancellationToken);
 			var people = (await LoadAsync(companyId, cancellationToken)).CountedFor(names.Keys.ToHashSet()).GroupBy(c => c.UserId).Select(g => new AssignmentPersonDto
 			{
 				UserId = g.Key,
@@ -209,7 +216,7 @@ namespace api_server.Training
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
 			var term = search?.Trim();
-			var names = await MemberNamesAsync(companyId, cancellationToken);
+			var names = await MemberNamesAsync(userId, companyId, cancellationToken);
 			return new(AssignmentOutcome.Done, names.Where(m => string.IsNullOrEmpty(term) || m.Value.Contains(term, StringComparison.OrdinalIgnoreCase))
 				.OrderBy(m => m.Value, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Key).Take(PickerRows).Select(m => new AssignmentMemberDto { Id = m.Key, Name = m.Value }).ToList());
 		}
@@ -235,7 +242,7 @@ namespace api_server.Training
 			if (DueDateProblem(request.DueDate, today) is { } problem) errors["DueDate"] = [problem];
 			if (errors.Count > 0) return new(AssignmentOutcome.Invalid, Errors: errors);
 
-			var names = await MemberNamesAsync(companyId, cancellationToken);
+			var names = await MemberNamesAsync(userId, companyId, cancellationToken);
 			var candidates = request.AudienceId == TrainingAudience.Chosen ? chosen : names.Keys.ToList();
 			if (candidates.Any(id => !names.ContainsKey(id))) return new(AssignmentOutcome.Invalid, Errors: Error("UserIds", "Someone you chose is no longer a member of the company."));
 			if (course!.Track == TrainingTrack.Admins)
@@ -290,7 +297,7 @@ namespace api_server.Training
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
 			var today = await TodayAsync(companyId, cancellationToken);
-			return await ChangeAsync(companyId, id, request.Version, assignment =>
+			return await ChangeAsync(userId, companyId, id, request.Version, assignment =>
 			{
 				if (TrainingCourseCatalog.Find(assignment.CourseId) == null) return new(AssignmentOutcome.Invalid, Errors: Error("DueDate", "This course is no longer available. The assignment can only be cancelled."));
 				if (DueDateProblem(request.DueDate, today) is { } problem) return new(AssignmentOutcome.Invalid, Errors: Error("DueDate", problem));
@@ -305,7 +312,7 @@ namespace api_server.Training
 		public async Task<AssignmentResult<bool>> CancelAsync(int userId, int companyId, int id, CancelAssignmentDto request, CancellationToken cancellationToken)
 		{
 			if (!await IsAdminAsync(userId, companyId, cancellationToken)) return new(AssignmentOutcome.TrainingAdminOnly);
-			return await ChangeAsync(companyId, id, request.Version, assignment =>
+			return await ChangeAsync(userId, companyId, id, request.Version, assignment =>
 			{
 				repository.Create(Record(assignment, userId, TrainingAssignmentChangeKind.Canceled, null));
 				assignment.CanceledDate = time.GetUtcNow().UtcDateTime;
@@ -320,7 +327,7 @@ namespace api_server.Training
 		};
 
 		/// <summary>An assignment of the company, locked while it is changed. A cancelled one, or another version than the caller saw, has been changed meanwhile.</summary>
-		private Task<AssignmentResult<bool>> ChangeAsync(int companyId, int id, int version, Func<TrainingAssignment, AssignmentResult<bool>> work, CancellationToken cancellationToken)
+		private Task<AssignmentResult<bool>> ChangeAsync(int userId, int companyId, int id, int version, Func<TrainingAssignment, AssignmentResult<bool>> work, CancellationToken cancellationToken)
 		{
 			var db = repository.DbContext;
 			return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -331,6 +338,18 @@ namespace api_server.Training
 					.ToListAsync(cancellationToken);
 				if (locked.Count == 0) return new AssignmentResult<bool>(AssignmentOutcome.AssignmentNotFound);
 				var assignment = await repository.GetQueryable<TrainingAssignment>(a => a.Id == id && a.CompanyId == companyId).SingleAsync(cancellationToken);
+				// The change reaches everybody assigned, so everybody has to be of the caller's level.
+				var reach = await orgAccess.ReachAsync(companyId, userId, cancellationToken);
+				if (!reach.IsAll)
+				{
+					var people = await repository.GetQueryable<TrainingAssignmentPerson>(p => p.CompanyId == companyId && p.AssignmentId == id).AsNoTracking().Select(p => p.UserId)
+						.ToListAsync(cancellationToken);
+					var seen = (await MemberNamesAsync(userId, companyId, cancellationToken)).Keys.ToHashSet();
+					var current = (await TrainingMembers.ListAsync(repository, companyId, cancellationToken)).Select(m => m.UserId).ToHashSet();
+					if (assignment.CreatedByUserId != userId && !people.Any(seen.Contains)) return new AssignmentResult<bool>(AssignmentOutcome.AssignmentNotFound);
+					if (people.Any(u => current.Contains(u) && !seen.Contains(u)))
+						return new AssignmentResult<bool>(AssignmentOutcome.Invalid, Errors: Error("DueDate", "This assignment has people outside your level."));
+				}
 				if (assignment.CanceledDate != null || assignment.Version != version) return new(AssignmentOutcome.AssignmentChanged);
 				var result = work(assignment);
 				if (result.Outcome != AssignmentOutcome.Done) return result;

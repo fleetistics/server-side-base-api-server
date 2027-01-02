@@ -22,6 +22,16 @@ namespace api_server.Training
 			return rows.Select(r => new TrainingMember(r.Id, NameOf(r.DisplayName, r.FirstName, r.LastName), r.Email, r.Role)).ToList();
 		}
 
+		/// <summary>The members that the caller's organization level has: everybody when the caller is not limited.</summary>
+		public static async Task<List<TrainingMember>> SeenAsync(IRepository repository, api_server.OrgAccess.IOrgAccessService orgAccess, int userId, int companyId, CancellationToken cancellationToken)
+		{
+			var members = await ListAsync(repository, companyId, cancellationToken);
+			var reach = await orgAccess.ReachAsync(companyId, userId, cancellationToken);
+			if (reach.IsAll) return members;
+			var persons = (await orgAccess.PersonIds(reach).ToListAsync(cancellationToken)).ToHashSet();
+			return members.Where(m => m.UserId == reach.UserId || persons.Contains(m.UserId)).ToList();
+		}
+
 		/// <summary>The display name, else first and last name.</summary>
 		public static string NameOf(string? displayName, string? firstName, string? lastName) =>
 			!string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : $"{firstName} {lastName}".Trim();
