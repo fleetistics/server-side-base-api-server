@@ -198,7 +198,7 @@ namespace api_server.Kiosk
 		{
 			var id = await mRepository.GetQueryable<KioskEntry>(e => e.CompanyId == companyId && e.RequestKey == key).AsNoTracking().Select(e => e.Id)
 				.FirstOrDefaultAsync(cancellationToken);
-			return id == 0 ? null : new(KioskOutcome.Done, await mRecords.ReadEntryAsync(companyId, id, cancellationToken));
+			return id == 0 ? null : new(KioskOutcome.Done, await mRecords.ReadEntryAsync(companyId, null, id, cancellationToken));
 		}
 
 		public async Task<KioskResult<KioskGuestDto>> SignInGuestAsync(int companyId, int deviceUserId, KioskGuestCreateDto request, CancellationToken cancellationToken)

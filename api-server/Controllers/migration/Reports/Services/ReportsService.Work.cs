@@ -97,7 +97,7 @@ namespace api_server.Reports
 		private async Task<ReportTable> TimeCardAsync(Frame frame, CancellationToken cancellationToken)
 		{
 			// Two days around the period: a stretch can start the evening before it or end after its last day.
-			var entries = await kiosk.TimeCardEntriesAsync(frame.CompanyId, frame.From.AddDays(-2), frame.To.AddDays(2), cancellationToken);
+			var entries = await kiosk.TimeCardEntriesAsync(frame.CompanyId, frame.UserId, frame.From.AddDays(-2), frame.To.AddDays(2), cancellationToken);
 			var rows = entries.GroupBy(e => e.UserId).SelectMany(person =>
 			{
 				var latest = person.Last();
