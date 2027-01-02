@@ -82,15 +82,25 @@ namespace api_server.BillingManagement
 		public const string PartMonthly = "monthly";
 
 		/// <summary>
-		/// The part of each line of a recurring invoice (<paramref name="amounts"/> by position): first days and months before <paramref name="billedMonth"/> are adjustments. Lines do not store their
+		/// The part of each line of a recurring invoice (<paramref name="lines"/> by position): first days and months before <paramref name="billedMonth"/> are adjustments. Lines do not store their
 		/// charge, so they are matched by position to the claims in the order of <see cref="Lines"/> (charge, then date): keep both the same. Null when they do not match exactly, for example after an
 		/// edit of the draft or a void, which frees the claims.
 		/// </summary>
-		public static List<string>? Parts(IReadOnlyList<decimal> amounts, IEnumerable<Claim> claims, DateOnly billedMonth)
+		public static List<string>? Parts(IReadOnlyList<BillingDocumentLine> lines, IEnumerable<Claim> claims, DateOnly billedMonth)
 		{
 			var ordered = claims.OrderBy(c => c.ChargeId).ThenBy(c => c.From).ToList();
+			// A fee line has no claim: it takes the part of the line above it.
+			var amounts = lines.Where(l => !AccessFeeLines.IsFee(l)).Select(l => l.LineAmount).ToList();
 			if (ordered.Count != amounts.Count || ordered.Where((c, i) => c.Amount != amounts[i]).Any()) return null;
-			return ordered.Select(c => c.IsFirstDays || c.From < billedMonth ? PartAdjustment : PartMonthly).ToList();
+			var parts = new List<string>(lines.Count);
+			var next = 0;
+			foreach (var line in lines)
+			{
+				if (AccessFeeLines.IsFee(line)) { parts.Add(parts.Count > 0 ? parts[^1] : PartMonthly); continue; }
+				var claim = ordered[next++];
+				parts.Add(claim.IsFirstDays || claim.From < billedMonth ? PartAdjustment : PartMonthly);
+			}
+			return parts;
 		}
 
 		public static string Describe(BillingRecurringCharge c) =>

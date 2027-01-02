@@ -80,6 +80,8 @@ namespace db_model.BillingManagement
 		public int CreatedByUserId { get; set; }
 		/// <summary>UTC, set once by the service.</summary>
 		public DateTime CreationDate { get; set; }
+		/// <summary>The customer's purchase order number or numbers, as text; null when none.</summary>
+		public string? PurchaseOrderNumber { get; set; }
 		public DateTime LatestUpdate { get; set; }
 
 		public List<BillingDocumentLine> Lines { get; set; } = [];

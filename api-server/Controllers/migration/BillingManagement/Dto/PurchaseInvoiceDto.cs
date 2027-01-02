@@ -3,6 +3,10 @@ namespace api_server.BillingManagement
 	/// <summary>One invoice as the print view shows it, with its valid payments.</summary>
 	public class PurchaseInvoiceDto : PurchaseInvoiceListItemDto
 	{
+		/// <summary>The customer's purchase order number; several are separated by commas.</summary>
+		public string? PurchaseOrderNumber { get; set; }
+		/// <summary>The method the customer named at signing; null when not known.</summary>
+		public string? PreferredPaymentMethod { get; set; }
 		public required string BuyerName { get; set; }
 		public string? BuyerAddress { get; set; }
 		public string? BuyerContactName { get; set; }

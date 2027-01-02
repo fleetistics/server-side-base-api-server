@@ -452,6 +452,8 @@ namespace api_server.BillingManagement
 					doc.InternalNote = InvoiceRules.Normalize(request.InternalNotes);
 					// A change of the lines alone must still update the document row, so its LatestUpdate (the trigger) moves.
 					db.Entry(doc).Property(d => d.Total).IsModified = true;
+					// An edited draft keeps its access fee lines recognisable: the body carries no SKU.
+					var hadFee = await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id && l.ProductId == null && l.Sku == AccountFee.Sku).AnyAsync(cancellationToken);
 					// The position index is not deferrable, so the old lines go first (set-based), then the new ones are added.
 					await mRepository.GetQueryable<BillingDocumentLine>(l => l.DocumentId == id).ExecuteDeleteAsync(cancellationToken);
 					for (var i = 0; i < body.Count; i++)
@@ -460,7 +462,7 @@ namespace api_server.BillingManagement
 						var product = l.ProductId is { } pid ? products[pid] : null;
 						mRepository.Create(new BillingDocumentLine
 						{
-							DocumentId = id, Position = i + 1, ProductId = l.ProductId, Sku = product?.Sku ?? "", Name = InvoiceRules.Normalize(l.Name) ?? product?.Name ?? "", Description = InvoiceRules.Normalize(l.Description),
+							DocumentId = id, Position = i + 1, ProductId = l.ProductId, Sku = product?.Sku ?? (hadFee && InvoiceRules.Normalize(l.Name) == AccountFee.Name ? AccountFee.Sku : ""), Name = InvoiceRules.Normalize(l.Name) ?? product?.Name ?? "", Description = InvoiceRules.Normalize(l.Description),
 							Unit = InvoiceRules.Normalize(l.Unit) ?? product?.Unit ?? "ea", Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = amounts[i], IsRecurring = false,
 						});
 					}
@@ -627,11 +629,16 @@ namespace api_server.BillingManagement
 			await PageNotices.TellAsync(mRepository, NoticePage.BuyerInvoices, buyerId, userId, $"Invoice {number} issued",
 				[$"From {await PageNotices.CompanyAsync(mRepository, sellerId, cancellationToken)}", PageNotices.Total(total)], NoticePage.BuyerInvoices.Record("open", invoiceId), now, cancellationToken);
 
-		private static BillingDocument OrderDraft(int companyId, int userId, DateTime now, DateOnly today, string number, BillingDocument order, List<BillingDocumentLine> oneTime, DocumentRules.DocumentTotals totals) =>
-			NewDraft(companyId, userId, now, today, number, order.BuyerCompanyId, order.BuyerContactUserId, order.TaxRate, order.PaymentTermId!.Value, totals, oneTime.Select((l, i) => new BillingDocumentLine
+		private static BillingDocument OrderDraft(int companyId, int userId, DateTime now, DateOnly today, string number, BillingDocument order, List<BillingDocumentLine> oneTime, DocumentRules.DocumentTotals totals)
+		{
+			var draft = NewDraft(companyId, userId, now, today, number, order.BuyerCompanyId, order.BuyerContactUserId, order.TaxRate, order.PaymentTermId!.Value, totals, oneTime.Select((l, i) => new BillingDocumentLine
 			{
 				Position = i + 1, ProductId = l.ProductId, Sku = l.Sku, Name = l.Name, Description = l.Description, Unit = l.Unit, Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineAmount = l.LineAmount, IsRecurring = false,
 			}).ToList(), order.DiscountPercent ?? 0m, order.ShippingMethodId, order.ShippingCost ?? 0m, order.ShipToAddress, order.CustomerNote, order.InternalNote, order.Id);
+			draft.PurchaseOrderNumber = order.PurchaseOrderNumber;
+			return draft;
+		}
+
 
 		// ---------------------------------------------------------------- create from a job
 
@@ -1005,6 +1012,8 @@ namespace api_server.BillingManagement
 				RemitTo = remitTo,
 				Id = d0.Id, Number = d0.Number, StatusId = d0.StatusId, ShownStatus = DocumentRules.ShownStatus(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today),
 				BuyerCompanyId = d0.BuyerCompanyId, BuyerName = d0.BuyerName ?? h.LiveName, SourceKind = SourceKindOf(d0.SourceOrderId, d0.BilledMonth, jobRow?.Id, isSales), QuoteNumber = quoteNumber, SourceOrderId = d0.SourceOrderId, SourceOrderNumber = h.OrderNumber, JobId = jobRow?.Id, JobNumber = jobRow?.Number,
+				PaymentMethodIds = await PlatformPayments.LimitAsync(mRepository, d0.SellerCompanyId, d0.ContextId, cancellationToken),
+				PurchaseOrderNumber = d0.PurchaseOrderNumber, PreferredPaymentMethod = await QuotePayments.PreferredOfOrderAsync(mRepository, d0.SourceOrderId, cancellationToken),
 				BilledMonth = d0.BilledMonth, IssueDate = IssueDateOf(d0.StatusId, d0.IssueDate, d0.DueDate), DueDate = d0.DueDate, Total = d0.Total,
 				Balance = DocumentRules.BalanceOf(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount), DaysPastDue = DaysPastDue(d0.StatusId, d0.Total, d0.PaidAmount, d0.WrittenOffAmount, d0.DueDate, today), IsArchived = d0.IsArchived,
 				SellerName = h.SellerName, BuyerContactUserId = d0.BuyerContactUserId, BuyerContactName = contactName, BuyerContactEmail = contactEmail,

@@ -23,5 +23,9 @@ namespace api_server.AccountManagement
 		/// <summary>The same date as on the account's own Billing page; null without a contact link, order or invoice.</summary>
 		public DateOnly? CustomerSince { get; set; }
 		public string? PaymentTermName { get; set; }
+		public bool PurchaseOrdersAllowed { get; set; }
+		public bool FeeEnabled { get; set; }
+		/// <summary>The first month with the access fee; null: not started.</summary>
+		public DateOnly? FeeStartMonth { get; set; }
 	}
 }

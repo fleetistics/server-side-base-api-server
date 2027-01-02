@@ -21,14 +21,15 @@ namespace api_server.SignupReview
 		[HttpGet(Route + "/{userId:int}")]
 		[ProducesResponseType(typeof(SignupDetailDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-		public async Task<IActionResult> GetSignup([FromRoute] int userId, CancellationToken cancellationToken) => Answer(await signups.GetAsync(UserId, userId, cancellationToken));
+		public async Task<IActionResult> GetSignup([FromRoute] int userId, CancellationToken cancellationToken) => Answer(await signups.GetAsync(UserId, userId, CompanyId, cancellationToken));
 
 		[HttpPost(Route + "/{userId:int}/approve")]
 		[ProducesResponseType(typeof(SignupDetailDto), StatusCodes.Status200OK)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
 		[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-		public async Task<IActionResult> ApproveSignup([FromRoute] int userId, CancellationToken cancellationToken) => Answer(await signups.ApproveAsync(Caller, userId, cancellationToken));
+		public async Task<IActionResult> ApproveSignup([FromRoute] int userId, CancellationToken cancellationToken, [FromQuery] bool allowPurchaseOrders = false) =>
+			Answer(await signups.ApproveAsync(Caller, userId, allowPurchaseOrders, cancellationToken));
 
 		[HttpPost(Route + "/{userId:int}/block")]
 		[ProducesResponseType(typeof(SignupDetailDto), StatusCodes.Status200OK)]

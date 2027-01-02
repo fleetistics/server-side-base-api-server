@@ -38,12 +38,15 @@ namespace api_server.BillingManagement
 		public string PaymentTermName { get; set; } = "";
 		/// <summary>The chosen version, else the newest; null when the company has none.</summary>
 		public BillingTermsVersion? Terms { get; set; }
+		/// <summary>The fee text of this buyer; <see cref="AccessFeeNote"/> says it only for a quote with monthly plans.</summary>
+		public string? BuyerFeeNote { get; set; }
+		public string? AccessFeeNote => Lines.Any(p => p.Line.IsRecurring) ? BuyerFeeNote : null;
 
 		public SalesSnapshot Snapshot(string number, int revisionNo, DateOnly issueDate, SalesQuoteWriteDto input) => new(number, revisionNo, SellerName, BuyerName, ContactName,
 			Lines.Select(p => new SalesSnapshotLine(p.Line.ProductId!.Value, p.Line.Sku, p.Sales.PartNumber, p.Line.Name, p.Line.Description, p.Line.Unit, p.Sales.SectionName, (int)p.Line.Quantity, p.Line.UnitPrice,
 				p.Sales.ListPrice, p.Line.LineAmount, p.Line.IsRecurring, p.Sales.Taxable, p.Sales.TierFromQty, p.Sales.IsManualPrice, p.Sales.Reduction, p.Sales.DeliveryId, p.Sales.StartDays)).ToList(),
 			Totals.Subtotal, TaxRate, Totals.TaxAmount, Totals.Total, Credit, Due, Totals.RecurringMonthly, PaymentTermName, QuoteRules.Normalize(input.ShipToAddress), QuoteRules.Normalize(input.CustomerNotes),
-			issueDate, input.ExpiryDate!.Value, Code, Terms?.Id ?? 0, Terms?.Title ?? "", Terms?.Version ?? "", Terms?.Sha256 ?? "");
+			issueDate, input.ExpiryDate!.Value, Code, Terms?.Id ?? 0, Terms?.Title ?? "", Terms?.Version ?? "", Terms?.Sha256 ?? "", AccessFeeNote);
 	}
 
 	public interface ISalesQuotePricer
@@ -75,7 +78,7 @@ namespace api_server.BillingManagement
 			// The buyer: an account of the seller's book, and a person of it from the seller's Contacts that the caller can see.
 			var account = await (from a in mRepository.GetQueryable<CompanyAccount>(a => a.OwnerCompanyId == sellerId && a.CompanyId == buyerId && a.CompanyId != sellerId).AsNoTracking()
 								 join c in mRepository.GetQueryable<Company>(c => c.StatusId != CompanyStatus.Suspended && c.StatusId != CompanyStatus.Archived).AsNoTracking() on a.CompanyId equals c.Id
-								 select new { c.Name, a.TaxExempt, a.DiscountPercent }).FirstOrDefaultAsync(cancellationToken);
+								 select new { c.Name, a.TaxExempt, a.DiscountPercent, a.PurchaseOrdersAllowed, a.FeeEnabled, a.FeeRate }).FirstOrDefaultAsync(cancellationToken);
 			if (account == null) { errors["BuyerCompanyId"] = ["Choose one of your customer accounts."]; return result; }
 			var contact = await (from l in mRepository.GetQueryable<CompanyUserContact>(l => l.OwnerCompanyId == sellerId && l.ContactCompanyId == buyerId && l.ContactUserId == input.BuyerContactUserId
 									 && (l.OwnerUserId == null || l.OwnerUserId == userId)).AsNoTracking()
@@ -88,6 +91,12 @@ namespace api_server.BillingManagement
 			result.ContactName = QuoteRules.PersonName(contact.InfoFirst, contact.InfoLast, contact.DisplayName, contact.FirstName, contact.LastName, contact.UserName);
 			result.ContactEmail = QuoteRules.Normalize(contact.Email);
 			result.AccountDiscount = account.DiscountPercent;
+			if (input.PaymentMethods is { } methods)
+			{
+				if (methods.Count == 0 || methods.Any(m => !QuotePayments.IsKnown(m))) errors["PaymentMethods"] = ["Tick at least one payment method."];
+				else if (!account.PurchaseOrdersAllowed && methods.Contains(QuotePayMethod.PurchaseOrder)) errors["PaymentMethods"] = ["Purchase orders are not allowed for this account."];
+			}
+			result.BuyerFeeNote = await QuotePayments.FeeNoteAsync(mRepository, sellerId, account.FeeEnabled, account.FeeRate, cancellationToken);
 			result.SellerName = await mRepository.GetQueryable<Company>(c => c.Id == sellerId).AsNoTracking().Select(c => c.Name).SingleAsync(cancellationToken) ?? "";
 			result.PaymentTermName = await mRepository.GetQueryable<BillingPaymentTerm>(t => t.Id == input.PaymentTermId).AsNoTracking().Select(t => t.Name).FirstOrDefaultAsync(cancellationToken) ?? "";
 			if (result.PaymentTermName.Length == 0) errors["PaymentTermId"] = ["Choose a payment term."];

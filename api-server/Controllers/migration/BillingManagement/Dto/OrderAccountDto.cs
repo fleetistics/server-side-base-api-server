@@ -11,6 +11,7 @@ namespace api_server.BillingManagement
 		public required bool TaxExempt { get; set; }
 		public required decimal DiscountPercent { get; set; }
 		public required short PaymentTermId { get; set; }
+		public bool PurchaseOrdersAllowed { get; set; }
 		/// <summary>Active people of the company in the seller's Contacts that the caller can see, by name, at most 200.</summary>
 		public required List<OrderContactDto> Contacts { get; set; }
 	}

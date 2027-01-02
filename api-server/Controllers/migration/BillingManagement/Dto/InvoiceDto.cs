@@ -3,6 +3,12 @@ namespace api_server.BillingManagement
 	/// <summary>A whole invoice. <c>Total = Subtotal - DiscountAmount + ShippingCost + TaxAmount</c>. Once issued, the buyer fields are the copy made at Issue.</summary>
 	public class InvoiceDto : InvoiceListItemDto
 	{
+		/// <summary>The customer's purchase order number; several are separated by commas.</summary>
+		public string? PurchaseOrderNumber { get; set; }
+		/// <summary>The method the customer named at signing; null when not known.</summary>
+		public string? PreferredPaymentMethod { get; set; }
+		/// <summary>The methods a payment may be recorded with; null = all of the settings' methods.</summary>
+		public List<short>? PaymentMethodIds { get; set; }
 		public required string SellerName { get; set; }
 		public int? BuyerContactUserId { get; set; }
 		public string? BuyerContactName { get; set; }

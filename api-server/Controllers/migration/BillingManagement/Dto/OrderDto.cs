@@ -3,6 +3,10 @@ namespace api_server.BillingManagement
 	/// <summary>A whole order. <c>Total = Subtotal - DiscountAmount + ShippingCost + TaxAmount</c>; recurring lines are outside all of these.</summary>
 	public class OrderDto : OrderListItemDto
 	{
+		/// <summary>The customer's purchase order number; several are separated by commas.</summary>
+		public string? PurchaseOrderNumber { get; set; }
+		/// <summary>The method the customer named at signing; null when not known.</summary>
+		public string? PreferredPaymentMethod { get; set; }
 		public required string SellerName { get; set; }
 		public string? BuyerContactEmail { get; set; }
 		/// <summary>Percent copied when the order was made.</summary>

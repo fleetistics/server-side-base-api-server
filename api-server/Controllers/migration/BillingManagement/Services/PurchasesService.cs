@@ -163,10 +163,12 @@ namespace api_server.BillingManagement
 			var today = (await ZonesAsync([h.Doc.SellerCompanyId], cancellationToken))[h.Doc.SellerCompanyId].Today;
 			var d0 = h.Doc;
 			var salesQuote = await mRepository.GetQueryable<BillingSalesQuote>(q => q.DocumentId == id).AsNoTracking().Select(q => new { q.IsWithdrawn, q.SentByUserId }).FirstOrDefaultAsync(cancellationToken);
+			var sent = salesQuote == null ? null : await mRepository.GetQueryable<BillingQuoteRevision>(r => r.DocumentId == id).AsNoTracking().OrderByDescending(r => r.RevisionNo).Select(r => r.Content).FirstOrDefaultAsync(cancellationToken);
 			var contactId = SupplierContactId(salesQuote?.SentByUserId, d0.CreatedByUserId, d0.IsCustomerRequest);
 			var contactName = contactId is { } c0 ? (await NamesAsync([c0], cancellationToken)).GetValueOrDefault(c0) : null;
 			return PurchaseResult<PurchaseQuoteDto>.Ok(new PurchaseQuoteDto
 			{
+				AccessFeeNote = sent == null ? null : SalesContent.Read<SalesSnapshot>(sent).AccessFeeNote,
 				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, IsSalesQuote = salesQuote != null,
 				Items = lines.Select(l => new PurchaseItemDto { Quantity = l.Quantity, Name = l.Name }).ToList(), SupplierContact = contactName,
 				ShownStatus = salesQuote?.IsWithdrawn == true ? PurchaseRules.QuoteWithdrawn : PurchaseRules.QuoteShown(d0.StatusId, d0.ExpiryDate, today),
@@ -297,6 +299,7 @@ namespace api_server.BillingManagement
 			string? siteMode = isSales ? (await OrderSites.ModeAsync(mRepository, d0.Id, cancellationToken)).Mode : null;
 			return PurchaseResult<PurchaseOrderDto>.Ok(new PurchaseOrderDto
 			{
+				PurchaseOrderNumber = d0.PurchaseOrderNumber, PreferredPaymentMethod = await QuotePayments.PreferredOfOrderAsync(mRepository, d0.Id, cancellationToken),
 				Site = site, SiteMode = siteMode, Shipments = isSales ? await ShipmentReader.ReadAsync(mRepository, d0.Id, forSeller: false, cancellationToken) : [],
 				Id = d0.Id, Number = d0.Number, SellerCompanyId = d0.SellerCompanyId, SellerName = h.SellerName, ShownStatus = PurchaseRules.OrderShown(d0.StatusId), IssueDate = d0.IssueDate,
 				SourceQuoteId = d0.SourceQuoteId!.Value, SourceQuoteNumber = h.QuoteNumber, Total = d0.Total, RecurringMonthly = d0.RecurringMonthly, InvoiceId = h.InvoiceId, InvoiceNumber = h.InvoiceNumber,
